@@ -20,7 +20,7 @@ from composer_http import SourceSession
 
 from .. import EntityDocument, HttpSourceAdapter, RefreshCadence, WorkMentionDocument
 from .dropdowns import SELECTS, options, record
-from .fetch import BASE_URL, REQUEST_DELAY_S, fetch_list_page, fetch_search_page
+from .fetch import BASE_URL, MIN_REQUEST_DELAY_S, REQUEST_DELAY_S, fetch_list_page, fetch_search_page
 from .performances import performances
 
 log = logging.getLogger(__name__)
@@ -34,6 +34,7 @@ class ConcertgebouwAdapter(HttpSourceAdapter[EntityDocument | WorkMentionDocumen
     # an archive of concerts already given: scraped once
     cadence = RefreshCadence.STATIC
     request_delay_s = REQUEST_DELAY_S
+    min_request_delay_s = MIN_REQUEST_DELAY_S
 
     def scrape(
         self, session: SourceSession, max_pages: int | None = None

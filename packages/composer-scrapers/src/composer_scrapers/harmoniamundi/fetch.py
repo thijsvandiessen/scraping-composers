@@ -44,6 +44,11 @@ log = logging.getLogger(__name__)
 #: politeness rate the other HTML sources here use.
 REQUEST_DELAY_S = 0.5
 
+#: The fastest the adaptive pace may go once the host answers cleanly and fast
+#: (see :mod:`composer_http.pacing`); it backs off again on 429/5xx or slowing
+#: responses. robots.txt sets no crawl-delay.
+MIN_REQUEST_DELAY_S = 0.1
+
 
 #: Not optional here, and the failure it prevents is silent rather than loud:
 #: ``/en/albums/<slug>`` (no trailing slash) answers ``301`` to

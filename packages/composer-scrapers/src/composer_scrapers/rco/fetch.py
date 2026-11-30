@@ -20,6 +20,11 @@ from composer_http import SourceSession
 
 BASE_URL = "https://www.concertgebouworkest.nl"
 REQUEST_DELAY_S = 0.5
+
+#: The fastest the adaptive pace may go once the host answers cleanly and fast
+#: (see :mod:`composer_http.pacing`); it backs off again on 429/5xx or slowing
+#: responses. robots.txt sets no crawl-delay.
+MIN_REQUEST_DELAY_S = 0.1
 PAGE_SIZE = 50
 
 # Slugs end with an ISO date: e.g. vikingur-olafsson-...-2026-08-26

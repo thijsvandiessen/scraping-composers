@@ -110,6 +110,7 @@ class MyAdapter(HttpSourceAdapter[EntityDocument]):
     base_url = "https://example.com"
     cadence = RefreshCadence.YEARLY  # STATIC for an archive of things already given
     request_delay_s = 0.5  # between network requests; mirror hits are free
+    min_request_delay_s = 0.1  # optional: how fast the adaptive pace may go
     follow_redirects = True  # also: timeout_s, headers
 
     def scrape(self, session: SourceSession, max_pages: int | None = None) -> Iterator[EntityDocument]:
@@ -126,6 +127,13 @@ class MyAdapter(HttpSourceAdapter[EntityDocument]):
                 claims=(SourceClaim("has_profession", "profession", "composer"),),
             )
 ```
+
+The pause between requests adapts to how the host answers
+(`composer_http.pacing`): it grows on 429/5xx, `Retry-After` and timeouts, and
+shrinks while responses come back clean and fast, but only down to
+`min_request_delay_s`. Leave that unset (the pause then never drops below
+`request_delay_s`) when robots.txt sets a crawl-delay or the delay is an
+agreement with the host, as for ROH, IMSLP and LA Phil.
 
 with `fetch.py` along the lines of:
 
@@ -223,7 +231,7 @@ Most sources are tested in three layers, one file each:
 | `wikidata_instrumentation` | `test_wikidata_instrumentation.py` covers all three: a symphony's parts with counts only included, a concerto's soloist and orchestra, a soloist role, a short list of forces, an ensemble and its members, combination categories, the three parts-list signals, unknown labels kept, quantities, collaborations, unnameable works | | |
 
 `test_base.py` covers what every source shares: the session carries the
-adapter's manners, the mirror's lifetime follows the cadence, and every
+adapter's manners (including its pacing floor), the mirror's lifetime follows the cadence, and every
 `REGISTRY` entry has the same shape.
 
 `test_wikidata_language.py` covers the label language every Wikidata adapter
