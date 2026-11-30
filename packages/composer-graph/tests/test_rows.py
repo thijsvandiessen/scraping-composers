@@ -49,7 +49,10 @@ def test_entities_become_labelled_nodes_with_their_literal_claims(session: Sessi
     assert label == "Person"
     assert beinum["born_on"] == "1900-09-03"
     assert beinum["program_count"] == 12  # a count Cypher can order by
-    assert beinum["performs_as"] == ["Piano"]  # "piano" is the same instrument
+    assert sorted(beinum["performs_as"]) == ["Cor anglais", "Piano"]  # "piano" is the same instrument
+    # folded onto canonical instruments, and the instrument an English hornist doubles on
+    assert sorted(beinum["instruments"]) == ["english horn", "piano"]
+    assert sorted(beinum["instrument_families"]) == ["oboe", "piano"]
     assert "statement_count" not in beinum  # bookkeeping, not carried over
     assert beinum["sources"] == ["archive"]
     assert nodes["Arnhem"][0] == "Place"

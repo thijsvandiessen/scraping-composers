@@ -16,7 +16,10 @@ export-neo4j`. Open Neo4j Browser at http://localhost:7475 and connect to
 
 People, ensembles, places, genres, movements, professions and periods become
 labelled nodes, with their literal claims (`born_on`, `sitelink_count`, …) as
-properties. Works, concerts and recordings are nodes too, linked by `COMPOSED_BY`,
+properties. A performer's verbatim `performs_as` credits are also folded into
+`instruments` (canonical: "english horn") and `instrument_families` ("oboe"),
+so `WHERE 'oboe' IN p.instrument_families` finds every oboist whatever the
+spelling (see `composer_schema.instruments`). Works, concerts and recordings are nodes too, linked by `COMPOSED_BY`,
 `PERFORMED_IN {role}` and `PROGRAMMED`; a work node carries its `identifiers`
 ("BWV 1048", "wikidata Q…") and `wikidata_id`, and a part, arrangement or version
 points at its parent with `PART_OF`, `ARRANGEMENT_OF` or `VERSION_OF {method}`. Object claims become relationships
@@ -70,7 +73,7 @@ uv run --directory packages/composer-graph pytest --rootdir . --cov=composer_gra
 
 | File | Covers |
 | --- | --- |
-| `test_rows.py` | Reading gold as graph rows: labelled entity nodes with literal claims as properties, concert and work nodes (with their identifiers and Wikidata id), `PART_OF` between works, `COMPOSED_BY`, `PERFORMED_IN` with the role, `PROGRAMMED`, object claims as typed relationships, `SUBCLASS_OF` between genres, the `wikidata_id` node property, and an anchored ensemble's `ensemble_type` and `BASED_IN`. |
+| `test_rows.py` | Reading gold as graph rows: labelled entity nodes with literal claims as properties (and `performs_as` folded into `instruments` and `instrument_families`), concert and work nodes (with their identifiers and Wikidata id), `PART_OF` between works, `COMPOSED_BY`, `PERFORMED_IN` with the role, `PROGRAMMED`, object claims as typed relationships, `SUBCLASS_OF` between genres, the `wikidata_id` node property, and an anchored ensemble's `ensemble_type` and `BASED_IN`. |
 | `test_connections.py` | Snapshotting connections out of a real Neo4j: an entity's performance edges with both scores, roles and proof (one snippet per year a work was played), a claim edge's per-relation directions, the weight counts, and a new snapshot replacing the old one. |
 | `test_testing.py` | `exclusive_neo4j`, the lock every Neo4j-backed test holds: a second holder of the same server's lock waits for the first, and two servers' locks are independent. |
 | `test_load.py` | Loading into a real Neo4j: the event graph, performer → composer strength as a path count, composers connected by shared programmes, a second load replacing the first, and each family of a node's reach (`times_performed`, `performances`, `appearances`, `claim_degree`) stored in its own property. |

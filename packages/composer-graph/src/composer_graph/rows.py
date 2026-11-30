@@ -33,6 +33,7 @@ from composer_models import (
     WorkLink,
 )
 from composer_models.normalize import distinct_ci, wikidata_id
+from composer_schema.instruments import family_of, instruments_in
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
@@ -138,6 +139,12 @@ def _literal_properties(literals: dict[str, list[str]]) -> Row:
     for predicate in _LITERAL_LISTS:
         if values := literals.get(predicate):
             props[predicate] = distinct_ci(values)
+    # The credits folded onto canonical instruments, and the families a player
+    # of them belongs to, so Cypher can ask for every oboist whatever the
+    # spelling ("Hobo", "cor anglais"); performs_as keeps the credits verbatim.
+    if instruments := [name for value in literals.get("performs_as", []) for name in instruments_in(value)]:
+        props["instruments"] = list(dict.fromkeys(instruments))
+        props["instrument_families"] = list(dict.fromkeys(family_of(name) for name in instruments))
     return props
 
 

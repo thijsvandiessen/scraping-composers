@@ -622,13 +622,25 @@ export const zWorkPage = z.object({
     total: z.int()
 });
 
+/**
+ * Response Health Health Get
+ *
+ * Successful Response
+ */
+export const zHealthHealthGetResponse = z.record(z.string(), z.string());
+
 export const zListComposersV1ComposersGetQuery = z.object({
-    sort: z.string().regex(/^(label|concerts|recordings)$/).optional().default('label'),
+    sort: z.enum([
+        'label',
+        'concerts',
+        'recordings'
+    ]).optional().default('label'),
     page: z.int().gte(1).optional().default(1),
     limit: z.int().gte(1).lte(100).optional().default(20),
     q: z.string().nullish(),
     source: z.string().nullish(),
-    genre: z.uuid().nullish()
+    genre: z.uuid().nullish(),
+    instrument: z.string().nullish()
 });
 
 /**
@@ -650,7 +662,7 @@ export const zGetComposerWorksV1ComposersComposerIdWorksGetPath = z.object({
 });
 
 export const zGetComposerWorksV1ComposersComposerIdWorksGetQuery = z.object({
-    sort: z.string().regex(/^(label|mentions)$/).optional().default('label'),
+    sort: z.enum(['label', 'mentions']).optional().default('label'),
     page: z.int().gte(1).optional().default(1),
     limit: z.int().gte(1).lte(100).optional().default(20)
 });
@@ -682,12 +694,17 @@ export const zConcertDetailV1ConcertsConcertIdGetPath = z.object({
 export const zConcertDetailV1ConcertsConcertIdGetResponse = zConcertDetail;
 
 export const zListConductorsV1ConductorsGetQuery = z.object({
-    sort: z.string().regex(/^(label|concerts|recordings)$/).optional().default('label'),
+    sort: z.enum([
+        'label',
+        'concerts',
+        'recordings'
+    ]).optional().default('label'),
     page: z.int().gte(1).optional().default(1),
     limit: z.int().gte(1).lte(100).optional().default(20),
     q: z.string().nullish(),
     source: z.string().nullish(),
-    genre: z.uuid().nullish()
+    genre: z.uuid().nullish(),
+    instrument: z.string().nullish()
 });
 
 /**
@@ -711,7 +728,7 @@ export const zEnsemblesV1EnsemblesGetQuery = z.object({
     source: z.string().nullish(),
     anchored: z.boolean().nullish(),
     type: z.string().nullish(),
-    sort: z.string().regex(/^(label|appearances)$/).optional().default('label')
+    sort: z.enum(['label', 'appearances']).optional().default('label')
 });
 
 /**
@@ -731,7 +748,7 @@ export const zEnsembleDetailV1EnsemblesEnsembleIdGetResponse = zEnsembleDetail;
 export const zEntitiesV1EntitiesGetQuery = z.object({
     q: z.string().nullish(),
     kind: z.string().nullish(),
-    order: z.string().regex(/^(label|random)$/).optional().default('label'),
+    order: z.enum(['label', 'random']).optional().default('label'),
     page: z.int().gte(1).optional().default(1),
     limit: z.int().gte(1).lte(100).optional().default(20)
 });
@@ -758,7 +775,7 @@ export const zEntityConnectionsRouteV1EntitiesEntityIdConnectionsGetQuery = z.ob
     limit: z.int().gte(1).lte(100).optional().default(24),
     per_relation: z.int().gte(1).lte(50).nullish(),
     min_weight: z.int().gte(1).optional().default(1),
-    rank: z.string().regex(/^(affinity|weight)$/).optional().default('affinity'),
+    rank: z.enum(['affinity', 'weight']).optional().default('affinity'),
     relation: z.string().nullish()
 });
 
@@ -768,7 +785,7 @@ export const zEntityConnectionsRouteV1EntitiesEntityIdConnectionsGetQuery = z.ob
 export const zEntityConnectionsRouteV1EntitiesEntityIdConnectionsGetResponse = zConnectionsOut;
 
 export const zGenresV1GenresGetQuery = z.object({
-    kind: z.string().regex(/^(genre|movement)$/).optional().default('genre')
+    kind: z.enum(['genre', 'movement']).optional().default('genre')
 });
 
 /**
@@ -862,12 +879,17 @@ export const zRecordingDetailV1RecordingsRecordingIdGetPath = z.object({
 export const zRecordingDetailV1RecordingsRecordingIdGetResponse = zRecordingDetail;
 
 export const zListSoloistsV1SoloistsGetQuery = z.object({
-    sort: z.string().regex(/^(label|concerts|recordings)$/).optional().default('label'),
+    sort: z.enum([
+        'label',
+        'concerts',
+        'recordings'
+    ]).optional().default('label'),
     page: z.int().gte(1).optional().default(1),
     limit: z.int().gte(1).lte(100).optional().default(20),
     q: z.string().nullish(),
     source: z.string().nullish(),
-    genre: z.uuid().nullish()
+    genre: z.uuid().nullish(),
+    instrument: z.string().nullish()
 });
 
 /**
@@ -891,7 +913,7 @@ export const zStatsV1StatsGetResponse = zStatsOut;
 
 export const zWorksV1WorksGetQuery = z.object({
     performed: z.boolean().optional().default(false),
-    sort: z.string().regex(/^(label|mentions)$/).optional().default('label'),
+    sort: z.enum(['label', 'mentions']).optional().default('label'),
     page: z.int().gte(1).optional().default(1),
     limit: z.int().gte(1).lte(100).optional().default(20),
     q: z.string().nullish(),

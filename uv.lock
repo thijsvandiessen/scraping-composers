@@ -1,5 +1,5 @@
 version = 1
-revision = 3
+revision = 5
 requires-python = ">=3.12"
 
 [manifest]
@@ -420,6 +420,7 @@ source = { editable = "packages/composer-graph" }
 dependencies = [
     { name = "composer-gold" },
     { name = "composer-models" },
+    { name = "composer-schema" },
     { name = "neo4j" },
     { name = "sqlalchemy" },
 ]
@@ -428,6 +429,7 @@ dependencies = [
 requires-dist = [
     { name = "composer-gold", editable = "packages/composer-gold" },
     { name = "composer-models", editable = "packages/composer-models" },
+    { name = "composer-schema", editable = "packages/composer-schema" },
     { name = "neo4j", specifier = ">=6.4.1" },
     { name = "sqlalchemy", specifier = ">=2.1.9" },
 ]

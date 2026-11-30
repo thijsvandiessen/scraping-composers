@@ -79,10 +79,17 @@ GraphQuery = Annotated[GraphBudget, Depends()]
 
 @dataclass(frozen=True)
 class PeopleFilters(Filters):
-    """``Filters`` plus the people lists' ``genre``: a genre or movement id,
-    matching persons tagged with it or anything below it in the hierarchy."""
+    """``Filters`` plus the people lists' own two.
+
+    ``genre`` is a genre or movement id, matching persons tagged with it or
+    anything below it in the hierarchy. ``instrument`` is an instrument or
+    voice in any spelling a credit uses ("oboe", "Hobo", "cor anglais"),
+    matching persons credited with it; an instrument other instruments double
+    on matches those too, so "oboe" finds English horn players (see
+    ``composer_schema.instruments``)."""
 
     genre: uuid.UUID | None = None
+    instrument: str | None = None
 
 
 PeopleFilterQuery = Annotated[PeopleFilters, Depends()]

@@ -9,7 +9,8 @@ from composer_models import (
     RecordingParticipant,
     Source,
 )
-from sqlalchemy import ColumnElement, func, select
+from composer_schema.instruments import canonical_instrument, family_of, instruments_in
+from sqlalchemy import ColumnElement, Select, func, select
 from sqlalchemy.orm import Session
 
 from ..deps import Pagination, PeopleFilters
@@ -54,6 +55,50 @@ def source_filter(source: str) -> ColumnElement[bool]:
     )
 
 
+def instrument_filter(db: Session, instrument: str) -> ColumnElement[bool] | None:
+    """Persons credited (``performs_as``) with *instrument*, or ``None`` when
+    it names no instrument the tables know.
+
+    An instrument others double on stands for its family: "oboe" also matches
+    "english horn" and "oboe d'amore", while "english horn" matches only
+    itself, and "baroque oboe" never matches "oboe". The credits are verbatim
+    literals, so the matching spellings are found by reading the distinct
+    values (under a thousand in gold) and the persons by an uncorrelated IN,
+    as ``profession_filter`` does.
+    """
+    wanted = canonical_instrument(instrument)
+    if wanted is None:
+        return None
+    as_family = family_of(wanted) == wanted
+    stated = db.scalars(
+        select(Claim.value).where(Claim.predicate == "performs_as", Claim.value.is_not(None)).distinct()
+    )
+    values = [
+        value
+        for value in stated
+        if value is not None
+        and any((family_of(found) if as_family else found) == wanted for found in instruments_in(value))
+    ]
+    return Entity.id.in_(
+        select(Claim.subject_id).where(Claim.predicate == "performs_as", Claim.value.in_(values))
+    )
+
+
+def _narrowed(db: Session, base: Select[Entity], filters: PeopleFilters) -> Select[Entity] | None:
+    """*base* with the search, genre and instrument filters applied, or ``None``
+    when the instrument asked for is none the tables know (so nobody matches)."""
+    if filters.q:
+        base = base.where(Entity.label.ilike(f"%{filters.q}%"))
+    if filters.genre is not None:
+        base = base.where(genre_filter(filters.genre))
+    if filters.instrument:
+        played = instrument_filter(db, filters.instrument)
+        if played is None:
+            return None
+        base = base.where(played)
+    return base
+
+
 def list_people(
     db: Session,
     filters: PeopleFilters,
@@ -80,10 +125,10 @@ def list_people(
         if prof_id is None:
             return ComposerPage(items=[], total=0, page=pager.page, limit=pager.limit)
         base = base.where(profession_filter(prof_id))
-    if filters.q:
-        base = base.where(Entity.label.ilike(f"%{filters.q}%"))
-    if filters.genre is not None:
-        base = base.where(genre_filter(filters.genre))
+    narrowed = _narrowed(db, base, filters)
+    if narrowed is None:
+        return ComposerPage(items=[], total=0, page=pager.page, limit=pager.limit)
+    base = narrowed
 
     total = db.scalar(select(func.count()).select_from(base.subquery()))
 

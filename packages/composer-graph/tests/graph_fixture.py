@@ -64,6 +64,7 @@ def _seed_silver(session: Session) -> None:
                 SourceClaim("born_on", value="1900-09-03"),
                 SourceClaim("performs_as", value="Piano"),
                 SourceClaim("performs_as", value="piano"),
+                SourceClaim("performs_as", value="Cor anglais"),
                 SourceClaim("program_count", value="12"),
                 SourceClaim("statement_count", value="40"),
                 SourceClaim("student_of", "person", "Mengelberg, Willem"),
