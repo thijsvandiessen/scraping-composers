@@ -36,6 +36,10 @@ A biography lists at most 40 pupils and the `maestros-*` pages at most 60, while
 `student_of` and `teacher_of` over all pages, and the `maestros` pages are not read at all. Each claim is stored as
 its own page asserts it, so a link seen from both ends is two claims.
 
+When the list gives the subject taught ("(counterpoint)"), it is the claim's `subject` qualifier, verbatim. The
+same teacher for two subjects is two claims; a bare mention of someone also listed with a subject is dropped, since it
+says nothing the qualified one does not.
+
 ## Identity
 
 - **Names.** A linked person is named as the search index names them, not as the link text does, so a teacher lands

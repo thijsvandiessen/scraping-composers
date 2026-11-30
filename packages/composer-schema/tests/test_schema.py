@@ -1,5 +1,6 @@
 """Contract tests: refresh-cadence staleness logic and the document/adapter factories."""
 
+import json
 from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 
@@ -9,7 +10,9 @@ from composer_schema import (
     RefreshCadence,
     SourceClaim,
     WorkMentionDocument,
+    decode_qualifiers,
     deserialize_document,
+    encode_qualifiers,
     is_due,
     serialize_document,
 )
@@ -117,3 +120,38 @@ def test_a_language_that_is_not_a_tag_is_refused(tag: str) -> None:
 def test_language_is_keyword_only_so_positional_fields_keep_their_place() -> None:
     doc = WorkMentionDocument("m1", None, "fake", NOW, "Symphony No. 5", "Beethoven")
     assert (doc.title, doc.composer, doc.language) == ("Symphony No. 5", "Beethoven", None)
+
+
+def test_qualifiers_are_sorted_so_equal_claims_compare_equal() -> None:
+    a = SourceClaim("student_of", "person", "Salieri", qualifiers=(("start", "1793"), ("subject", "opera")))
+    b = SourceClaim("student_of", "person", "Salieri", qualifiers=(("subject", "opera"), ("start", "1793")))
+    assert a == b
+    assert hash(a) == hash(b)
+    assert a.qualifiers == (("start", "1793"), ("subject", "opera"))
+
+
+def test_qualifiers_survive_the_bucket() -> None:
+    claim = SourceClaim("student_of", "person", "Salieri", qualifiers=(("subject", "opera"),))
+    doc = person("Schubert, Franz", claim)
+    restored = deserialize_document(json.loads(json.dumps(serialize_document(doc))))
+    assert restored == doc
+    assert isinstance(restored, EntityDocument)
+    assert restored.claims[0].qualifiers == (("subject", "opera"),)
+
+
+def test_a_snapshot_from_before_qualifiers_reads_as_none() -> None:
+    payload = serialize_document(person("Schubert, Franz", SourceClaim("born_on", value="1797")))
+    for claim in payload["claims"]:
+        del claim["qualifiers"]
+    restored = deserialize_document(payload)
+    assert isinstance(restored, EntityDocument)
+    assert restored.claims[0].qualifiers == ()
+
+
+def test_encoded_qualifiers_are_canonical_and_decode_back() -> None:
+    assert encode_qualifiers(()) is None
+    assert decode_qualifiers(None) == {}
+    encoded = encode_qualifiers((("subject", "contrepoint"), ("start", "1890")))
+    assert encoded == '{"start":"1890","subject":"contrepoint"}'
+    assert decode_qualifiers(encoded) == {"start": "1890", "subject": "contrepoint"}
+    assert encode_qualifiers((("subject", "Dvořák"),)) == '{"subject":"Dvořák"}'

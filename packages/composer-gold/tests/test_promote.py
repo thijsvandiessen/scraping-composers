@@ -1503,3 +1503,34 @@ def test_a_legacy_label_genre_collapses_onto_its_qid_entity(session: Session, tm
             _WALTZ_ID,
             _DANCE_ID,
         }
+
+
+def test_promote_keeps_a_claims_qualifiers_through_the_collapse(session: Session, tmp_path: Path) -> None:
+    """The duplicate's teaching claims move to the canonical entity with their
+    qualifiers, and two that differ only in what was taught both survive the
+    dedupe that collapsing runs."""
+    _seed_silver(session)
+    lessons = FakeSource(
+        records=(
+            person(
+                "Beethoven",
+                SourceClaim("student_of", "person", "Mahler, Gustav", qualifiers=(("subject", "piano"),)),
+                SourceClaim("student_of", "person", "Mahler, Gustav", qualifiers=(("subject", "organ"),)),
+                external_id="l:b",
+            ),
+        ),
+        name="lessons",
+        base_url="https://lessons.example",
+    )
+    ingest_source(session, lessons)
+    duplicate = session.scalars(select(Entity).where(Entity.label == "Beethoven")).one()
+    assert duplicate.canonical_entity_id is not None
+    gold_path = tmp_path / "gold.db"
+    promote(session, _url(gold_path))
+
+    with _gold_session(gold_path) as gold:
+        beethoven = gold.scalars(select(Entity).where(Entity.label == "Beethoven, Ludwig van")).one()
+        stored = gold.scalars(
+            select(Claim.qualifiers).where(Claim.subject_id == beethoven.id, Claim.predicate == "student_of")
+        ).all()
+        assert sorted(q or "" for q in stored) == ['{"subject":"organ"}', '{"subject":"piano"}']

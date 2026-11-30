@@ -418,7 +418,7 @@ factories) come from `composer_warehouse.testing`.
 
 | File | Covers |
 | --- | --- |
-| `test_ingest.py` | Entities, records and claims from a fake source; a second source attaching to the same entity; claim objects as deduplicated entities; QID-pinned claims; a venue keyed on its QID; `mentioned_in` URLs; 1000-record batch commits; a failing source marking the run failed; ensemble-named credits landing as ensembles. |
+| `test_ingest.py` | Entities, records and claims from a fake source; a second source attaching to the same entity; claim objects as deduplicated entities; QID-pinned claims; a claim's qualifiers stored with it, and one edge with two sets of qualifiers stored as two claims, neither twice on re-ingest; a venue keyed on its QID; `mentioned_in` URLs; 1000-record batch commits; a failing source marking the run failed; ensemble-named credits landing as ensembles. |
 | `test_ingest_confirm.py` | `last_run_id` advancing only on completion: a run failing partway leaves re-sighted rows on the last completed run and flags the rows it created, a later completed run confirms them, a row no completed run sees again stays flagged, confirmation stays within its source, and the same on Postgres. |
 | `test_ingest_reingest.py` | Re-sighted entity records: idempotency, content changes, label updates, and the `last_*` timestamps. |
 | `test_ingest_premieres.py` | A mention's world premiere carried onto its work: a new work, a later source backfilling a NULL, an earlier date winning across sources and within one run, a later one not, a full date refining a year, a corrected mention, the winning source recorded, and house premieres ignored. |

@@ -9,6 +9,7 @@ sqlalchemy, or the scraper stack.
 
 from __future__ import annotations
 
+import json
 import re
 from abc import ABC, abstractmethod
 from collections.abc import Iterator
@@ -62,6 +63,13 @@ class SourceClaim:
     is resolved by label alone, and a teacher named in a Wikidata claim would
     land beside -- not on -- the composer entity Wikidata's own record for that
     teacher created.
+
+    ``qualifiers`` say more about the claim without being a claim of their own,
+    the way a Wikidata statement carries a start time: the subject taught on a
+    ``student_of`` edge, the years of study. They are ``(key, value)`` pairs,
+    sorted by key, with literal values; :mod:`.ontology` lists the keys each
+    predicate allows. Two claims that differ only in their qualifiers are two
+    claims, as two sources that disagree are.
     """
 
     predicate: str
@@ -69,6 +77,32 @@ class SourceClaim:
     object_label: str | None = None
     value: str | None = None
     object_wikidata_id: str | None = None
+    qualifiers: tuple[tuple[str, str], ...] = ()
+
+    def __post_init__(self) -> None:
+        # Sorted so that equal qualifiers compare (and hash, and store) equal
+        # whatever order a source states them in.
+        object.__setattr__(self, "qualifiers", tuple(sorted(self.qualifiers)))
+
+
+def encode_qualifiers(qualifiers: tuple[tuple[str, str], ...]) -> str | None:
+    """*qualifiers* as the stored form: canonical JSON, or ``None`` for none.
+
+    Text rather than a JSON column type, because claims are compared for
+    equality (ingest's "already stored?" check, gold's dedupe) and Postgres
+    ``json`` has no equality operator. Sorted keys make equal qualifiers equal
+    strings."""
+    if not qualifiers:
+        return None
+    return json.dumps(dict(qualifiers), sort_keys=True, ensure_ascii=False, separators=(",", ":"))
+
+
+def decode_qualifiers(stored: str | None) -> dict[str, str]:
+    """The qualifiers :func:`encode_qualifiers` stored, as a dict."""
+    if stored is None:
+        return {}
+    decoded: dict[str, str] = json.loads(stored)
+    return decoded
 
 
 # ---------------------------------------------------------------------------
@@ -138,13 +172,21 @@ def serialize_document(doc: EntityDocument | WorkMentionDocument) -> dict[str, A
     return d
 
 
+def _claim_from_json(c: dict[str, Any]) -> SourceClaim:
+    """A claim as :func:`serialize_document` wrote it. JSON turns the qualifier
+    pairs into lists; bronze written before qualifiers existed has no key."""
+    fields = dict(c)
+    pairs: list[list[str]] = fields.pop("qualifiers", [])
+    return SourceClaim(**fields, qualifiers=tuple((key, value) for key, value in pairs))
+
+
 def deserialize_document(d: dict[str, Any]) -> EntityDocument | WorkMentionDocument:
     """The document *d* (from :func:`serialize_document`) was serialized from."""
     d = dict(d)
     kind = d.pop("_type")
     d["ingested_at"] = datetime.fromisoformat(d["ingested_at"])
     if kind == "entity":
-        claims = tuple(SourceClaim(**c) for c in d.pop("claims", []))
+        claims = tuple(_claim_from_json(c) for c in d.pop("claims", []))
         return EntityDocument(**d, claims=claims)
     if kind == "work_mention":
         return WorkMentionDocument(**d)

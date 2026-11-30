@@ -82,6 +82,10 @@ class Claim(Base):
     predicate: Mapped[str] = mapped_column(String(100))
     object_id: Mapped[uuid.UUID | None] = mapped_column(Uuid, ForeignKey("entities.id"))
     value: Mapped[str | None] = mapped_column(Text)
+    # The claim's qualifiers (the subject taught on a student_of edge, the
+    # years) as canonical JSON text, from composer_schema.encode_qualifiers;
+    # None for a claim with none, which is nearly all of them.
+    qualifiers: Mapped[str | None] = mapped_column(Text)
     source_id: Mapped[int] = mapped_column(ForeignKey("sources.id"))
     record_id: Mapped[int | None] = mapped_column(ForeignKey("entity_records.id"))
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)

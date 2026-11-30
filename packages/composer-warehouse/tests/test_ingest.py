@@ -294,3 +294,29 @@ def test_ensemble_named_mention_composer_lands_as_an_ensemble(session: Session) 
 
     entity = session.scalars(select(Entity).where(Entity.label == "Boston Symphony Orchestra")).one()
     assert entity.kind == "ensemble"
+
+
+def test_a_claims_qualifiers_are_stored_with_it(session: Session) -> None:
+    teacher = SourceClaim("student_of", "person", "Salieri, Antonio", qualifiers=(("subject", "opera"),))
+    ingest_source(session, FakeSource(records=(person("Schubert, Franz", teacher),)))
+
+    claim = session.scalars(select(Claim).where(Claim.predicate == "student_of")).one()
+    assert claim.qualifiers == '{"subject":"opera"}'
+    assert session.scalars(select(Claim.qualifiers).where(Claim.predicate == "mentioned_in")).one() is None
+
+
+def test_one_edge_with_two_sets_of_qualifiers_is_two_claims_and_re_ingest_adds_none(session: Session) -> None:
+    """Studying piano and composition with one teacher are two facts, like two
+    sources that disagree; seeing the record again stores neither twice."""
+    record = person(
+        "Ries, Ferdinand",
+        *(
+            SourceClaim("student_of", "person", "Beethoven, Ludwig van", qualifiers=(("subject", subject),))
+            for subject in ("piano", "composition")
+        ),
+    )
+    for _ in range(2):
+        ingest_source(session, FakeSource(records=(record,)))
+
+    stored = session.scalars(select(Claim.qualifiers).where(Claim.predicate == "student_of")).all()
+    assert sorted(q or "" for q in stored) == ['{"subject":"composition"}', '{"subject":"piano"}']

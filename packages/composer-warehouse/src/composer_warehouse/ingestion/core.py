@@ -6,7 +6,7 @@ from collections.abc import Iterator
 from datetime import datetime
 
 from composer_models import Claim, Entity, EntityRecord, IngestRun, RawWorkMention, Source, utcnow
-from composer_schema import EntityDocument, WorkMentionDocument
+from composer_schema import EntityDocument, WorkMentionDocument, encode_qualifiers
 from sqlalchemy import update
 from sqlalchemy.orm import Session
 
@@ -96,7 +96,7 @@ def _add_record_claims(
     it a no-op (no write) for any claim already stored, so it's safe to call
     unconditionally on re-sighted records."""
     mention_url = record.url or state.source.base_url
-    mention_key = (entity_id, "mentioned_in", None, mention_url)
+    mention_key = (entity_id, "mentioned_in", None, mention_url, None)
     if mention_key not in state.existing_claims:
         state.session.add(
             Claim(
@@ -124,7 +124,8 @@ def _add_record_claims(
             if claim.object_kind is not None and claim.object_label is not None
             else None
         )
-        claim_key = (entity_id, claim.predicate, object_id, claim.value)
+        qualifiers = encode_qualifiers(claim.qualifiers)
+        claim_key = (entity_id, claim.predicate, object_id, claim.value, qualifiers)
         if claim_key not in state.existing_claims:
             state.session.add(
                 Claim(
@@ -132,6 +133,7 @@ def _add_record_claims(
                     predicate=claim.predicate,
                     object_id=object_id,
                     value=claim.value,
+                    qualifiers=qualifiers,
                     source_id=state.source.id,
                     record_id=record_id,
                 )

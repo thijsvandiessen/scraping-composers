@@ -44,8 +44,9 @@ class IngestState:
     existing_records: dict[str, tuple[int, uuid.UUID | None, str]]
     # (kind, dedup key) -> entity id, across all sources
     entities_by_key: dict[tuple[str, str], uuid.UUID]
-    # (subject, predicate, object, value) claims already stored for this source
-    existing_claims: set[tuple[uuid.UUID, str, uuid.UUID | None, str | None]]
+    # (subject, predicate, object, value, qualifiers) claims already stored for
+    # this source; qualifiers in their stored (encoded) form
+    existing_claims: set[tuple[uuid.UUID, str, uuid.UUID | None, str | None, str | None]]
     # external_id -> (mention id, content hash) for this source
     existing_mentions: dict[str, tuple[int, str]]
     # (work id, title key) aliases already stored for this source
@@ -89,9 +90,9 @@ def load_state(session: Session, source: Source, run: IngestRun) -> IngestState:
     # Unpacked into plain tuples: the ingest adds tuples to these sets and
     # tests membership with them.
     existing_claims = {
-        (subject, predicate, obj, value)
-        for subject, predicate, obj, value in session.execute(
-            select(Claim.subject_id, Claim.predicate, Claim.object_id, Claim.value).where(
+        (subject, predicate, obj, value, qualifiers)
+        for subject, predicate, obj, value, qualifiers in session.execute(
+            select(Claim.subject_id, Claim.predicate, Claim.object_id, Claim.value, Claim.qualifiers).where(
                 Claim.source_id == source.id
             )
         )

@@ -5,6 +5,7 @@ from composer_schema import SourceClaim
 from composer_schema.ontology import (
     LITERAL,
     PREDICATES,
+    StudyKind,
     Theme,
     UnknownPredicateError,
     check_claim,
@@ -57,3 +58,38 @@ def test_the_wrong_object_kind_is_rejected() -> None:
     with pytest.raises(UnknownPredicateError, match="place"):
         check_claim(SourceClaim("born_on", "place", "Salzburg"))
     assert LITERAL not in PREDICATES["born_in"].objects
+
+
+def test_a_teaching_claim_may_carry_its_qualifiers() -> None:
+    check_claim(
+        SourceClaim(
+            "student_of",
+            "person",
+            "Tabuteau, Marcel",
+            qualifiers=(("subject", "oboe"), ("start", "1925"), ("end", "1929"), ("kind", "primary")),
+        )
+    )
+
+
+def test_a_qualifier_the_predicate_does_not_allow_is_rejected() -> None:
+    with pytest.raises(UnknownPredicateError, match="'subject'"):
+        check_claim(SourceClaim("born_on", value="1756", qualifiers=(("subject", "oboe"),)))
+    with pytest.raises(UnknownPredicateError, match="'at'"):
+        check_claim(SourceClaim("student_of", "person", "Salieri", qualifiers=(("at", "Vienna"),)))
+
+
+def test_a_study_kind_must_be_one_of_the_listed_kinds() -> None:
+    assert {k.value for k in StudyKind} == {"primary", "mentor", "masterclass"}
+    with pytest.raises(UnknownPredicateError, match="'lessons'"):
+        check_claim(SourceClaim("student_of", "person", "Salieri", qualifiers=(("kind", "lessons"),)))
+
+
+def test_a_qualifier_stated_twice_is_rejected() -> None:
+    with pytest.raises(UnknownPredicateError, match="twice"):
+        check_claim(
+            SourceClaim("student_of", "person", "Salieri", qualifiers=(("start", "1793"), ("start", "1794")))
+        )
+
+
+def test_only_teaching_predicates_take_qualifiers_so_far() -> None:
+    assert {p.name for p in PREDICATES.values() if p.qualifiers} == {"student_of", "teacher_of"}

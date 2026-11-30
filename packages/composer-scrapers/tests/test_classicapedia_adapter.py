@@ -3,13 +3,23 @@
 from __future__ import annotations
 
 import json
+from collections import Counter
 from collections.abc import Iterable, Iterator
 
 import pytest
 from composer_schema import EntityDocument, WorkMentionDocument
 from composer_scrapers import REGISTRY
-from composer_scrapers.classicapedia import ClassicapediaAdapter, classify_kind, name_key, shared_names
+from composer_scrapers.classicapedia import (
+    ClassicapediaAdapter,
+    _Identity,
+    _People,
+    _relation_claims,
+    classify_kind,
+    name_key,
+    shared_names,
+)
 from composer_scrapers.classicapedia.fetch import IndexEntry, PageRef
+from composer_scrapers.classicapedia.people import Relation
 from composer_scrapers.classicapedia.resolve import WikidataItem
 
 Doc = EntityDocument | WorkMentionDocument
@@ -223,6 +233,34 @@ def test_a_pupil_listed_twice_is_one_claim_and_nobody_teaches_themselves(documen
     pupils = _objects(_entity(documents, "b/haydn"), "teacher_of")
     assert pupils.count(("Ludwig van Beethoven", None)) == 1
     assert ("Joseph Haydn (Wikidata)", "Q7349") not in pupils
+
+
+def test_the_subject_taught_is_a_qualifier(documents: list[Doc]) -> None:
+    """The bare second mention of Beethoven folds into the one that names the subject."""
+    claims = [
+        c
+        for c in _entity(documents, "b/haydn").claims
+        if c.predicate == "teacher_of" and c.object_label == "Ludwig van Beethoven"
+    ]
+    assert [c.qualifiers for c in claims] == [(("subject", "counterpoint"),)]
+
+
+class _OnePerson(_People):
+    def __init__(self) -> None:
+        super().__init__([], {})
+
+    def of_slug(self, slug: str, fallback: str) -> _Identity | None:
+        return _Identity("Ludwig van Beethoven", "Q255")
+
+
+def test_one_teacher_for_two_subjects_is_two_claims() -> None:
+    relations = (
+        Relation("Ludwig van Beethoven", "beethoven", "piano"),
+        Relation("Ludwig van Beethoven", "beethoven", None),
+        Relation("Ludwig van Beethoven", "beethoven", "composition"),
+    )
+    claims = list(_relation_claims("student_of", "ries", relations, _OnePerson(), Counter()))
+    assert [c.qualifiers for c in claims] == [(("subject", "piano"),), (("subject", "composition"),)]
 
 
 def test_a_shared_name_without_a_qid_is_dropped_everywhere(documents: list[Doc]) -> None:

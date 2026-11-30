@@ -167,7 +167,11 @@ def _relation_claims(
     people: _People,
     tally: Counter[str],
 ) -> Iterator[SourceClaim]:
-    seen: set[tuple[str, str | None]] = set()
+    # Person -> the subjects the list gives them, in page order. The same
+    # teacher for two subjects (piano and composition) is two claims, since
+    # what was taught is the qualifier that tells them apart; a bare mention
+    # beside a qualified one adds nothing and is dropped.
+    subjects: dict[_Identity, list[str | None]] = {}
     for relation in relations:
         if relation.slug is None:
             # The site could not link it, and a name is all there is. The full crawl
@@ -183,11 +187,17 @@ def _relation_claims(
         if identity is None:
             tally["links dropped"] += 1
             continue
-        if (identity.label, identity.qid) in seen:
-            continue
-        seen.add((identity.label, identity.qid))
+        listed = subjects.setdefault(identity, [])
+        if relation.subject not in listed:
+            listed.append(relation.subject)
+    for identity, listed in subjects.items():
         tally["teacher links"] += 1
-        yield SourceClaim(predicate, PERSON, identity.label, object_wikidata_id=identity.qid)
+        stated = [s for s in listed if s is not None] or [None]
+        for subject in stated:
+            qualifiers = (("subject", subject),) if subject is not None else ()
+            yield SourceClaim(
+                predicate, PERSON, identity.label, object_wikidata_id=identity.qid, qualifiers=qualifiers
+            )
 
 
 def _person_claims(

@@ -46,6 +46,8 @@ passes over it; curation happens when it is promoted into gold.
   (`object_id`) or a literal (`value`, e.g. a date string). Every claim
   carries the source and the raw record it was extracted from, so two sources
   asserting conflicting facts coexist as two claims.
+  A claim may also carry `qualifiers` (the subject taught on a `student_of`
+  edge), stored as canonical JSON text; see `composer_schema.SourceClaim`.
 - **`raw_work_mentions`** — one row per `(composer, title)` a source reported,
   with the full performance context kept in `raw`, idempotent on
   `(source, external_id)`. Each carries the matcher's decision: `match_status`

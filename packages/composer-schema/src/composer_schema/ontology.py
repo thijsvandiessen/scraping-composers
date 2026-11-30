@@ -67,11 +67,40 @@ class Predicate:
     #: Entity kinds the object may be, or :data:`LITERAL` for a plain value.
     objects: frozenset[str]
     meaning: str
+    #: Qualifier keys a claim with this predicate may carry (see
+    #: :class:`~composer_schema.SourceClaim`); none for most.
+    qualifiers: frozenset[str] = frozenset()
 
 
-def _p(name: str, theme: Theme, objects: str | tuple[str, ...], meaning: str) -> Predicate:
+def _p(
+    name: str,
+    theme: Theme,
+    objects: str | tuple[str, ...],
+    meaning: str,
+    qualifiers: frozenset[str] = frozenset(),
+) -> Predicate:
     kinds = (objects,) if isinstance(objects, str) else objects
-    return Predicate(name, theme, frozenset(kinds), meaning)
+    return Predicate(name, theme, frozenset(kinds), meaning, qualifiers)
+
+
+class StudyKind(StrEnum):
+    """How much of a teacher's pupil someone was: the ``kind`` qualifier of a
+    teaching claim. Only set when a source says so; never inferred, so a claim
+    without one is *unspecified*, not primary."""
+
+    #: Years of regular study: a conservatory course, private lessons.
+    PRIMARY = "primary"
+    #: Guidance outside a course: a festival, informal mentoring.
+    MENTOR = "mentor"
+    #: A masterclass or a few lessons.
+    MASTERCLASS = "masterclass"
+
+
+#: The qualifiers a teaching claim may carry. ``subject`` is what was taught
+#: ("oboe", "composition"), as the source words it; ``start`` and ``end`` are
+#: years (or dates, to the precision the source gives); ``kind`` is a
+#: :class:`StudyKind`.
+TEACHING_QUALIFIERS = frozenset({"subject", "start", "end", "kind"})
 
 
 _VOCABULARY: tuple[Predicate, ...] = (
@@ -81,8 +110,8 @@ _VOCABULARY: tuple[Predicate, ...] = (
     _p("born_in", Theme.LIFE, "place", "place of birth"),
     _p("died_in", Theme.LIFE, "place", "place of death"),
     # relation
-    _p("student_of", Theme.RELATION, "person", "the subject studied with the object"),
-    _p("teacher_of", Theme.RELATION, "person", "the subject taught the object"),
+    _p("student_of", Theme.RELATION, "person", "the subject studied with the object", TEACHING_QUALIFIERS),
+    _p("teacher_of", Theme.RELATION, "person", "the subject taught the object", TEACHING_QUALIFIERS),
     _p("influenced_by", Theme.RELATION, "person", "the subject's work was influenced by the object"),
     _p("child_of", Theme.RELATION, "person", "the object is a parent of the subject"),
     _p("parent_of", Theme.RELATION, "person", "the object is a child of the subject"),
@@ -185,3 +214,13 @@ def check_claim(claim: SourceClaim) -> None:
         raise UnknownPredicateError(
             f"{claim.predicate!r} points at {kind!r}; the vocabulary allows {allowed}"
         )
+    for key, value in claim.qualifiers:
+        if key not in entry.qualifiers:
+            allowed = ", ".join(sorted(entry.qualifiers)) or "none"
+            raise UnknownPredicateError(
+                f"{claim.predicate!r} has qualifier {key!r}; the vocabulary allows {allowed}"
+            )
+        if key == "kind" and value not in {k.value for k in StudyKind}:
+            raise UnknownPredicateError(f"study kind {value!r} is not one of {', '.join(StudyKind)}")
+    if len({key for key, _ in claim.qualifiers}) != len(claim.qualifiers):
+        raise UnknownPredicateError(f"{claim.predicate!r} states a qualifier twice: {claim.qualifiers!r}")

@@ -15,7 +15,7 @@ def collect_person_claims(build: GoldBuild) -> set[uuid.UUID]:
     """Claims of kept persons: re-point, dedupe. Returns rule 3's seed — the
     non-kept entities those claims reference by at least ``min_referrers``
     distinct kept persons (all of them when the rule is off)."""
-    seen_claims: set[tuple[uuid.UUID, str, uuid.UUID | None, str | None, int]] = set()
+    seen_claims: set[tuple[uuid.UUID, str, uuid.UUID | None, str | None, str | None, int]] = set()
     referrers: dict[uuid.UUID, set[uuid.UUID]] = {}
     for chunk in chunked(sorted(build.kept_members, key=str)):
         for c in build.silver.execute(
@@ -23,7 +23,7 @@ def collect_person_claims(build: GoldBuild) -> set[uuid.UUID]:
         ).scalars():
             subject = build.root(c.subject_id)
             obj = build.root(c.object_id) if c.object_id is not None else None
-            key = (subject, c.predicate, obj, c.value, c.source_id)
+            key = (subject, c.predicate, obj, c.value, c.qualifiers, c.source_id)
             if key in seen_claims:
                 continue  # collapsing duplicates can align identical claims
             seen_claims.add(key)
@@ -35,6 +35,7 @@ def collect_person_claims(build: GoldBuild) -> set[uuid.UUID]:
                     "predicate": c.predicate,
                     "object_id": obj,
                     "value": c.value,
+                    "qualifiers": c.qualifiers,
                     "source_id": c.source_id,
                     "record_id": c.record_id,
                     "created_at": c.created_at,
@@ -97,6 +98,7 @@ def walk_referenced(build: GoldBuild, referenced: set[uuid.UUID]) -> None:
                         "predicate": c.predicate,
                         "object_id": obj,
                         "value": c.value,
+                        "qualifiers": c.qualifiers,
                         "source_id": c.source_id,
                         "record_id": c.record_id,
                         "created_at": c.created_at,
@@ -129,6 +131,7 @@ def collect_other_literal_claims(build: GoldBuild) -> None:
                     "predicate": c.predicate,
                     "object_id": None,
                     "value": c.value,
+                    "qualifiers": c.qualifiers,
                     "source_id": c.source_id,
                     "record_id": c.record_id,
                     "created_at": c.created_at,
