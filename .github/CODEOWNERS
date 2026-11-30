@@ -1,0 +1,5 @@
+# Every PR requests a review from the maintainer. Review isn't required to
+# merge (main's protection asks for CI only), but paths under .github/, the
+# lockfiles and the task runners deserve the closest look: see
+# CONTRIBUTING.md, "Reviewing outside contributions".
+* @thijsvandiessen
