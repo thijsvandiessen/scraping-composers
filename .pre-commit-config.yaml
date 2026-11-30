@@ -8,13 +8,13 @@ repos:
     hooks:
       - id: oxlint
         name: oxlint (apps/frontend)
-        entry: npm --prefix apps/frontend run lint
+        entry: pnpm --dir apps/frontend run lint
         language: system
         files: ^apps/frontend/
         pass_filenames: false
       - id: oxfmt
         name: oxfmt --check (apps/frontend)
-        entry: npm --prefix apps/frontend run format:check
+        entry: pnpm --dir apps/frontend run format:check
         language: system
         files: ^apps/frontend/
         pass_filenames: false

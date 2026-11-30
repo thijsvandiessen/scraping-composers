@@ -16,13 +16,16 @@ uv run uvicorn composer_api:gold_app --port 8000
 
 Then:
 
+Dependencies are managed with pnpm (pinned in the root `mise.toml`); its
+settings, such as the dependency overrides, live in `pnpm-workspace.yaml`.
+
 ```sh
-npm install
-npm run dev          # http://localhost:4321
-npm run check        # astro check (TypeScript)
-npm run build        # production build to dist/
-npm start            # serve the production build (standalone node server)
-npm run gen          # regenerate the API schemas from OpenAPI (see below)
+pnpm install
+pnpm run dev          # http://localhost:4321
+pnpm run check        # astro check (TypeScript)
+pnpm run build        # production build to dist/
+pnpm start            # serve the production build (standalone node server)
+pnpm run gen          # regenerate the API schemas from OpenAPI (see below)
 ```
 
 ## API types
@@ -37,17 +40,17 @@ Regenerate after changing the API's Pydantic response models
 (`apps/consumer-api/src/composer_api/schemas.py`):
 
 ```sh
-npm run gen          # dump openapi.json from the app, then regenerate schemas
+pnpm run gen          # dump openapi.json from the app, then regenerate schemas
 # individually:
-npm run gen:openapi  # uv run python scripts/dump_openapi.py > openapi.json
-npm run gen:api      # openapi-ts: openapi.json -> src/lib/generated/
+pnpm run gen:openapi  # uv run python scripts/dump_openapi.py > openapi.json
+pnpm run gen:api      # openapi-ts: openapi.json -> src/lib/generated/
 ```
 
 `gen:openapi` reads the schema straight from the FastAPI app (no server or
 `gold.db` needed). To pull it from a running server instead:
 
 ```sh
-npx openapi-ts -i http://localhost:8000/openapi.json -o src/lib/generated
+pnpm exec openapi-ts -i http://localhost:8000/openapi.json -o src/lib/generated
 ```
 
 ## Configuration
@@ -69,15 +72,31 @@ npx openapi-ts -i http://localhost:8000/openapi.json -o src/lib/generated
   generated from the API's OpenAPI document (see [API types](#api-types)) and
   `parse()` every response — malformed data fails loudly instead of rendering
   garbage. Unknown fields are stripped rather than rejected, so additive API
-  changes don't break the frontend (re-run `npm run gen` to pick them up).
+  changes don't break the frontend (re-run `pnpm run gen` to pick them up).
 - Search, sort, and pagination are plain GET forms and links, so they work
   without JavaScript. The only script is a progressive enhancement in the
   layout: on any paginated page (the composer list, a composer's works) ← / →
   follow the previous/next page links (ignored while typing in a form field or
   with a modifier key held).
 
+## Tests
+
+```sh
+pnpm test             # vitest, src/**/*.test.ts
+```
+
+Unit tests for the pure modules in `src/lib`; no network (the API client tests
+stub `fetch`).
+
+| File                 | Covers                                                                                                                                                                                                 |
+| -------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `api.test.ts`        | the API client: `GOLD_API_URL` handling, response parsing and rejection of malformed bodies, null on 404/422, `ApiError` on server, network and timeout errors, query params for works and connections |
+| `composers.test.ts`  | the composer list query: parsing `q`/`sort`/`page` with fallbacks, building list URLs that round-trip, activity count labels                                                                           |
+| `graph.test.ts`      | the connections graph: relation ordering, radial layout (rank distance, weight scaling, label anchoring, viewBox fit), relation and weight labels                                                      |
+| `predicates.test.ts` | predicate labels for claims, and the metric and hidden predicate sets                                                                                                                                  |
+
 ## Checks
 
-There is no test suite. CI's frontend job runs `npm run lint`,
-`npm run format:check`, `npm run check` (Astro's type check) and
-`npm run build`.
+CI's frontend job runs `pnpm run lint`, `pnpm run format:check`, `pnpm test`,
+`pnpm run check` (Astro's type check), `pnpm run build` and
+`pnpm audit --audit-level high` (`mise run frontend` runs the same).

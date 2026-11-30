@@ -15,7 +15,7 @@
     "start": "node ./dist/server/entry.mjs",
     "gen:openapi": "uv run --project ../.. python scripts/dump_openapi.py > openapi.json",
     "gen:api": "openapi-ts",
-    "gen": "npm run gen:openapi && npm run gen:api"
+    "gen": "pnpm run gen:openapi && pnpm run gen:api"
   },
   "dependencies": {
     "@astrojs/node": "^11.1.14",
@@ -25,14 +25,11 @@
   "devDependencies": {
     "@astrojs/check": "^0.9.12",
     "@hey-api/openapi-ts": "^0.99.0",
-    "@types/node": "^26.6.6",
-    "oxfmt": "^0.79.0",
-    "oxlint": "^1.94.0",
+    "@types/node": "^26.6.11",
+    "oxfmt": "^0.80.0",
+    "oxlint": "^1.95.0",
     "typescript": "^6.0.3",
-    "vitest": "^5.1.1"
-  },
-  "overrides": {
-    "js-yaml": "^4.3.2"
+    "vitest": "^5.1.2"
   },
   "engines": {
     "node": ">=22"

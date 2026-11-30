@@ -31,6 +31,9 @@ dev = [
     "ruff>=0.17.6",
     "pytest-xdist>=3.8",
     "hypothesis>=6.140",
+    # starlette.testclient (FastAPI's TestClient) uses httpx2 when installed and
+    # warns that falling back to httpx is deprecated.
+    "httpx2>=2.16.2",
 ]
 
 [tool.pytest.ini_options]

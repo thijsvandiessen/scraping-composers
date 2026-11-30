@@ -1,0 +1,14 @@
+# pnpm settings for the frontend (a single package, not a workspace).
+
+overrides:
+  js-yaml: ^4.3.2
+
+packageExtensions:
+  # astro2tsx (used by `astro check`) loads @emnapi/core 1.x but leaves
+  # @emnapi/runtime to a peer, which pnpm fills with the 2.0 beta that
+  # rolldown pulls in; the mismatched pair fails with
+  # "this.bridge.setLastError is not a function". npm's hoisting happened to
+  # give it 1.x. Keep this version in step with its @emnapi/core.
+  "@astrojs/astro2tsx@0.1":
+    dependencies:
+      "@emnapi/runtime": 1.11.3

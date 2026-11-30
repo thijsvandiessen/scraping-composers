@@ -3,7 +3,7 @@ import { defineConfig } from "@hey-api/openapi-ts";
 // Generate zod schemas from the committed OpenAPI document (dumped from the gold
 // consumer API — see scripts/dump_openapi.py). The frontend validates every API
 // response with these at the boundary; src/lib/schemas.ts re-exports them under
-// stable names. Regenerate with `npm run gen`.
+// stable names. Regenerate with `pnpm run gen`.
 export default defineConfig({
   input: "./openapi.json",
   output: {

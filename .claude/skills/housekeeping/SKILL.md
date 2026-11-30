@@ -32,7 +32,12 @@ bucketing it. Put it in one bucket:
   the setting is on and the failure was transient, so the next step is to
   re-run that one job, not to change the repo setting. Compare the jobs'
   `completed_at`: a failure between two passes rules out a setting change.
+  `commits/<sha>/check-runs?check_name=dependabot` returns just that job, so
+  one loop over the batch's head SHAs (open and merged) gets every
+  `conclusion` and `completed_at` at once.
   With CI green and the bot's approval in place, merging by hand works too.
+  A bump already listed as stuck in an earlier week's report (its
+  `created_at` predates the last batch) is better merged by hand than re-run.
 - **Red or conflicted**: any other PR with a failing check or a conflict.
 - **Stale**: no update in 30+ days.
 - **Fine**: everything else.
@@ -41,16 +46,17 @@ For a failing check, read the log of the failed job itself
 (`gh api .../actions/jobs/<id>/logs`) and grep it with `-B3 '##\[error\]'`:
 the log's tail is usually checkout cleanup, and the `##[error]` line itself is
 often just "Process completed with exit code 1"; the cause is the line above.
+For a `pnpm install` failure, grep for `ERR_PNPM` too: its code (e.g.
+`ERR_PNPM_OUTDATED_LOCKFILE`) and the lines after it name the package.
 
 ## 2. Dependencies
 
 Dependabot handles updates (`.github/dependabot.yml`).
 
-- Run the dependency audit from `CLAUDE.md`, and `npm audit --omit=dev` in
-  `apps/frontend` after `npm ci` (run it in the background: it exceeds the
-  120 s tool timeout).
+- Run the dependency audit from `CLAUDE.md`, and `pnpm audit --prod` in
+  `apps/frontend` after `pnpm install --frozen-lockfile`.
   Also run `git ls-files | grep -E 'lock'`: a lockfile CI never installs from
-  (e.g. `pnpm-lock.yaml` beside an `npm ci` workflow) is worth a line.
+  (e.g. a `package-lock.json` beside the `pnpm install` workflow) is worth a line.
 - List the open Dependabot alerts
   (`gh api 'repos/{owner}/{repo}/dependabot/alerts?state=open&per_page=100'`).
   They cover more than the audits: dev and transitive dependencies, and
@@ -60,7 +66,7 @@ Dependabot handles updates (`.github/dependabot.yml`).
   sessions get "Resource not accessible by integration"), say so in the
   report and carry on with the rest. Then nothing has audited a lockfile CI
   never installs from, so say that in its line too, and grep that lockfile
-  for each package `npm audit` flagged, so its line can say whether it pins
+  for each package `pnpm audit` flagged, so its line can say whether it pins
   the same vulnerable version.
 - For each advisory or alert: package, advisory id, severity, fixed version,
   the lockfile, and whether an open Dependabot PR already bumps it.

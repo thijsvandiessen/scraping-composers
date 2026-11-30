@@ -55,8 +55,15 @@ record it came from.
 
 ## Usage
 
+Needs [mise](https://mise.jdx.dev/getting-started.html), plus Docker for the
+Postgres and Neo4j parts. mise installs the pinned uv and Node from
+[`mise.toml`](mise.toml); uv then installs Python from `.python-version`.
+
 ```sh
-uv sync
+mise install          # uv + Node
+mise run install      # Python workspace + frontend dependencies
+mise run dev          # every API, the dashboard and the frontend (reads .env)
+mise tasks            # every task
 
 # scrapers identify themselves (User-Agent) to the sites they crawl; a
 # reachable contact email is required before fetching
@@ -128,9 +135,10 @@ the tiers below them.
 ## Development
 
 ```sh
-uv sync --locked
-uv run --directory packages/composer-warehouse pytest   # one member's tests
-uv run pyright && uv run ruff check && uv run ruff format --check
+mise run ci                                  # everything CI runs, except the service suites
+mise run test packages/composer-warehouse    # one member's tests
+mise run test:postgres                       # Postgres-backed tests (Docker)
+mise run test:neo4j                          # Neo4j-backed tests (throwaway container)
 ```
 
 Each member owns its tests and pytest config, and each README's **Tests**

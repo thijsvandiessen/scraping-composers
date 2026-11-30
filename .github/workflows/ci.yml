@@ -75,18 +75,25 @@ jobs:
         working-directory: apps/frontend
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+      # Node and pnpm come from mise.toml, like uv in the Python jobs.
+      - uses: ./.github/actions/setup-python
         with:
-          node-version: 22
-          cache: npm
-          cache-dependency-path: apps/frontend/package-lock.json
-      - run: npm ci
-      - run: npm run lint
-      - run: npm run format:check
-      - run: npm test
-      - run: npm run check
-      - run: npm run build
-      - run: npm audit --audit-level=high
+          sync: "false"
+      # Cache pnpm's store; its path differs per OS, so ask pnpm for it.
+      - id: pnpm-store
+        run: echo "path=$(pnpm store path --silent)" >> "$GITHUB_OUTPUT"
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ steps.pnpm-store.outputs.path }}
+          key: pnpm-${{ runner.os }}-${{ hashFiles('apps/frontend/pnpm-lock.yaml') }}
+          restore-keys: pnpm-${{ runner.os }}-
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm run lint
+      - run: pnpm run format:check
+      - run: pnpm test
+      - run: pnpm run check
+      - run: pnpm run build
+      - run: pnpm audit --audit-level high
 
   # --- tests -----------------------------------------------------------------
   # Each workspace member is tested on its own (its own pyproject.toml). The
