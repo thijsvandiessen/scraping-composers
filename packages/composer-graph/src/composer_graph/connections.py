@@ -42,7 +42,7 @@ import logging
 import math
 import uuid
 from collections import Counter
-from collections.abc import Iterator
+from collections.abc import Callable, Iterable, Iterator, Mapping
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from itertools import batched
@@ -54,7 +54,7 @@ from sqlalchemy import Table, delete, insert
 from sqlalchemy.orm import Session
 
 from .load import claim_pattern
-from .rows import CLAIM_TYPES, ENTITY_LABELS
+from .rows import CLAIM_TYPES, ENTITY_LABELS, Row
 
 log = logging.getLogger(__name__)
 
@@ -64,6 +64,7 @@ PERFORMED_BY = "performed_by"  # that performer played this composer's music
 APPEARED_WITH = "appeared_with"  # shared a concert or a recording session
 
 RANKS = ("affinity", "weight")
+FAMILIES = (PERFORMED, PERFORMED_BY, APPEARED_WITH, CLAIMS)
 
 # Proof snippets carried per edge. Three is enough to show the reader what the
 # edge is made of without turning the payload into a concert listing.
@@ -106,21 +107,16 @@ RETURN elementId(n) AS node, n.id AS id, n.label AS label, labels(n)[0] AS kind,
        weight, roles, toFloat(coalesce(n[$reach], 1)) AS reach
 """
 
+# One row per claim relationship; Python collapses them per neighbour
+# (``claim_edges``), so the ranking can be tested without a server.
 _CLAIMS: LiteralString = """
 MATCH (f:$FOCUS {id: $id})-[r:$CLAIMS]-(n)
 WHERE n <> f
-WITH n, r, CASE WHEN startNode(r) = f THEN 'out' ELSE 'in' END AS direction,
-     coalesce(r.sources, []) AS sources
-ORDER BY size(sources) DESC, type(r)
-WITH n, collect({type: type(r), direction: direction}) AS claims,
-     sum(size(sources)) AS weight, reduce(acc = [], s IN collect(sources) | acc + s) AS sources
-WHERE weight >= 1
 RETURN elementId(n) AS node, n.id AS id, n.label AS label, labels(n)[0] AS kind,
-       claims, weight, sources,
-       CASE WHEN n:Person OR n:Ensemble
-            THEN log(2 + coalesce(n.times_performed, 0) + coalesce(n.appearances, 0))
-            ELSE 1 / sqrt(toFloat(CASE WHEN coalesce(n.claim_degree, 1) < 1 THEN 1 ELSE n.claim_degree END))
-       END AS factor
+       type(r) AS type, CASE WHEN startNode(r) = f THEN 'out' ELSE 'in' END AS direction,
+       coalesce(r.sources, []) AS sources,
+       coalesce(n.times_performed, 0) AS times_performed, coalesce(n.appearances, 0) AS appearances,
+       coalesce(n.claim_degree, 1) AS claim_degree
 """
 
 # The proof behind each kept performance edge, in one pass over its paths:
@@ -171,61 +167,17 @@ class _Snapshotter:
         ) as session:
             return [record.data() for record in session.run(query, params)]
 
-    def performance_edges(
-        self, focus: str, entity_id: str, relation: str
-    ) -> list[tuple[str, ConnectionEdge]]:
+    def performance_rows(self, focus: str, entity_id: str, relation: str) -> list[Row]:
         head, reach = _PERFORMANCE_QUERIES[relation]
-        rows = self.run(_cypher(head + _PERFORMANCE_TAIL, focus), id=entity_id, reach=reach)
-        direction = "in" if relation == PERFORMED_BY else "out"
-        return [
-            (
-                row["node"],
-                ConnectionEdge(
-                    family=relation,
-                    entity_id=row["id"],
-                    label=row["label"],
-                    kind=_kind(row["kind"]),
-                    relations=[relation],
-                    directions={relation: direction},
-                    weight=row["weight"],
-                    scores={
-                        "affinity": row["weight"] / math.sqrt(max(row["reach"], 1.0)),
-                        "weight": float(row["weight"]),
-                    },
-                    roles=sorted(set(row["roles"])),
-                    via=[],
-                ),
-            )
-            for row in rows
-        ]
+        return self.run(_cypher(head + _PERFORMANCE_TAIL, focus), id=entity_id, reach=reach)
 
-    def claim_edges(self, focus: str, entity_id: str) -> list[ConnectionEdge]:
-        """One edge per neighbour, its claims collapsed, strongest claim first."""
-        edges: list[ConnectionEdge] = []
-        for row in self.run(_cypher(_CLAIMS, focus), id=entity_id):
-            directions: dict[str, str] = {}
-            for claim in row["claims"]:
-                directions.setdefault(_PREDICATES[claim["type"]], claim["direction"])
-            edges.append(
-                ConnectionEdge(
-                    family=CLAIMS,
-                    entity_id=row["id"],
-                    label=row["label"],
-                    kind=_kind(row["kind"]),
-                    relations=list(directions),
-                    directions=directions,
-                    weight=row["weight"],
-                    scores={"affinity": row["weight"] * row["factor"], "weight": float(row["weight"])},
-                    roles=[],
-                    via=list(dict.fromkeys(row["sources"]))[:VIA_CAP],
-                )
-            )
-        return edges
+    def claim_rows(self, focus: str, entity_id: str) -> list[Row]:
+        return self.run(_cypher(_CLAIMS, focus), id=entity_id)
 
-    def attach_proof(self, focus: str, entity_id: str, edges: dict[str, ConnectionEdge]) -> None:
+    def attach_proof(self, focus: str, entity_id: str, edges: dict[str, dict[str, ConnectionEdge]]) -> None:
         """Hang the roles and a few real performances off each kept performance edge."""
         for relation, pattern in _PROOF.items():
-            by_node = {node: e for node, e in edges.items() if e["family"] == relation}
+            by_node = edges.get(relation, {})
             if not by_node:
                 continue
             query = (
@@ -238,47 +190,154 @@ class _Snapshotter:
                 edge["via"] = _newest(row["works"])
 
     def snapshot(self, focus: str, entity_id: str) -> ConnectionsPayload:
-        weights: dict[str, Counter[int]] = {}
-        kept: dict[str, ConnectionEdge] = {}  # by element id, per family below
-        for relation in _PERFORMANCE_QUERIES:
-            found = self.performance_edges(focus, entity_id, relation)
-            weights[relation] = Counter(edge["weight"] for _, edge in found)
-            by_key = {f"{relation}:{node}": edge for node, edge in found}
-            for key in _pool(by_key):
-                kept[key] = by_key[key]
-        claims = {edge["entity_id"]: edge for edge in self.claim_edges(focus, entity_id)}
-        weights[CLAIMS] = Counter(edge["weight"] for edge in claims.values())
-        # Pooled per predicate, so asking for one relation still finds its best
-        # edges; the overall best are among those, every edge having a predicate.
-        for predicate in dict.fromkeys(p for edge in claims.values() for p in edge["relations"]):
-            having = {key: edge for key, edge in claims.items() if predicate in edge["relations"]}
-            weights[predicate] = Counter(edge["weight"] for edge in having.values())
-            for key in _pool(having):
-                kept[f"{CLAIMS}:{key}"] = claims[key]
-
-        # The proof query looks the neighbour up by element id, which the
-        # performance keys carry after the family.
-        proof = {key.partition(":")[2]: edge for key, edge in kept.items() if edge["family"] in _PROOF}
+        performance = {
+            relation: self.performance_rows(focus, entity_id, relation) for relation in _PERFORMANCE_QUERIES
+        }
+        payload, proof = rank_connections(entity_id, performance, self.claim_rows(focus, entity_id))
         self.attach_proof(focus, entity_id, proof)
-        edges = sorted(kept.values(), key=lambda e: (-e["scores"]["affinity"], -e["weight"], e["entity_id"]))
-        return ConnectionsPayload(
-            edges=edges,
-            weights={
-                family: {str(weight): n for weight, n in sorted(counts.items())}
-                for family, counts in weights.items()
-                if counts
-            },
+        return payload
+
+
+def performance_edges(relation: str, rows: Iterable[Row]) -> list[tuple[str, ConnectionEdge]]:
+    """(element id, edge) for each row a ``_PERFORMANCE_QUERIES`` query returned."""
+    direction = "in" if relation == PERFORMED_BY else "out"
+    return [
+        (
+            row["node"],
+            ConnectionEdge(
+                family=relation,
+                entity_id=row["id"],
+                label=row["label"],
+                kind=_kind(row["kind"]),
+                relations=[relation],
+                directions={relation: direction},
+                weight=row["weight"],
+                scores={
+                    "affinity": row["weight"] / math.sqrt(max(row["reach"], 1.0)),
+                    "weight": float(row["weight"]),
+                },
+                roles=sorted(set(row["roles"])),
+                via=[],
+            ),
         )
+        for row in rows
+    ]
 
 
-def _pool(edges: dict[str, ConnectionEdge]) -> set[str]:
-    """The keys of the best ``POOL_SIZE`` edges under either ranking."""
+def _claim_factor(row: Row) -> float:
+    """What a claim neighbour's weight is multiplied by for its affinity: a
+    person's or ensemble's renown, or the inverse spread of a place or genre."""
+    if row["kind"] in ("Person", "Ensemble"):
+        return math.log(2 + row["times_performed"] + row["appearances"])
+    return 1 / math.sqrt(float(max(row["claim_degree"], 1)))
+
+
+def claim_edges(entity_id: str, rows: Iterable[Row]) -> list[ConnectionEdge]:
+    """One edge per neighbour of ``entity_id``, its claims collapsed, strongest
+    claim first, from the per-relationship rows ``_CLAIMS`` returns.
+
+    A neighbour linked by the same predicate both ways (each influenced the
+    other) lists it once, with the direction of the claim more sources assert;
+    on a tie, of the claim whose subject has the smaller id, so the two ends
+    of the pair agree on which claim that is.
+    """
+    by_neighbour: dict[str, list[Row]] = {}
+    for row in rows:
+        by_neighbour.setdefault(row["id"], []).append(row)
+    edges: list[ConnectionEdge] = []
+    for neighbour, claims in by_neighbour.items():
+        claims.sort(
+            key=lambda c: (-len(c["sources"]), c["type"], entity_id if c["direction"] == "out" else neighbour)
+        )
+        weight = sum(len(c["sources"]) for c in claims)
+        if weight < 1:
+            continue
+        directions: dict[str, str] = {}
+        for claim in claims:
+            directions.setdefault(_PREDICATES[claim["type"]], claim["direction"])
+        first = claims[0]
+        sources = [source for claim in claims for source in claim["sources"]]
+        edges.append(
+            ConnectionEdge(
+                family=CLAIMS,
+                entity_id=neighbour,
+                label=first["label"],
+                kind=_kind(first["kind"]),
+                relations=list(directions),
+                directions=directions,
+                weight=weight,
+                scores={"affinity": weight * _claim_factor(first), "weight": float(weight)},
+                roles=[],
+                via=list(dict.fromkeys(sources))[:VIA_CAP],
+            )
+        )
+    return edges
+
+
+def _rank_key(rank: str) -> Callable[[ConnectionEdge], tuple[float, int, str, int]]:
+    """Best first under ``rank``; ties broken on the weight, then on the id, then
+    (an entity can be a neighbour in several families with equal scores) on
+    the family, in ``FAMILIES`` order."""
+    return lambda e: (-e["scores"][rank], -e["weight"], e["entity_id"], FAMILIES.index(e["family"]))
+
+
+def rank_connections(
+    entity_id: str,
+    performance: Mapping[str, Iterable[Row]],
+    claims: Iterable[Row],
+    *,
+    pool_size: int = POOL_SIZE,
+) -> tuple[ConnectionsPayload, dict[str, dict[str, ConnectionEdge]]]:
+    """One entity's snapshot from the rows its queries returned, no server needed.
+
+    ``performance`` maps each relation in ``_PERFORMANCE_QUERIES`` to its rows,
+    ``claims`` holds the per-relationship ``_CLAIMS`` rows. Returns the payload,
+    best edge first by affinity, and the kept ``performed`` and ``performed_by``
+    edges by family and element id, which ``attach_proof`` fills in (the same
+    dicts as in the payload).
+    """
+    weights: dict[str, Counter[int]] = {}
+    kept: dict[str, ConnectionEdge] = {}  # by element id, per family below
+    for relation, rows in performance.items():
+        found = performance_edges(relation, rows)
+        weights[relation] = Counter(edge["weight"] for _, edge in found)
+        by_key = {f"{relation}:{node}": edge for node, edge in found}
+        for key in _pool(by_key, pool_size):
+            kept[key] = by_key[key]
+    by_neighbour = {edge["entity_id"]: edge for edge in claim_edges(entity_id, claims)}
+    weights[CLAIMS] = Counter(edge["weight"] for edge in by_neighbour.values())
+    # Pooled per predicate, so asking for one relation still finds its best
+    # edges; the overall best are among those, every edge having a predicate.
+    for predicate in sorted({p for edge in by_neighbour.values() for p in edge["relations"]}):
+        having = {key: edge for key, edge in by_neighbour.items() if predicate in edge["relations"]}
+        weights[predicate] = Counter(edge["weight"] for edge in having.values())
+        for key in _pool(having, pool_size):
+            kept[f"{CLAIMS}:{key}"] = by_neighbour[key]
+
+    # The proof query looks the neighbour up by element id, which the
+    # performance keys carry after the family. Kept per family: a neighbour
+    # can be both performed and performed_by, and each edge has its own proof.
+    proof: dict[str, dict[str, ConnectionEdge]] = {}
+    for key, edge in kept.items():
+        if edge["family"] in _PROOF:
+            proof.setdefault(edge["family"], {})[key.partition(":")[2]] = edge
+    payload = ConnectionsPayload(
+        edges=sorted(kept.values(), key=_rank_key("affinity")),
+        weights={
+            family: {str(weight): n for weight, n in sorted(counts.items())}
+            for family, counts in weights.items()
+            if counts
+        },
+    )
+    return payload, proof
+
+
+def _pool(edges: dict[str, ConnectionEdge], pool_size: int = POOL_SIZE) -> set[str]:
+    """The keys of the best ``pool_size`` edges under either ranking."""
     keys: set[str] = set()
     for rank in RANKS:
-        ranked = sorted(
-            edges, key=lambda k: (-edges[k]["scores"][rank], -edges[k]["weight"], edges[k]["entity_id"])
-        )
-        keys.update(ranked[:POOL_SIZE])
+        key = _rank_key(rank)
+        keys.update(sorted(edges, key=lambda k: key(edges[k]))[:pool_size])
     return keys
 
 

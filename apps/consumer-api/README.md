@@ -76,7 +76,11 @@ uv run --directory apps/consumer-api pytest --rootdir . --cov=composer_api
 gold app over its promoted copy; `test_ensembles.py` does the same for the
 ensemble endpoints over a seed with a Wikidata anchor and its spellings, and
 `test_scoring.py` for a work's instrumentation, and `test_instrument_filter.py` for the
-people lists' instrument filter. Every gold fixture runs twice: promoted into a
+people lists' instrument filter. `test_connections_properties.py` checks the
+connections budgets as properties (Hypothesis) over generated ranked lists:
+no response over `limit` or, when set, `per_relation`, the rank order kept,
+an unset `per_relation` reserving each relation's share and then filling to
+`limit`, and a larger `limit` keeping a superset in the same order. Every gold fixture runs twice: promoted into a
 SQLite file, and into Postgres when `COMPOSER_TEST_POSTGRES_URL` is set.
 
 | Area | Covers |

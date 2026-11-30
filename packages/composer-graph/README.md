@@ -47,8 +47,10 @@ Neo4j in batches.
 
 After the load, `export-neo4j` asks the graph for every entity's neighbours
 (`connections.py`) and replaces gold's `entity_connections` table with the
-answers, one JSON row per entity that has any. The consumer API's
-`/v1/entities/{id}/connections` reads only that table, so a deployment needs
+answers, one JSON row per entity that has any. The queries only fetch rows;
+the scoring, pooling and ranking is `rank_connections`, a pure function of
+those rows, which `test_connection_properties.py` exercises without a server.
+The consumer API's `/v1/entities/{id}/connections` reads only that table, so a deployment needs
 the gold database and nothing else. `uv run composer-ingest
 snapshot-connections` re-takes the snapshot from a graph that is already
 loaded.
@@ -74,6 +76,7 @@ uv run --directory packages/composer-graph pytest --rootdir . --cov=composer_gra
 | File | Covers |
 | --- | --- |
 | `test_rows.py` | Reading gold as graph rows: labelled entity nodes with literal claims as properties (and `performs_as` folded into `instruments` and `instrument_families`), concert and work nodes (with their identifiers and Wikidata id), `PART_OF` between works, `COMPOSED_BY`, `PERFORMED_IN` with the role, `PROGRAMMED`, object claims as typed relationships, `SUBCLASS_OF` between genres, the `wikidata_id` node property, and an anchored ensemble's `ensemble_type` and `BASED_IN`. |
+| `test_connection_properties.py` | Properties of the connections ranking over generated query rows, no Neo4j needed (Hypothesis): the snapshot not depending on the order rows arrive in (pinned: a predicate held both ways between a pair), the pool keeping exactly the best of each relation under either ranking with the weight counts covering every edge, a larger pool keeping a superset in the same order, a higher reach never ranking a performance edge or a place higher and a more widely performed person never lower, a claim showing up at both ends with mirrored directions (the ontology declares no inverses, so none is invented), and each kept `performed`/`performed_by` edge handed out once for its proof (pinned: a neighbour in both families). |
 | `test_connections.py` | Snapshotting connections out of a real Neo4j: an entity's performance edges with both scores, roles and proof (one snippet per year a work was played), a claim edge's per-relation directions, the weight counts, and a new snapshot replacing the old one. |
 | `test_testing.py` | `exclusive_neo4j`, the lock every Neo4j-backed test holds: a second holder of the same server's lock waits for the first, and two servers' locks are independent. |
 | `test_load.py` | Loading into a real Neo4j: the event graph, performer → composer strength as a path count, composers connected by shared programmes, a second load replacing the first, and each family of a node's reach (`times_performed`, `performances`, `appearances`, `claim_degree`) stored in its own property. |
