@@ -38,24 +38,23 @@ The `--cov` name is the import package, which isn't always the member's name:
 synthetic sources, because the CLI runs in subprocesses; it says nothing about
 product-code coverage.
 
-CI also enforces a per-member `--cov-fail-under` floor (the `test` matrix in
-`.github/workflows/ci.yml`; `mise run test` passes the same floors, so keep
-the two in step). A coverage drop below a floor fails CI. Run the full matrix
-before opening a PR:
+CI also enforces a per-member `--cov-fail-under` floor. The members and their
+floors are listed once, as `coverage_floors` under `[vars]` in `mise.toml`:
+`mise run test` runs from that list, and CI builds its `test` matrix from it
+(`mise run test:members`), so adding a member there gives it a CI job. A
+coverage drop below a floor fails CI. Run the full matrix before opening a PR,
+or only the members you changed:
 
 ```
-for m in packages/composer-schema packages/composer-models packages/composer-http packages/composer-bronze \
-         packages/composer-scrapers packages/composer-warehouse packages/composer-gold packages/composer-graph packages/composer-config \
-         apps/consumer-api apps/admin-api apps/cli apps/dashboard tests/e2e; do
-  uv run --directory "$m" pytest --rootdir . -q
-done
+mise run test                       # every member
+mise run test apps/cli tests/e2e     # just these
 ```
 
 CI runs every pytest in parallel through two workflow-level variables:
 `PYTEST_ADDOPTS="-n auto --cov-report=term-missing"`
 (pytest-xdist, one worker per CPU) and `COVERAGE_CORE=sysmon` (coverage via
-`sys.monitoring`, without the tracing slowdown). Export the same two to make the
-loop above match CI and run in a fraction of the time. Tests must therefore be
+`sys.monitoring`, without the tracing slowdown). `mise run test` sets the same
+two; export them when running pytest by hand to match CI. Tests must therefore be
 safe to run in parallel: give each its own temp files and Postgres schemas
 (`pg_url` does), and make tests that share one external resource take turns
 with a lock, as the Neo4j tests do. Don't use `xdist_group` with
@@ -64,7 +63,7 @@ uses to implement groups, so the tests silently spread over workers again.
 
 The setup steps every job shares (mise-action installing the tools pinned in
 `mise.toml`, the uv cache, `uv sync --locked`) live in the composite action
-`.github/actions/setup-python`. To bump uv, Node or pnpm, change `mise.toml`.
+`.github/actions/setup-toolchain`. To bump uv, Node or pnpm, change `mise.toml`.
 
 ## Docs follow the tests
 
@@ -88,6 +87,8 @@ done
 `composer-scrapers` is left out because its table marks the standard
 `test_<source>.py` / `_adapter` / `_fetch` files with ✓ rather than naming
 them. Check its table by eye when adding a source.
+
+`mise run docs:check` runs the same check, and CI runs it in the `lint` job.
 
 ## Postgres-backed tests
 
@@ -199,7 +200,7 @@ pnpm run build
 pnpm audit --audit-level high
 ```
 
-(`mise run frontend` runs these.)
+(`mise run frontend` runs these, and CI's `frontend` job runs that task.)
 
 `format:check` (oxfmt) covers the Markdown files under `apps/frontend` too, so
 editing `apps/frontend/README.md` counts as a frontend change. CI's frontend job

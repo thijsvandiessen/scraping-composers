@@ -21,7 +21,7 @@ env:
   # Every pytest run below: one xdist worker per CPU. The Neo4j tests, which
   # each empty the database, take turns through a file lock (composer_graph.
   # testing.exclusive_neo4j). Per-member --cov-fail-under floors are enforced
-  # in the test matrix below.
+  # by `mise run test`, from mise.toml.
   PYTEST_ADDOPTS: -n auto --cov-report=term-missing
 
 jobs:
@@ -33,12 +33,12 @@ jobs:
     timeout-minutes: 5
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: ./.github/actions/setup-python
-      - run: uv run ruff check
-      - run: uv run ruff format --check
-      - name: Check OpenAPI schema drift
-        shell: bash
-        run: uv run python apps/frontend/scripts/dump_openapi.py | diff -u apps/frontend/openapi.json -
+      - uses: ./.github/actions/setup-toolchain
+      # ruff check, ruff format --check and the OpenAPI schema drift check.
+      # --skip-deps: setup-toolchain has already run `uv sync --locked`.
+      - run: mise run --skip-deps lint
+      # Every test file is named in its member README's Tests section.
+      - run: mise run docs:check
 
   typecheck:
     name: types (pyright)
@@ -46,8 +46,8 @@ jobs:
     timeout-minutes: 5
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: ./.github/actions/setup-python
-      - run: uv run pyright
+      - uses: ./.github/actions/setup-toolchain
+      - run: mise run --skip-deps typecheck
 
   audit:
     name: dependency audit (pip-audit)
@@ -55,80 +55,67 @@ jobs:
     timeout-minutes: 5
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: ./.github/actions/setup-python
+      - uses: ./.github/actions/setup-toolchain
         with:
           sync: "false"
-      # audit the pinned lock export without re-resolving; workspace members
-      # are unpublished, so they are excluded from the export. shell: bash
-      # adds pipefail, so a failed export can't pass as an empty audit.
-      - shell: bash
-        run: >-
-          uv export --frozen --no-emit-workspace --format requirements-txt
-          | uvx pip-audit --disable-pip --no-deps -r /dev/stdin
+      # pip-audit over the pinned lock export, without re-resolving.
+      - run: mise run audit
 
   frontend:
     name: frontend (lint, format, test, astro check & build)
     runs-on: ubuntu-latest
     timeout-minutes: 10
-    defaults:
-      run:
-        working-directory: apps/frontend
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       # Node and pnpm come from mise.toml, like uv in the Python jobs.
-      - uses: ./.github/actions/setup-python
+      - uses: ./.github/actions/setup-toolchain
         with:
           sync: "false"
       # Cache pnpm's store; its path differs per OS, so ask pnpm for it.
       - id: pnpm-store
+        working-directory: apps/frontend
         run: echo "path=$(pnpm store path --silent)" >> "$GITHUB_OUTPUT"
       - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ${{ steps.pnpm-store.outputs.path }}
           key: pnpm-${{ runner.os }}-${{ hashFiles('apps/frontend/pnpm-lock.yaml') }}
           restore-keys: pnpm-${{ runner.os }}-
-      - run: pnpm install --frozen-lockfile
-      - run: pnpm run lint
-      - run: pnpm run format:check
-      - run: pnpm test
-      - run: pnpm run check
-      - run: pnpm run build
-      - run: pnpm audit --audit-level high
+      # pnpm install --frozen-lockfile, then lint, format check, tests,
+      # astro check, build and pnpm audit.
+      - run: mise run frontend
 
   # --- tests -----------------------------------------------------------------
   # Each workspace member is tested on its own (its own pyproject.toml). The
-  # cov targets are import names, which differ from the member directory.
+  # members and their coverage floors live in mise.toml (vars.coverage_floors);
+  # this job lists them so the matrix below has one job per member.
+
+  test-members:
+    name: list test members
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      members: ${{ steps.members.outputs.members }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: ./.github/actions/setup-toolchain
+        with:
+          sync: "false"
+      - id: members
+        run: echo "members=$(mise run -q test:members)" >> "$GITHUB_OUTPUT"
 
   test:
     name: tests (${{ matrix.member }})
+    needs: test-members
     runs-on: ubuntu-latest
     timeout-minutes: 15
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - { member: packages/composer-schema,    cov: "--cov=composer_schema --cov-fail-under=94" }
-          - { member: packages/composer-models,    cov: "--cov=composer_models --cov-fail-under=86" }
-          - { member: packages/composer-http,      cov: "--cov=composer_http --cov-fail-under=91" }
-          - { member: packages/composer-bronze,    cov: "--cov=composer_bronze --cov-fail-under=96" }
-          - { member: packages/composer-scrapers,  cov: "--cov=composer_scrapers --cov-fail-under=93" }
-          - { member: packages/composer-warehouse, cov: "--cov=composer_warehouse --cov-fail-under=93" }
-          - { member: packages/composer-gold,      cov: "--cov=composer_gold --cov-fail-under=94" }
-          - { member: packages/composer-graph,     cov: "--cov=composer_graph --cov-fail-under=55" }
-          - { member: packages/composer-config,    cov: "--cov=composer_config --cov-fail-under=95" }
-          - { member: apps/consumer-api,           cov: "--cov=composer_api --cov-fail-under=95" }
-          - { member: apps/admin-api,              cov: "--cov=composer_admin --cov-fail-under=92" }
-          - { member: apps/cli,                    cov: "--cov=composer_cli --cov-fail-under=84" }
-          # pytest-django + COVERAGE_CORE=sysmon + xdist (-n auto) drops coverage
-          # data; force -n 0 so the dashboard baseline is actually measured.
-          - { member: apps/dashboard,              cov: "--cov=scrapers --cov=config --cov-fail-under=81 -n 0" }
-          # end-to-end: fetch → process → promote → gold API over synthetic sources,
-          # every step a real CLI subprocess against throwaway SQLite files
-          - { member: tests/e2e,                   cov: "--cov=composer_e2e --cov-fail-under=62" }
+        member: ${{ fromJSON(needs.test-members.outputs.members) }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: ./.github/actions/setup-python
-      - run: uv run --directory ${{ matrix.member }} pytest --rootdir . ${{ matrix.cov }}
+      - uses: ./.github/actions/setup-toolchain
+      - run: mise run --skip-deps test ${{ matrix.member }}
 
   test-postgres:
     name: postgres tests (${{ matrix.member }})
@@ -164,7 +151,7 @@ jobs:
       COMPOSER_TEST_POSTGRES_URL: postgresql+psycopg://composers:composers@localhost:5432/composers_test
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: ./.github/actions/setup-python
+      - uses: ./.github/actions/setup-toolchain
       - run: uv run --directory ${{ matrix.member }} pytest --rootdir . ${{ matrix.cov }}
 
   test-neo4j:
@@ -191,5 +178,5 @@ jobs:
       COMPOSER_TEST_NEO4J_URL: bolt://localhost:7687
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: ./.github/actions/setup-python
+      - uses: ./.github/actions/setup-toolchain
       - run: uv run --directory ${{ matrix.member }} pytest --rootdir . ${{ matrix.cov }}
