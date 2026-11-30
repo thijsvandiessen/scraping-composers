@@ -34,6 +34,11 @@ SITEMAP_URL = f"{BASE_URL}/api/sitemap/products_en.xml"
 #: crawl-delay; this is the politeness rate the other catalogues here use.
 REQUEST_DELAY_S = 0.5
 
+#: The fastest the adaptive pace may go once the host answers cleanly and fast
+#: (see :mod:`composer_http.pacing`); it backs off again on 429/5xx or slowing
+#: responses. robots.txt sets no crawl-delay.
+MIN_REQUEST_DELAY_S = 0.1
+
 #: The sitemap's ``<loc>`` is namespace-prefixed (``<ns4:loc>``), so match the
 #: product path rather than the element.
 _PRODUCT_LOC = re.compile(r"/en/product/([^<\s/?#]+)\s*<")

@@ -38,7 +38,15 @@ from composer_http import SourceSession
 from composer_schema.instrumentation import category_for, members_of, parse_instrumentation
 
 from .. import EntityDocument, HttpSourceAdapter, RefreshCadence, SourceClaim, WorkMentionDocument
-from .fetch import BASE_URL, FOLLOW_REDIRECTS, REQUEST_DELAY_S, fetch_sitemap, iter_products, product_urls
+from .fetch import (
+    BASE_URL,
+    FOLLOW_REDIRECTS,
+    MIN_REQUEST_DELAY_S,
+    REQUEST_DELAY_S,
+    fetch_sitemap,
+    iter_products,
+    product_urls,
+)
 from .products import Contributor, ParsedProduct, parse_product
 
 log = logging.getLogger(__name__)
@@ -144,6 +152,7 @@ class HenleAdapter(HttpSourceAdapter[EntityDocument | WorkMentionDocument]):
     # ones rarely move.
     cadence = RefreshCadence.YEARLY
     request_delay_s = REQUEST_DELAY_S
+    min_request_delay_s = MIN_REQUEST_DELAY_S
     follow_redirects = FOLLOW_REDIRECTS
 
     def scrape(

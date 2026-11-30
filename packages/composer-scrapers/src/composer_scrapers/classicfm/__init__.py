@@ -22,7 +22,14 @@ from datetime import UTC, datetime
 from composer_http import SourceSession
 
 from .. import EntityDocument, HttpSourceAdapter, RefreshCadence, SourceClaim
-from .fetch import ARTISTS_URL, BASE_URL, COMPOSERS_URL, REQUEST_DELAY_S, fetch_index_pages
+from .fetch import (
+    ARTISTS_URL,
+    BASE_URL,
+    COMPOSERS_URL,
+    MIN_REQUEST_DELAY_S,
+    REQUEST_DELAY_S,
+    fetch_index_pages,
+)
 from .parse import parse_entries
 
 log = logging.getLogger(__name__)
@@ -38,6 +45,7 @@ class ClassicFmAdapter(HttpSourceAdapter[EntityDocument]):
     base_url = BASE_URL
     cadence = RefreshCadence.YEARLY
     request_delay_s = REQUEST_DELAY_S
+    min_request_delay_s = MIN_REQUEST_DELAY_S
     follow_redirects = True
 
     def scrape(self, session: SourceSession, max_pages: int | None = None) -> Iterator[EntityDocument]:

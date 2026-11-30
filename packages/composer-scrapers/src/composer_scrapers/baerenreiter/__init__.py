@@ -46,6 +46,7 @@ from .. import EntityDocument, HttpSourceAdapter, RefreshCadence, SourceClaim, W
 from .fetch import (
     BASE_URL,
     FOLLOW_REDIRECTS,
+    MIN_REQUEST_DELAY_S,
     REQUEST_DELAY_S,
     fetch_sitemap,
     iter_products,
@@ -210,6 +211,7 @@ class BaerenreiterAdapter(HttpSourceAdapter[EntityDocument | WorkMentionDocument
     # ones rarely move.
     cadence = RefreshCadence.YEARLY
     request_delay_s = REQUEST_DELAY_S
+    min_request_delay_s = MIN_REQUEST_DELAY_S
     follow_redirects = FOLLOW_REDIRECTS
 
     def scrape(

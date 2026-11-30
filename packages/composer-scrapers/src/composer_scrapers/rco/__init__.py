@@ -25,7 +25,7 @@ from composer_http import SourceSession
 
 from .. import EntityDocument, HttpSourceAdapter, RefreshCadence, WorkMentionDocument
 from .artists import Credit, collect_credits, credit_record, iter_conductor_records
-from .fetch import BASE_URL, REQUEST_DELAY_S, fetch_conductors, iter_concerts
+from .fetch import BASE_URL, MIN_REQUEST_DELAY_S, REQUEST_DELAY_S, fetch_conductors, iter_concerts
 from .performances import performances
 
 log = logging.getLogger(__name__)
@@ -38,6 +38,7 @@ class RcoAdapter(HttpSourceAdapter[EntityDocument | WorkMentionDocument]):
     base_url = BASE_URL
     cadence = RefreshCadence.YEARLY
     request_delay_s = REQUEST_DELAY_S
+    min_request_delay_s = MIN_REQUEST_DELAY_S
 
     def scrape(
         self, session: SourceSession, max_pages: int | None = None

@@ -29,6 +29,7 @@ class _Probe(HttpSourceAdapter[EntityDocument]):
     base_url = "https://example.org"
     cadence = RefreshCadence.YEARLY
     request_delay_s = 2.5
+    min_request_delay_s = 0.5
     timeout_s = 77.0
     headers = {"Accept-Language": "en"}
     follow_redirects = True
@@ -42,6 +43,7 @@ def test_the_session_carries_the_adapters_manners() -> None:
     with _Probe().open_session() as session:
         assert session.source == "probe"
         assert session.delay_s == 2.5
+        assert session.pacer is not None and session.pacer.floor_s == 0.5
         assert session.client.timeout.read == 77.0
         assert session.client.follow_redirects is True
         assert session.client.headers["Accept-Language"] == "en"

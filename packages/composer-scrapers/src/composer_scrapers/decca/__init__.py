@@ -34,7 +34,14 @@ from composer_http import SourceSession
 
 from .. import EntityDocument, HttpSourceAdapter, RefreshCadence, SourceClaim, WorkMentionDocument
 from .artists import Person, Roster
-from .fetch import REQUEST_DELAY_S, TIMEOUT_S, fetch_artists, fetch_families, fetch_sitemap
+from .fetch import (
+    MIN_REQUEST_DELAY_S,
+    REQUEST_DELAY_S,
+    TIMEOUT_S,
+    fetch_artists,
+    fetch_families,
+    fetch_sitemap,
+)
 from .products import Recording, WorkMention, recordings
 from .urls import SITE_URL, artist_slugs, families
 
@@ -50,6 +57,7 @@ class DeccaAdapter(HttpSourceAdapter[EntityDocument | WorkMentionDocument]):
     base_url = SITE_URL
     cadence = RefreshCadence.YEARLY
     request_delay_s = REQUEST_DELAY_S
+    min_request_delay_s = MIN_REQUEST_DELAY_S
     timeout_s = TIMEOUT_S
 
     def scrape(

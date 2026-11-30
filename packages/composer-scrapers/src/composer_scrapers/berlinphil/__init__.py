@@ -25,7 +25,7 @@ from composer_http import SourceSession
 
 from .. import EntityDocument, HttpSourceAdapter, RefreshCadence, WorkMentionDocument
 from .artists import Artist, artist_record, collect
-from .fetch import BASE_URL, REQUEST_DELAY_S, iter_concerts
+from .fetch import BASE_URL, MIN_REQUEST_DELAY_S, REQUEST_DELAY_S, iter_concerts
 from .performances import performances
 
 log = logging.getLogger(__name__)
@@ -39,6 +39,7 @@ class BerlinPhilAdapter(HttpSourceAdapter[EntityDocument | WorkMentionDocument])
     # an archive of concerts already given: scraped once
     cadence = RefreshCadence.STATIC
     request_delay_s = REQUEST_DELAY_S
+    min_request_delay_s = MIN_REQUEST_DELAY_S
     headers: ClassVar[Mapping[str, str]] = {"Accept-Language": "en"}
 
     def scrape(

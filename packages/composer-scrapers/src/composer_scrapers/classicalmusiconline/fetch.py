@@ -20,6 +20,11 @@ from .composers import IndexEntry, iter_index_entries
 
 BASE_URL = "https://classical-music-online.net"
 REQUEST_DELAY_S = 0.5
+
+#: The fastest the adaptive pace may go once the host answers cleanly and fast
+#: (see :mod:`composer_http.pacing`); it backs off again on 429/5xx or slowing
+#: responses. robots.txt sets no crawl-delay.
+MIN_REQUEST_DELAY_S = 0.1
 RETRIES = 3
 
 log = logging.getLogger(__name__)

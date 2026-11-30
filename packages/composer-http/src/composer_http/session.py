@@ -6,9 +6,13 @@ request per record) a lookup in the page mirror before each fetch and a write
 after it. :class:`SourceSession` is those four things once, so a source's
 ``fetch`` module only says *what* to ask for:
 
-* **Politeness.** Consecutive network requests (retries included) are at least
-  ``delay_s`` apart. A page served from the mirror costs no request, so it costs
-  no pause either.
+* **Politeness.** Consecutive network requests (retries included) are spaced by
+  a pause that starts at ``delay_s`` and adapts to how the server answers
+  (:class:`~composer_http.pacing.Pacer`): it shrinks towards the pacer's floor
+  while responses come back clean and fast, and grows on 429/5xx overload
+  answers, ``Retry-After`` and timeouts. Given a plain ``delay_s`` rather than
+  a :class:`~composer_http.Pacer` with a floor, it never goes below ``delay_s``.
+  A page served from the mirror costs no request, so it costs no pause either.
 * **Retries.** Every request goes through :func:`~composer_http.call_with_retries`.
 * **The mirror** (:class:`~composer_http.PageCache`), opted into per request with
   ``mirror=True``. What is mirrored is the source's detail pages; what is *not*
@@ -34,6 +38,7 @@ from typing import Any, Self, cast
 
 import httpx
 
+from .pacing import Pacer
 from .pages import PageCache
 
 __all__ = ["SourceSession", "Validator", "parse_json_object"]
@@ -45,6 +50,13 @@ DEFAULT_RETRIES = 3
 #: Decides whether a fetched body is worth mirroring. A body it rejects is still
 #: returned to the caller — it is only kept out of the mirror, so it is refetched.
 Validator = Callable[[str], bool]
+
+#: Statuses that mean the server is overloaded or rate-limiting, so the pause grows.
+#: Other errors (a 404, a 410) say nothing about load and leave the pace alone.
+PUSHBACK_STATUSES = frozenset({429, 502, 503, 504})
+
+#: Transport failures that mean the server is struggling, so the pause grows.
+_PUSHBACK_ERRORS = (httpx.TimeoutException, httpx.NetworkError, httpx.RemoteProtocolError)
 
 
 class SourceSession:
@@ -58,13 +70,20 @@ class SourceSession:
         source: str,
         client: httpx.Client,
         *,
-        delay_s: float = 0.5,
+        delay_s: float | Pacer = 0.5,
         max_age: timedelta | None = None,
         cache: PageCache | None = None,
     ) -> None:
+        """*delay_s* is a pause that may only grow, or a :class:`Pacer` that may also shrink."""
         self.source = source
         self.client = client
-        self.delay_s = delay_s
+        if isinstance(delay_s, Pacer):
+            self.pacer: Pacer | None = delay_s
+        else:
+            # a pause of 0 (a test session) has nothing to adapt
+            self.pacer = Pacer.starting_at(delay_s) if delay_s > 0 else None
+        #: The pause the session starts at; the current one is :attr:`pace_s`.
+        self.delay_s = self.pacer.delay_s if self.pacer is not None else 0.0
         self.max_age = max_age
         self.cache = cache
         self.requests = 0
@@ -83,12 +102,30 @@ class SourceSession:
 
     # -- the network ------------------------------------------------------
 
+    @property
+    def pace_s(self) -> float:
+        """The current pause between network requests."""
+        return self.pacer.delay_s if self.pacer is not None else self.delay_s
+
     def _pause(self) -> None:
-        """Sleep until ``delay_s`` has passed since the previous network request."""
-        if self._last_request is not None and self.delay_s > 0:
-            remaining = self.delay_s - (time.monotonic() - self._last_request)
+        """Sleep until :attr:`pace_s` has passed since the previous network request."""
+        pace = self.pace_s
+        if self._last_request is not None and pace > 0:
+            remaining = pace - (time.monotonic() - self._last_request)
             if remaining > 0:
                 time.sleep(remaining)
+
+    def _observe(self, response: httpx.Response | None, latency_s: float) -> None:
+        """Tell the pacer how the server answered (``None``: it failed to answer)."""
+        if self.pacer is None:
+            return
+        if response is None:
+            self.pacer.on_pushback()
+        elif response.status_code in PUSHBACK_STATUSES:
+            retry_after = response.headers.get("Retry-After", "")
+            self.pacer.on_pushback(float(retry_after) if retry_after.isdigit() else None)
+        elif response.status_code < 400:
+            self.pacer.on_success(latency_s)
 
     def _send(self, method: str, url: str, *, label: str, retries: int, **request: Any) -> httpx.Response:
         """One request, retried on transport errors and error statuses."""
@@ -96,11 +133,16 @@ class SourceSession:
 
         def do() -> httpx.Response:
             self._pause()
+            started = time.monotonic()
             try:
                 response = self.client.request(method, url, **request)
+            except _PUSHBACK_ERRORS:
+                self._observe(None, 0.0)
+                raise
             finally:
                 self.requests += 1
                 self._last_request = time.monotonic()
+            self._observe(response, self._last_request - started)
             response.raise_for_status()
             return response
 
@@ -229,9 +271,16 @@ class SourceSession:
         return self._send("POST", url, label=label, retries=retries, **request).text
 
     def summary(self) -> str:
-        """Requests made and what the mirror saved, for the end-of-run log line."""
+        """Requests made, how the pace moved and what the mirror saved, for the end-of-run log line."""
         mirror = self.cache.summary() if self.cache is not None else "off"
-        return f"{self.requests} requests; page mirror: {mirror}"
+        pace = ""
+        if self.pacer is not None:
+            pacer = self.pacer
+            pace = (
+                f"pace {self.delay_s:.2f}s → {pacer.delay_s:.2f}s"
+                f" (fastest {pacer.fastest_s:.2f}s, floor {pacer.floor_s:.2f}s, {pacer.backoffs} backoffs); "
+            )
+        return f"{self.requests} requests; {pace}page mirror: {mirror}"
 
 
 def parse_json_object(text: str) -> dict[str, Any] | None:
