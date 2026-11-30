@@ -6,7 +6,7 @@
 #   mise tasks            # every task, with its description
 #
 # CI installs the same versions from this file (jdx/mise-action in
-# .github/actions/setup-python), so bump them here, not in the workflows.
+# .github/actions/setup-toolchain), so bump them here, not in the workflows.
 #
 # Python is not listed: uv installs and pins it from .python-version, so there
 # is one interpreter, not one from mise and one from uv.
@@ -19,6 +19,32 @@
 uv = "0.13.10"
 node = "26"
 pnpm = "12.23.0"
+
+[vars]
+# Each workspace member CI tests, with its pytest coverage args: one
+# `member|args` per line. The only copy: the `test` task runs from it, and CI's
+# `test` matrix is built from `test:members`, so a member added here gets a CI
+# job too. Plain lines, not an associative array: macOS ships bash 3.2.
+# - dashboard: pytest-django + COVERAGE_CORE=sysmon + xdist drops coverage
+#   data, so -n 0 makes the floor measure something.
+# - tests/e2e: fetch → process → promote → gold API over synthetic sources,
+#   each step a real CLI subprocess against throwaway SQLite files.
+coverage_floors = '''
+packages/composer-schema|--cov=composer_schema --cov-fail-under=94
+packages/composer-models|--cov=composer_models --cov-fail-under=86
+packages/composer-http|--cov=composer_http --cov-fail-under=91
+packages/composer-bronze|--cov=composer_bronze --cov-fail-under=96
+packages/composer-scrapers|--cov=composer_scrapers --cov-fail-under=93
+packages/composer-warehouse|--cov=composer_warehouse --cov-fail-under=93
+packages/composer-gold|--cov=composer_gold --cov-fail-under=94
+packages/composer-graph|--cov=composer_graph --cov-fail-under=55
+packages/composer-config|--cov=composer_config --cov-fail-under=95
+apps/consumer-api|--cov=composer_api --cov-fail-under=95
+apps/admin-api|--cov=composer_admin --cov-fail-under=92
+apps/cli|--cov=composer_cli --cov-fail-under=84
+apps/dashboard|--cov=scrapers --cov=config --cov-fail-under=81 -n 0
+tests/e2e|--cov=composer_e2e --cov-fail-under=62
+'''
 
 # --- setup -------------------------------------------------------------------
 
@@ -94,28 +120,11 @@ description = "Each workspace member's tests with CI's coverage floors (optional
 depends = ["install:python"]
 usage = 'arg "[members]" var=#true help="Member directories, e.g. apps/cli (default: all)"'
 env = { COVERAGE_CORE = "sysmon", PYTEST_ADDOPTS = "-n auto --cov-report=term-missing" }
-# Keep the floors in step with the `test` matrix in .github/workflows/ci.yml.
+# The members and floors are vars.coverage_floors.
 run = '''
 #!/usr/bin/env bash
 set -uo pipefail
-# member|pytest coverage args. Plain lines, not an associative array: macOS
-# ships bash 3.2.
-table='
-packages/composer-schema|--cov=composer_schema --cov-fail-under=94
-packages/composer-models|--cov=composer_models --cov-fail-under=86
-packages/composer-http|--cov=composer_http --cov-fail-under=91
-packages/composer-bronze|--cov=composer_bronze --cov-fail-under=96
-packages/composer-scrapers|--cov=composer_scrapers --cov-fail-under=93
-packages/composer-warehouse|--cov=composer_warehouse --cov-fail-under=93
-packages/composer-gold|--cov=composer_gold --cov-fail-under=94
-packages/composer-graph|--cov=composer_graph --cov-fail-under=55
-packages/composer-config|--cov=composer_config --cov-fail-under=95
-apps/consumer-api|--cov=composer_api --cov-fail-under=95
-apps/admin-api|--cov=composer_admin --cov-fail-under=92
-apps/cli|--cov=composer_cli --cov-fail-under=84
-apps/dashboard|--cov=scrapers --cov=config --cov-fail-under=81 -n 0
-tests/e2e|--cov=composer_e2e --cov-fail-under=62
-'
+table='{{ vars.coverage_floors }}'
 members=${usage_members:-$(printf '%s\n' "$table" | cut -d'|' -f1)}
 failed=""
 for m in $members; do
@@ -127,6 +136,15 @@ for m in $members; do
   uv run --directory "$m" pytest --rootdir . -q $args || failed="$failed $m"
 done
 if [ -n "$failed" ]; then echo "failed:$failed"; exit 1; fi
+'''
+
+[tasks."test:members"]
+description = "The members `test` covers, as a JSON array (CI builds its test matrix from it)"
+run = '''
+#!/usr/bin/env bash
+set -euo pipefail
+printf '%s\n' '{{ vars.coverage_floors }}' | cut -d'|' -f1 | grep . \
+  | sed 's/.*/"&"/' | paste -sd, - | sed 's/.*/[&]/'
 '''
 
 [tasks."test:postgres"]
