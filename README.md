@@ -141,7 +141,8 @@ mise run test:postgres                       # Postgres-backed tests (Docker)
 mise run test:neo4j                          # Neo4j-backed tests (throwaway container)
 ```
 
-Each member owns its tests and pytest config, and each README's **Tests**
+See [`CONTRIBUTING.md`](CONTRIBUTING.md) for how to set up, what a PR needs and the
+house rules. Each member owns its tests and pytest config, and each README's **Tests**
 section says what they cover. [`CLAUDE.md`](CLAUDE.md) has everything CI runs
 (the full test matrix, the Postgres and Neo4j suites, the dependency audit, the
 frontend checks) and the commit-message rules: Conventional Commits, enforced on
