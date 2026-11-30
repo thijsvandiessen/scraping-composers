@@ -210,6 +210,18 @@ runs on every PR whatever it touches.
   - `alias_identity` compares normalized names, which keep word order. The
     alias "Louis van Beethoven" matches an entity labelled exactly that, not
     "Beethoven, Louis".
+- **Property-based tests (Hypothesis) are derandomized in CI.** Hypothesis
+  loads its built-in `ci` profile whenever `CI` is set (GitHub Actions sets
+  it): a fixed seed, no deadline, no example database. CI therefore runs the
+  same examples on every PR, so a property can't turn an unrelated PR red. A
+  local run explores fresh random inputs each time and remembers failures in
+  `.hypothesis/` (gitignored). When one finds a bug, pin the shrunk input as an
+  `@example(...)` on the property so CI checks it from then on. Locally the
+  default 200 ms deadline still applies and xdist makes timings jumpy, so give
+  a property that calls slow code (difflib, the person model)
+  `@settings(deadline=None)`. Keep properties to pure functions or a
+  `tmp_path`: Hypothesis reruns a test body many times, and function-scoped
+  fixtures are *not* reset between examples.
 
 ## Commit messages and PR title
 
