@@ -16,6 +16,8 @@ from dataclasses import replace
 
 from composer_warehouse.persons.cluster import Edge, build_clusters
 from composer_warehouse.persons.compare import given_level, year_level
+from composer_warehouse.persons.corpus import PersonRecord, candidate_pairs
+from composer_warehouse.persons.evaluation import LabelledPair, split
 from composer_warehouse.persons.extract import PersonName, comparable, parse_name
 from composer_warehouse.persons.fellegi_sunter import log_odds, probability
 from composer_warehouse.persons.match import PersonProfile, classify, score
@@ -160,3 +162,93 @@ def test_without_constraints_clusters_are_connected_components(edges: list[Edge]
     result = build_clusters(edges)
     assert set(result.clusters) == components
     assert result.refused == ()
+
+
+# --- blocking ----------------------------------------------------------------
+
+
+@st.composite
+def records(draw: st.DrawFn) -> list[PersonRecord]:
+    """A handful of person records with distinct ids, some with aliases."""
+    labels_drawn = draw(st.lists(labels, min_size=0, max_size=8))
+    return [
+        PersonRecord(
+            entity_id=uuid.UUID(int=i + 1),
+            label=label,
+            name=parse_name(label),
+            aliases=tuple(draw(st.lists(names, max_size=1))),
+        )
+        for i, label in enumerate(labels_drawn)
+    ]
+
+
+def _unordered(pairs: list[tuple[PersonRecord, PersonRecord]]) -> list[frozenset[uuid.UUID]]:
+    return [frozenset({a.entity_id, b.entity_id}) for a, b in pairs]
+
+
+@given(records(), st.randoms(use_true_random=False))
+def test_candidate_pairs_are_each_pair_once_whatever_the_order(
+    people: list[PersonRecord], rnd: random.Random
+) -> None:
+    pairs = _unordered(list(candidate_pairs(people)))
+    assert all(len(pair) == 2 for pair in pairs)  # never a record with itself
+    assert len(pairs) == len(set(pairs))  # never a pair twice
+    shuffled = list(people)
+    rnd.shuffle(shuffled)
+    assert set(_unordered(list(candidate_pairs(shuffled)))) == set(pairs)
+
+
+@given(records())
+def test_candidate_pairs_are_the_pairs_that_share_a_block(people: list[PersonRecord]) -> None:
+    """Spelled out from :meth:`PersonRecord.block_keys`: two records meet under
+    a surname key both hold as written, or under a surname-first key that
+    one holds as written and the other only read surname-first."""
+    expected: set[frozenset[uuid.UUID]] = set()
+    for i, a in enumerate(people):
+        for b in people[i + 1 :]:
+            keys_a, keys_b = a.block_keys(), b.block_keys()
+            for key in keys_a.keys() & keys_b.keys():
+                if ("|" in key and keys_a[key] != keys_b[key]) or (
+                    "|" not in key and keys_a[key] and keys_b[key]
+                ):
+                    expected.add(frozenset({a.entity_id, b.entity_id}))
+    assert set(_unordered(list(candidate_pairs(people)))) == expected
+
+
+# --- evaluation split --------------------------------------------------------
+
+_pairs = st.lists(
+    st.builds(
+        LabelledPair,
+        a_label=labels,
+        b_label=labels,
+        a_birth=years,
+        b_birth=years,
+        a_death=st.none(),
+        b_death=st.none(),
+        label=st.sampled_from(["match", "non_match"]),
+        provenance=st.just("generated"),
+        tf_bits=st.just(0.0),
+    ),
+    max_size=12,
+)
+
+
+@given(_pairs, st.floats(0, 1), st.randoms(use_true_random=False))
+def test_split_puts_each_pair_on_one_side_whatever_the_order(
+    pairs: list[LabelledPair], fraction: float, rnd: random.Random
+) -> None:
+    """A pair can't drift between train and test when the dataset is
+    regenerated in another order or with its two names the other way round."""
+    train, test = split(pairs, test_fraction=fraction)
+    assert sorted(map(repr, train + test)) == sorted(map(repr, pairs))
+    side = {(p.a_label, p.b_label): p in test for p in pairs}
+    shuffled = [replace(p, a_label=p.b_label, b_label=p.a_label) for p in pairs]
+    rnd.shuffle(shuffled)
+    _, test_again = split(shuffled, test_fraction=fraction)
+    for p in shuffled:
+        assert (p in test_again) == side[(p.b_label, p.a_label)]
+    if fraction == 0.0:
+        assert test == []
+    if fraction == 1.0:
+        assert train == []
