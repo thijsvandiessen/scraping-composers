@@ -4,6 +4,12 @@ Before opening a PR, run everything CI runs and fix anything that fails —
 CI gives no fix-up round trip on this repo (squash-merge, so a failing PR
 just blocks). All commands below run from the repo root unless noted.
 
+`mise run ci` runs all of it except the two service suites, which need
+Docker: `mise run test:postgres` and `mise run test:neo4j`. The tasks live in
+`mise.toml`, which also pins uv and Node for local machines and for CI. The
+sections below are what those tasks run and why. When a check changes here,
+change its task, and the CI job if there is one, in the same PR.
+
 Run this once before anything else below:
 
 ```
@@ -32,8 +38,10 @@ The `--cov` name is the import package, which isn't always the member's name:
 synthetic sources, because the CLI runs in subprocesses; it says nothing about
 product-code coverage.
 
-Coverage is report-only (no `--cov-fail-under` yet) — a coverage drop won't
-fail CI, but a failing test will. Run the full matrix before opening a PR:
+CI also enforces a per-member `--cov-fail-under` floor (the `test` matrix in
+`.github/workflows/ci.yml`; `mise run test` passes the same floors, so keep
+the two in step). A coverage drop below a floor fails CI. Run the full matrix
+before opening a PR:
 
 ```
 for m in packages/composer-schema packages/composer-models packages/composer-http packages/composer-bronze \
@@ -54,8 +62,9 @@ with a lock, as the Neo4j tests do. Don't use `xdist_group` with
 `--dist loadgroup` for that: pytest 9.2 ignores the nodeid suffix xdist 3.8
 uses to implement groups, so the tests silently spread over workers again.
 
-The setup steps every Python job shares (setup-uv, `uv sync --locked`) live in
-the composite action `.github/actions/setup-python`.
+The setup steps every job shares (mise-action installing the tools pinned in
+`mise.toml`, the uv cache, `uv sync --locked`) live in the composite action
+`.github/actions/setup-python`. To bump uv or Node, change `mise.toml`.
 
 ## Docs follow the tests
 
@@ -98,9 +107,9 @@ for m in packages/composer-models packages/composer-warehouse packages/composer-
 done
 ```
 
-No Docker? Any Postgres 16 listening on 5433, with a `composers` database
+No Docker? Any Postgres 17 (what compose and CI run) listening on 5433, with a `composers` database
 owned by a `composers` role, works the same way. With the server binaries
-installed (on Debian they sit in `/usr/lib/postgresql/16/bin`, not on `PATH`),
+installed (on Debian they sit in `/usr/lib/postgresql/17/bin`, not on `PATH`),
 run as the `postgres` user: `initdb -U composers --auth=trust -D <dir>`, then
 `pg_ctl -D <dir> -o '-p 5433' start`, then `createdb -h localhost -p 5433 -U
 composers composers`.
@@ -184,9 +193,13 @@ cd apps/frontend
 npm ci
 npm run lint
 npm run format:check
+npm test
 npm run check
 npm run build
+npm audit --audit-level=high
 ```
+
+(`mise run frontend` runs these.)
 
 `format:check` (oxfmt) covers the Markdown files under `apps/frontend` too, so
 editing `apps/frontend/README.md` counts as a frontend change. CI's frontend job

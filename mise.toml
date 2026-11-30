@@ -1,0 +1,212 @@
+# Toolchain and tasks for this repo. On a new machine:
+#
+#   mise install          # the pinned uv and Node below
+#   mise run install      # Python workspace + frontend dependencies
+#   mise run ci           # everything CI runs, except the Postgres/Neo4j suites
+#   mise tasks            # every task, with its description
+#
+# CI installs the same versions from this file (jdx/mise-action in
+# .github/actions/setup-python), so bump them here, not in the workflows.
+#
+# Python is not listed: uv installs and pins it from .python-version, so there
+# is one interpreter, not one from mise and one from uv.
+#
+# .env is deliberately not loaded into the shell: a DATABASE_URL or
+# COMPOSER_TEST_* set there would leak into every test run. `dev` passes it to
+# honcho instead.
+
+[tools]
+uv = "0.13.10"
+node = "22"
+
+# --- setup -------------------------------------------------------------------
+
+[tasks."install:python"]
+description = "Sync the Python workspace from uv.lock (fails if the lock is stale)"
+run = "uv sync --locked"
+
+[tasks."install:frontend"]
+description = "Install the frontend's npm dependencies from package-lock.json"
+dir = "apps/frontend"
+run = "npm ci"
+
+[tasks.install]
+description = "Install all dependencies (Python workspace and frontend)"
+depends = ["install:python", "install:frontend"]
+
+# --- dev servers -------------------------------------------------------------
+
+[tasks.dev]
+description = "Run every Procfile server (APIs, dashboard, frontend) with .env loaded"
+run = "uvx honcho start -e .env"
+
+[tasks.stop]
+description = "Kill dev servers left listening after honcho died, and stop the neo4j container"
+# When the terminal closes, SIGHUP kills honcho, but its children run in their
+# own sessions and keep their ports. Only listeners are matched, so a browser
+# connected to one of these ports is left alone. Ports: uvicorn x3, Django, Astro.
+run = '''
+#!/usr/bin/env bash
+pids=$(lsof -ti tcp:8000,8001,8002,8003,4321 -sTCP:LISTEN)
+if [ -n "$pids" ]; then kill $pids && echo "stopped:" $pids; else echo "nothing running"; fi
+# Stopped, not removed: the loaded graph stays in its volume for the next start.
+if docker info >/dev/null 2>&1 && [ -n "$(docker compose ps -q neo4j)" ]; then
+  docker compose stop neo4j
+else
+  echo "neo4j not running"
+fi
+'''
+
+[tasks.graph]
+description = "Start the local Neo4j and replace its contents with gold (rerun after a promote)"
+# GOLD_URL=sqlite:////path/to/gold.db points it at another gold than ./gold.db
+# (or $GOLD_DATABASE_URL).
+run = '''
+#!/usr/bin/env bash
+set -euo pipefail
+docker info >/dev/null 2>&1 || { echo "Docker isn't running: start Docker Desktop, then rerun mise run graph"; exit 1; }
+docker compose up -d --wait neo4j
+uv run composer-ingest export-neo4j ${GOLD_URL:+--gold-url "$GOLD_URL"}
+echo "Neo4j Browser: http://localhost:7475  (connect to neo4j://localhost:7688, neo4j / composers)"
+'''
+
+# --- checks (what CI runs) ---------------------------------------------------
+
+[tasks.lint]
+description = "ruff check, ruff format --check and the OpenAPI schema drift check"
+depends = ["install:python"]
+run = '''
+#!/usr/bin/env bash
+set -euo pipefail
+uv run ruff check
+uv run ruff format --check
+uv run python apps/frontend/scripts/dump_openapi.py | diff -u apps/frontend/openapi.json -
+'''
+
+[tasks.typecheck]
+description = "pyright (strict) over the whole workspace"
+depends = ["install:python"]
+run = "uv run pyright"
+
+[tasks.test]
+description = "Each workspace member's tests with CI's coverage floors (optionally only the members given)"
+depends = ["install:python"]
+usage = 'arg "[members]" var=#true help="Member directories, e.g. apps/cli (default: all)"'
+env = { COVERAGE_CORE = "sysmon", PYTEST_ADDOPTS = "-n auto --cov-report=term-missing" }
+# Keep the floors in step with the `test` matrix in .github/workflows/ci.yml.
+run = '''
+#!/usr/bin/env bash
+set -uo pipefail
+# member|pytest coverage args. Plain lines, not an associative array: macOS
+# ships bash 3.2.
+table='
+packages/composer-schema|--cov=composer_schema --cov-fail-under=94
+packages/composer-models|--cov=composer_models --cov-fail-under=86
+packages/composer-http|--cov=composer_http --cov-fail-under=91
+packages/composer-bronze|--cov=composer_bronze --cov-fail-under=96
+packages/composer-scrapers|--cov=composer_scrapers --cov-fail-under=93
+packages/composer-warehouse|--cov=composer_warehouse --cov-fail-under=93
+packages/composer-gold|--cov=composer_gold --cov-fail-under=94
+packages/composer-graph|--cov=composer_graph --cov-fail-under=55
+packages/composer-config|--cov=composer_config --cov-fail-under=95
+apps/consumer-api|--cov=composer_api --cov-fail-under=95
+apps/admin-api|--cov=composer_admin --cov-fail-under=92
+apps/cli|--cov=composer_cli --cov-fail-under=84
+apps/dashboard|--cov=scrapers --cov=config --cov-fail-under=81 -n 0
+tests/e2e|--cov=composer_e2e --cov-fail-under=62
+'
+members=${usage_members:-$(printf '%s\n' "$table" | cut -d'|' -f1)}
+failed=""
+for m in $members; do
+  m=${m%/}
+  args=$(printf '%s\n' "$table" | grep "^$m|" | cut -d'|' -f2)
+  [ -n "$args" ] || { echo "unknown member: $m"; exit 2; }
+  echo "=== $m"
+  # shellcheck disable=SC2086
+  uv run --directory "$m" pytest --rootdir . -q $args || failed="$failed $m"
+done
+if [ -n "$failed" ]; then echo "failed:$failed"; exit 1; fi
+'''
+
+[tasks."test:postgres"]
+description = "The Postgres-backed tests against the compose postgres service (needs Docker)"
+depends = ["install:python"]
+env = { COVERAGE_CORE = "sysmon", PYTEST_ADDOPTS = "-n auto", COMPOSER_TEST_POSTGRES_URL = "postgresql+psycopg://composers:composers@localhost:5433/composers" }
+run = '''
+#!/usr/bin/env bash
+set -uo pipefail
+docker compose up -d --wait postgres || exit 1
+failed=""
+for m in packages/composer-models packages/composer-warehouse packages/composer-gold apps/admin-api apps/consumer-api; do
+  echo "=== $m"
+  uv run --directory "$m" pytest --rootdir . -q || failed="$failed $m"
+done
+if [ -n "$failed" ]; then echo "failed:$failed"; exit 1; fi
+'''
+
+[tasks."test:neo4j"]
+description = "The Neo4j-backed tests against a throwaway container on port 7690 (needs Docker)"
+depends = ["install:python"]
+# Each test empties the database it is pointed at, so this never uses the
+# compose `neo4j` service that `graph` loads gold into.
+env = { COVERAGE_CORE = "sysmon", PYTEST_ADDOPTS = "-n auto", COMPOSER_TEST_NEO4J_URL = "bolt://localhost:7690" }
+run = '''
+#!/usr/bin/env bash
+set -uo pipefail
+docker run -d --rm --name neo4j-test -e NEO4J_AUTH=neo4j/composers -p 7690:7687 neo4j:2026.09-community >/dev/null || exit 1
+trap 'docker stop neo4j-test >/dev/null' EXIT
+echo "waiting for neo4j-test..."
+for _ in $(seq 1 90); do
+  docker exec neo4j-test cypher-shell -u neo4j -p composers 'RETURN 1' >/dev/null 2>&1 && break
+  sleep 2
+done
+failed=""
+for m in packages/composer-graph apps/consumer-api; do
+  echo "=== $m"
+  uv run --directory "$m" pytest --rootdir . -q || failed="$failed $m"
+done
+if [ -n "$failed" ]; then echo "failed:$failed"; exit 1; fi
+'''
+
+[tasks.audit]
+description = "pip-audit over the pinned lock export (no re-resolve)"
+run = '''
+#!/usr/bin/env bash
+set -euo pipefail
+uv export --frozen --no-emit-workspace --format requirements-txt \
+  | uvx pip-audit --disable-pip --no-deps -r /dev/stdin
+'''
+
+[tasks.frontend]
+description = "Frontend lint, format check, tests, astro check, build and npm audit"
+depends = ["install:frontend"]
+dir = "apps/frontend"
+run = [
+  "npm run lint",
+  "npm run format:check",
+  "npm test",
+  "npm run check",
+  "npm run build",
+  "npm audit --audit-level=high",
+]
+
+[tasks."docs:check"]
+description = "Every test file is named in its member README's Tests section"
+# composer-scrapers is left out: its table marks the standard test_<source>.py
+# files with a check mark instead of naming them. Check it by eye.
+run = '''
+#!/usr/bin/env bash
+set -uo pipefail
+missing=0
+for m in $(ls -d packages/* | grep -v composer-scrapers) apps/consumer-api apps/admin-api apps/cli apps/dashboard tests/e2e; do
+  for t in "$m"/tests/test_*.py; do
+    [ -e "$t" ] || continue
+    grep -q "$(basename "$t")" "$m/README.md" || { echo "undocumented: $t"; missing=1; }
+  done
+done
+exit $missing
+'''
+
+[tasks.ci]
+description = "Everything CI runs except the Postgres and Neo4j suites (mise run test:postgres / test:neo4j)"
+depends = ["lint", "typecheck", "test", "audit", "frontend", "docs:check"]

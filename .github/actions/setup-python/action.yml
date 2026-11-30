@@ -1,20 +1,28 @@
-name: Set up Python workspace
+name: Set up toolchain
 description: >-
-  Install uv and Python 3.12 (uv's cache restored by setup-uv) and sync the
-  workspace from the lockfile. --locked fails when uv.lock is out of sync with
+  Install the tools pinned in mise.toml (uv, Node) with mise, restore uv's
+  cache, and sync the Python workspace from the lockfile. uv installs Python
+  itself from .python-version. --locked fails when uv.lock is out of sync with
   a pyproject.toml instead of silently re-resolving it.
 
 inputs:
   sync:
-    description: Run `uv sync --locked` after installing uv.
+    description: Run `uv sync --locked` after installing the tools.
     default: "true"
 
 runs:
   using: composite
   steps:
-    - uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2 # v10.3.3
+    - uses: jdx/mise-action@3277a0f272901982804abc53abd93520db809be4 # v5.4.0
       with:
-        python-version: "3.12"
+        install: true
+        cache: true
+    - if: inputs.sync == 'true'
+      uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: ~/.cache/uv
+        key: uv-${{ runner.os }}-${{ hashFiles('uv.lock', '.python-version') }}
+        restore-keys: uv-${{ runner.os }}-
     - if: inputs.sync == 'true'
       shell: bash
       run: uv sync --locked
