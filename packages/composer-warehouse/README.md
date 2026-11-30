@@ -454,6 +454,7 @@ factories) come from `composer_warehouse.testing`.
 | `test_person_catalogues.py` | Catalogue evidence (#362): a surname-only entity linked to the composer whose Köchel numbers it shares; conflicting given names, different surnames, rivals, years a generation apart and per-composer schemes (`WoO`) never linked; a dominant partner beating a weak rival; a review-queued pair upgraded; the link surviving the `merge_works` fold it causes and a `--reset` after it; cluster compatibility; cannot-links honoured. |
 | `test_person_training.py` | Fitting the model: automatic labels, comparison vectors, non-match sampling, the prior (and that bare surnames leave it alone, #202), and `train()` end to end (including an empty warehouse). |
 | `test_person_evaluation.py` | The labelling rules, the deterministic split, downsampling weights, metrics, and that the shipped model beats the pre-#173 scorer on the committed dataset. |
+| `test_person_properties.py` | Property-based (Hypothesis) over generated names, profiles and edges: name comparisons, year levels, scores and link decisions the same whichever side comes first; agreeing birth years never lowering a score; match weights mapping monotonically into [0, 1] and back; and clustering independent of edge order, honouring every cannot-link, refusing exactly the edges it leaves split, and equal to connected components without constraints. |
 
 **Ensembles**
 
