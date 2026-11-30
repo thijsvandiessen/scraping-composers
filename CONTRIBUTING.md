@@ -103,6 +103,32 @@ of a new advisory, bump just that package (`uv lock --upgrade-package <name>`)
 and land it as its own `build(deps): ...` PR. See
 [Dependency audit](CLAUDE.md#dependency-audit).
 
+## Reviewing outside contributions
+
+For maintainers. A PR from a fork can't reach secrets or write to the repo:
+CI runs on `pull_request` with a read-only token, and an external
+contributor's runs wait for a maintainer's approval. Never add a
+`pull_request_target` workflow that checks out PR code. `main` is protected:
+changes land through a PR with every CI check green, with no force pushes.
+
+Before approving a run or merging, read the diff, hardest where code runs or
+gets installed:
+
+- **Dependencies:** `uv.lock`, `pnpm-lock.yaml`, any `pyproject.toml` or
+  `package.json`. Ask why each new package is needed, and check the name
+  isn't a typosquat.
+- **Things that execute:** `.github/`, `mise.toml`, `Makefile`, `Procfile`,
+  `.pre-commit-config.yaml`, `docker-compose.yml`, and test `conftest.py` files.
+- **Scrapers:** a new source goes through `composer-http`'s session and talks
+  only to the site it scrapes.
+
+Checking out a PR runs its code: `mise run install` runs install scripts, and
+`mise run ci` runs the tests. For a contributor you don't know, read the diff
+first and run it in a throwaway container or Codespace, without your `.env`
+or GitHub credentials around.
+
+Security problems go through [`SECURITY.md`](SECURITY.md), not issues.
+
 ## License
 
 By contributing you agree that your work is released under the
