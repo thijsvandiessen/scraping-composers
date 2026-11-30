@@ -220,6 +220,23 @@ def test_derive_recordings_keeps_conflicting_catalogue_numbers_apart(session: Se
     assert (stats.recordings, stats.merged_duplicates) == (2, 0)
 
 
+def test_derive_recordings_leaves_a_page_linked_to_two_releases_on_its_own(session: Session) -> None:
+    """A tag page that names neither release, by the performer of both, could
+    be either: it stays a recording of its own instead of joining whichever
+    release's page url sorted first."""
+    _ingest_albums(
+        session,
+        _album("https://tcr.example/review-a", catalogue_number="BIS-2476"),
+        _album("https://tcr.example/review-b", catalogue_number="BIS-9999"),
+        _album("https://tcr.example/tag/mahler/#r1"),
+    )
+
+    stats = derive_recordings(session)
+
+    assert (stats.recordings, stats.merged_duplicates) == (3, 0)
+    assert {r.catalogue_number for r in session.scalars(select(Recording))} == {"BIS-2476", "BIS-9999", None}
+
+
 def test_derive_recordings_collapses_honorific_variants(session: Session) -> None:
     """Sources disagree on honorifics; the merged release keeps one credit."""
     _ingest_albums(
