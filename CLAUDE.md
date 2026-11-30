@@ -6,7 +6,7 @@ just blocks). All commands below run from the repo root unless noted.
 
 `mise run ci` runs all of it except the two service suites, which need
 Docker: `mise run test:postgres` and `mise run test:neo4j`. The tasks live in
-`mise.toml`, which also pins uv and Node for local machines and for CI. The
+`mise.toml`, which also pins uv, Node and pnpm for local machines and for CI. The
 sections below are what those tasks run and why. When a check changes here,
 change its task, and the CI job if there is one, in the same PR.
 
@@ -64,7 +64,7 @@ uses to implement groups, so the tests silently spread over workers again.
 
 The setup steps every job shares (mise-action installing the tools pinned in
 `mise.toml`, the uv cache, `uv sync --locked`) live in the composite action
-`.github/actions/setup-python`. To bump uv or Node, change `mise.toml`.
+`.github/actions/setup-python`. To bump uv, Node or pnpm, change `mise.toml`.
 
 ## Docs follow the tests
 
@@ -190,13 +190,13 @@ lock change into it; the cherry-pick adds nothing once the fix is on `main`.
 
 ```
 cd apps/frontend
-npm ci
-npm run lint
-npm run format:check
-npm test
-npm run check
-npm run build
-npm audit --audit-level=high
+pnpm install --frozen-lockfile
+pnpm run lint
+pnpm run format:check
+pnpm test
+pnpm run check
+pnpm run build
+pnpm audit --audit-level high
 ```
 
 (`mise run frontend` runs these.)
@@ -223,6 +223,15 @@ runs on every PR whatever it touches.
   - `alias_identity` compares normalized names, which keep word order. The
     alias "Louis van Beethoven" matches an entity labelled exactly that, not
     "Beethoven, Louis".
+
+## Boy scout rule
+
+Leave what you touch better than you found it. When a file you are changing
+has a small defect next to your change (a stale doc line, a wrong comment, a
+dead reference, a missing Tests-section entry), fix it in the same PR and say
+so in the PR description. Keep it small and in files the PR already touches:
+anything bigger, riskier, or in code the PR otherwise leaves alone goes into
+an issue instead, with the numbers that show it, not into this PR.
 
 ## Commit messages and PR title
 

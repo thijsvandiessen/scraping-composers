@@ -18,6 +18,7 @@
 [tools]
 uv = "0.13.10"
 node = "26"
+pnpm = "12.23.0"
 
 # --- setup -------------------------------------------------------------------
 
@@ -26,9 +27,9 @@ description = "Sync the Python workspace from uv.lock (fails if the lock is stal
 run = "uv sync --locked"
 
 [tasks."install:frontend"]
-description = "Install the frontend's npm dependencies from package-lock.json"
+description = "Install the frontend's dependencies from pnpm-lock.yaml (fails if the lock is stale)"
 dir = "apps/frontend"
-run = "npm ci"
+run = "pnpm install --frozen-lockfile"
 
 [tasks.install]
 description = "Install all dependencies (Python workspace and frontend)"
@@ -178,16 +179,16 @@ uv export --frozen --no-emit-workspace --format requirements-txt \
 '''
 
 [tasks.frontend]
-description = "Frontend lint, format check, tests, astro check, build and npm audit"
+description = "Frontend lint, format check, tests, astro check, build and pnpm audit"
 depends = ["install:frontend"]
 dir = "apps/frontend"
 run = [
-  "npm run lint",
-  "npm run format:check",
-  "npm test",
-  "npm run check",
-  "npm run build",
-  "npm audit --audit-level=high",
+  "pnpm run lint",
+  "pnpm run format:check",
+  "pnpm test",
+  "pnpm run check",
+  "pnpm run build",
+  "pnpm audit --audit-level high",
 ]
 
 [tasks."docs:check"]

@@ -1,6 +1,6 @@
 name: Set up toolchain
 description: >-
-  Install the tools pinned in mise.toml (uv, Node) with mise, restore uv's
+  Install the tools pinned in mise.toml (uv, Node, pnpm) with mise, restore uv's
   cache, and sync the Python workspace from the lockfile. uv installs Python
   itself from .python-version. --locked fails when uv.lock is out of sync with
   a pyproject.toml instead of silently re-resolving it.
