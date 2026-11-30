@@ -128,6 +128,20 @@ def _title_score(a: WorkFeatures, b: WorkFeatures, ratio: float) -> float:
     return min(1.0, ratio + bonus)
 
 
+def title_ratio(a: str, b: str) -> float:
+    """``difflib``'s similarity ratio of two core titles, the same either way round.
+
+    ``SequenceMatcher(None, a, b).ratio()`` is not symmetric: its greedy
+    longest-block search can find more of ``b`` in ``a`` than of ``a`` in
+    ``b`` ("symphony symphony" vs "no": 0.105 one way, 0.211 the other). A
+    mention would then score differently against a work than the work against
+    it, so whether two works matched depended on which was ingested first.
+    Comparing in a fixed order makes the score a function of the pair alone,
+    at the cost of one comparison as before."""
+    first, second = (a, b) if a <= b else (b, a)
+    return SequenceMatcher(None, first, second).ratio()
+
+
 def _length_bound(a: str, b: str) -> float:
     """``SequenceMatcher(None, a, b).real_quick_ratio()`` without building the
     matcher: no ratio can exceed what the shorter string's length allows."""
@@ -146,7 +160,7 @@ def score(a: WorkFeatures, b: WorkFeatures) -> tuple[float, str]:
     """Similarity of two works in [0, 1] with the method that decided it."""
     if (identified := _identifier_score(a, b)) is not None:
         return identified
-    return _title_score(a, b, SequenceMatcher(None, a.core_title, b.core_title).ratio()), "title_fuzzy"
+    return _title_score(a, b, title_ratio(a.core_title, b.core_title)), "title_fuzzy"
 
 
 class _Best:
@@ -185,7 +199,7 @@ def _compare_titles(
                 _title_score(features, other, _chars_bound(chars, other.core_title)), index
             ):
                 continue
-            ratio = SequenceMatcher(None, title, other.core_title).ratio()
+            ratio = title_ratio(title, other.core_title)
             ratios[other.core_title] = ratio
         best.offer(_title_score(features, other, ratio), "title_fuzzy", index)
 
