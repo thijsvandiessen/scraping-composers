@@ -32,7 +32,12 @@ bucketing it. Put it in one bucket:
   the setting is on and the failure was transient, so the next step is to
   re-run that one job, not to change the repo setting. Compare the jobs'
   `completed_at`: a failure between two passes rules out a setting change.
+  `commits/<sha>/check-runs?check_name=dependabot` returns just that job, so
+  one loop over the batch's head SHAs (open and merged) gets every
+  `conclusion` and `completed_at` at once.
   With CI green and the bot's approval in place, merging by hand works too.
+  A bump already listed as stuck in an earlier week's report (its
+  `created_at` predates the last batch) is better merged by hand than re-run.
 - **Red or conflicted**: any other PR with a failing check or a conflict.
 - **Stale**: no update in 30+ days.
 - **Fine**: everything else.
@@ -41,6 +46,10 @@ For a failing check, read the log of the failed job itself
 (`gh api .../actions/jobs/<id>/logs`) and grep it with `-B3 '##\[error\]'`:
 the log's tail is usually checkout cleanup, and the `##[error]` line itself is
 often just "Process completed with exit code 1"; the cause is the line above.
+An `npm ci` failure is the exception: the lines above `##[error]` are only
+"see the full report" pointers, so grep for
+`'ERESOLVE|While resolving|Found:|Conflicting peer|peer '` instead to name
+the package whose peer range blocks the bump.
 
 ## 2. Dependencies
 
