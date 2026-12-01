@@ -23,6 +23,7 @@ everything after that (bucket, ingest, matching) is shared.
 | `classicalmusiconline` | classical-music-online.net composer catalogue and works | yearly | two levels: 26 index pages, then ~11.6k composer pages (a couple of hours); `--max-pages` caps the composer pages |
 | `classicapedia` | Classicapedia biographies, teacher and pupil links, works, venues and orchestras | yearly | lower-trust; ~22.8k pages (about 6.5 hours); venues and orchestras pinned through their Wikipedia article; [classicapedia](docs/classicapedia.md) |
 | `classicfm` | composer and artist name lists from classicfm.com | yearly | |
+| `musiclineage` | Music Lineage API: ~2.6k musicians and their teacher links | yearly | lower-trust; ~165 requests (about 3 minutes); musicians pinned to Wikidata through the Wikipedia articles they link; [musiclineage](docs/musiclineage.md) |
 | `concertgebouw_archive` | Concertgebouworkest concert archive | static | |
 | `rco` | Royal Concertgebouw Orchestra live calendar | yearly | |
 | `nyphil` | New York Philharmonic performance history (Kaggle dataset) | static | |
@@ -217,6 +218,7 @@ Most sources are tested in three layers, one file each:
 | `imslp_recordings` | ✓ | ✓ | ✓ |
 | `imslp_works` | ✓ | ✓ | ✓ |
 | `laphil` | ✓ | ✓ | ✓ |
+| `musiclineage` | ✓ | ✓ | ✓ |
 | `nyphil` | `test_nyphil.py` (aggregation into records and mentions, bracketed spellings read as the name with the ASCII form as alias) | — | — |
 | `openopus` | `test_openopus.py` covers all three | | |
 | `rco` | ✓ | — | `test_rco_fetch.py` (calendar slugs only) |
