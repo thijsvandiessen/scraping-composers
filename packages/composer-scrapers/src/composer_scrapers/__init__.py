@@ -40,6 +40,7 @@ from .imslp import ImslpAdapter
 from .imslp_recordings import ImslpRecordingsAdapter
 from .imslp_works import ImslpWorksAdapter
 from .laphil import LaPhilAdapter
+from .musiclineage import MusicLineageAdapter
 from .nyphil import NyPhilAdapter
 from .openopus import OpenOpusAdapter
 from .rco import RcoAdapter
@@ -88,6 +89,7 @@ REGISTRY: dict[str, SourceAdapter] = {
     "openopus": OpenOpusAdapter(),
     "classicalmusiconline": ClassicalMusicOnlineAdapter(),
     "classicapedia": ClassicapediaAdapter(),
+    "musiclineage": MusicLineageAdapter(),
     "boosey": BooseyAdapter(),
     "baerenreiter": BaerenreiterAdapter(),
     "henle": HenleAdapter(),
