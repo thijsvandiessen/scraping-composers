@@ -1,6 +1,10 @@
 # pnpm settings for the frontend (a single package, not a workspace).
 
 overrides:
+  # GHSA-ghv9-86vm-4v8m: @hey-api/shared (through @hey-api/openapi-ts) pins
+  # cross-spawn 7.0.6 exactly, up to its latest release. Drop this once it
+  # depends on 7.1.0 or later.
+  cross-spawn: ^7.1.0
   js-yaml: ^4.3.2
 
 packageExtensions:
