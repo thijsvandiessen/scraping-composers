@@ -7,7 +7,7 @@ dependencies = [
     "composer-models",
     "composer-schema",
     "fastapi>=0.165.0",
-    "uvicorn[standard]>=0.54.0",
+    "uvicorn[standard]>=0.55.0",
     "python-dotenv>=1.2.4",
     "composer-config",
 ]
