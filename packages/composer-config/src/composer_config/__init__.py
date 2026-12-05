@@ -34,6 +34,11 @@ class Settings(BaseSettings):
     page_cache_path: str = "./page-cache.db"
     page_cache_enabled: bool = True
 
+    # The pipeline history: one NDJSON line per pipeline command, with its
+    # timings, appended and never rewritten (see composer_cli.history). Empty
+    # switches it off.
+    pipeline_log_path: str = "./pipeline-runs.ndjson"
+
     model_config = SettingsConfigDict(env_file=".env", env_file_encoding="utf-8", extra="ignore")
 
 

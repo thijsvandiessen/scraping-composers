@@ -5,9 +5,13 @@ from pathlib import Path
 
 import pytest
 from composer_warehouse.build import (
+    BuildManifest,
+    Phases,
     SqliteFileTarget,
+    manifest_path,
     read_build_manifest,
     run_build,
+    timed,
 )
 from sqlalchemy import Engine, text
 
@@ -111,3 +115,77 @@ def test_run_build_discards_the_staging_area_on_keyboard_interrupt(tmp_path: Pat
 
 def test_read_build_manifest_missing_returns_none(tmp_path: Path) -> None:
     assert read_build_manifest(tmp_path / "nowhere.db") is None
+
+
+def test_phases_time_each_phase_and_add_up_a_repeated_name() -> None:
+    phases = Phases()
+    with phases.phase("load"):
+        pass
+    with phases.phase("dedupe"):
+        pass
+    first = phases.seconds["load"]
+    with phases.phase("load"):
+        pass
+    assert list(phases.seconds) == ["load", "dedupe"]
+    assert phases.seconds["load"] >= first >= 0
+
+
+def test_a_phase_that_raises_is_timed_too() -> None:
+    phases = Phases()
+    with pytest.raises(RuntimeError), phases.phase("doomed"):
+        raise RuntimeError("boom")
+    assert "doomed" in phases.seconds
+
+
+def test_timed_without_phases_does_nothing() -> None:
+    with timed(None, "anything"):
+        pass
+    phases = Phases()
+    with timed(phases, "counted"):
+        pass
+    assert list(phases.seconds) == ["counted"]
+
+
+def test_run_build_records_the_builds_phases_and_the_swap(tmp_path: Path) -> None:
+    db_path = tmp_path / "out.db"
+    phases = Phases()
+
+    def build(engine: Engine) -> _Stats:
+        with phases.phase("write"):
+            _write(engine, "built")
+        return _Stats(rows=1)
+
+    run_build(SqliteFileTarget(db_path), build, phases)
+
+    manifest = read_build_manifest(db_path)
+    assert manifest is not None
+    assert list(manifest.phases) == ["write", "swap"]
+
+
+def test_a_failed_build_keeps_the_phases_it_got_through(tmp_path: Path) -> None:
+    db_path = tmp_path / "out.db"
+    phases = Phases()
+
+    def build(engine: Engine) -> _Stats:
+        with phases.phase("first"):
+            _write(engine, "half")
+        with phases.phase("second"):
+            raise RuntimeError("boom")
+
+    with pytest.raises(RuntimeError):
+        run_build(SqliteFileTarget(db_path), build, phases)
+
+    manifest = read_build_manifest(db_path)
+    assert manifest is not None
+    assert manifest.status == "failed"
+    assert list(manifest.phases) == ["first", "second"]
+
+
+def test_a_manifest_written_before_phases_reads_with_none(tmp_path: Path) -> None:
+    db_path = tmp_path / "out.db"
+    manifest_path(db_path).write_text(
+        '{"status": "completed", "started_at": "2026-11-30T18:31:29+00:00", "stats": {"rows": 1}}'
+    )
+    assert read_build_manifest(db_path) == BuildManifest(
+        status="completed", started_at="2026-11-30T18:31:29+00:00", stats={"rows": 1}
+    )

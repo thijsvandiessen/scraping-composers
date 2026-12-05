@@ -18,6 +18,7 @@ from composer_warehouse.persons import AUTO_THRESHOLD, MODEL_PATH
 
 from .export_cmds import cmd_export_kumu, cmd_export_neo4j, cmd_snapshot_connections
 from .genre_cmds import cmd_genres, cmd_link_genres
+from .history import cmd_history, run_recorded
 from .ingest_cmds import (
     cmd_anchor_ensembles,
     cmd_derive_concerts,
@@ -66,6 +67,21 @@ def _add_query_parsers(sub: _SubParsers) -> None:
     p_runs = sub.add_parser("runs", help="show the ingest run log")
     p_runs.add_argument("--limit", type=int, default=20)
     p_runs.set_defaults(func=cmd_runs)
+
+    p_history = sub.add_parser(
+        "history", help="show how long each pipeline command took (from the pipeline history file)"
+    )
+    p_history.add_argument("--step", help="only this command, e.g. promote or load")
+    p_history.add_argument("--source", help="only this source")
+    p_history.add_argument("--limit", type=int, default=20, help="the last N entries (default 20)")
+    p_history.add_argument(
+        "--phases",
+        type=int,
+        default=5,
+        metavar="N",
+        help="list each build's N slowest phases (default 5; 0: none)",
+    )
+    p_history.set_defaults(func=cmd_history)
 
 
 def _add_work_parsers(sub: _SubParsers) -> None:
@@ -370,4 +386,4 @@ def main() -> None:
         format="%(asctime)s %(levelname)-7s %(name)s: %(message)s",
         stream=sys.stderr,
     )
-    raise SystemExit(args.func(args))
+    raise SystemExit(run_recorded(args))

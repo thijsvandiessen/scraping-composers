@@ -8,7 +8,8 @@ to override `LOG_LEVEL`.
 | --- | --- | --- |
 | `fetch <source>` | fetch a source into the bronze bucket (`--max-pages` for a smoke run) | [composer-bronze](../../packages/composer-bronze/README.md) |
 | `load <source>` | load every loadable snapshot of a source from bronze into silver, oldest first (`--run-id` to pick one; `process` is the old name and still works) | [composer-warehouse](../../packages/composer-warehouse/README.md#ingest-flow) |
-| `stats`, `runs` | dataset counts, and the ingest run log (plus, per source, rows only failed runs have seen) | |
+| `stats`, `runs` | dataset counts, and the ingest run log with how long each load took (plus, per source, rows only failed runs have seen) | |
+| `history` | how long each pipeline command took, newest last, with each build's slowest phases (`--step`, `--source`, `--limit`, `--phases N`) | [Pipeline history](#pipeline-history) |
 | `claims <name>` | an entity's claims and which source asserts each (`--kind`, `--predicate`) | |
 | `works <query>` | resolved works by composer or title, with the titles they were seen under | |
 | `review`, `rematch` | the work mentions the matcher was unsure about (`--accept`, `--new`), and re-running matching | [composer-warehouse](../../packages/composer-warehouse/README.md#works) |
@@ -22,6 +23,25 @@ to override `LOG_LEVEL`.
 | `promote` | rebuild gold from silver (silver → gold) (work links, concerts and recordings are re-derived first) | [composer-gold](../../packages/composer-gold/README.md) |
 | `export-kumu`, `export-neo4j`, `snapshot-connections` | export gold to a Kumu blueprint or a Neo4j graph (which also stores the connections snapshot the API serves), and re-take that snapshot from a loaded graph | [composer-gold](../../packages/composer-gold/README.md#mapping-gold-in-kumu), [composer-graph](../../packages/composer-graph/README.md) |
 
+## Pipeline history
+
+Every pipeline command (`fetch`, `load`, `compact`, `rebuild-silver`,
+`dedupe-persons`, the `derive-*` and link passes, `promote` and the graph
+exports; not the queries) appends one line to `PIPELINE_LOG_PATH` (default
+`./pipeline-runs.ndjson`): its source, start and finish, seconds, exit code and
+status (`completed`, `failed` or `interrupted`). A `rebuild-silver` or `promote`
+line also carries its build manifest's stats and per-phase seconds. The file is
+only ever appended to and sits outside every database, so the history survives
+the rebuilds that replace silver and gold, and the manifests that each build
+overwrites. A history that cannot be written is logged and never fails the
+command; an empty `PIPELINE_LOG_PATH` switches it off.
+
+```sh
+uv run composer-ingest history                      # the last 20 steps
+uv run composer-ingest history --step promote       # how promote's time has moved
+uv run composer-ingest history --step load --source imslp_works --phases 0
+```
+
 ## Tests
 
 ```sh
@@ -30,15 +50,18 @@ uv run --directory apps/cli pytest --rootdir . --cov=composer_cli
 
 `test_cli.py` calls each command function with an `argparse.Namespace` against a
 `tmp_path` SQLite database and bucket. No network: sources are `FakeSource`s.
+An autouse fixture (`conftest.py`) points the pipeline history at a temp file.
+
+`test_history.py` covers the pipeline history: a line per pipeline command and none for a query, the old `process` name recorded as `load`, a failing, raising or interrupted command, a build line carrying its manifest's stats and phases (promote and `rebuild-silver`), switching it off, a history that cannot be written never failing the command, skipping a line that is not JSON, and `history` listing entries with their slowest phases, filtering by step and source, and saying when there is none.
 
 | Area | Covers |
 | --- | --- |
-| Queries | `claims` (per-source attribution, filters, record provenance, collapsing repeats, unknown names), `stats` (empty, entities, works, person dedupe counts), `runs` (and the rows only failed runs saw), `works`, `ensembles` (all, and `--unanchored`). |
+| Queries | `claims` (per-source attribution, filters, record provenance, collapsing repeats, unknown names), `stats` (empty, entities, works, person dedupe counts), `runs` (how long each took, and the rows only failed runs saw), `works`, `ensembles` (all, and `--unanchored`). |
 | Ingest | `fetch` → `load` round trip, a failing source, `load` reading every loadable run, no runs to load, `load` and its old name `process` both routed, `anchor-ensembles`, `derive-concerts`, and `rebuild-silver` (every bucket source, rejecting a URL with nothing to swap, refusing an empty bucket with silver left as it was). |
 | Works | `review` listing and `--new`, `rematch` (including a source's structured catalogue field), `work-identity` shares per source. |
 | Genres | `link-genres` linking a label-only genre, `genres` printing the counts, the orphan and musical-form counts and the share of tags reached for one kind, and `main` routing `genres` to both kinds. |
 | People | `dedupe-persons` (links, reviews, refused merges, `--reset`, `--recluster-only`), `person-review` accept and reject, `person-train` (model and dataset written, no dataset unless asked), `person-eval`. |
-| Gold | `promote` passing thresholds, `export-kumu` (blueprint written, no gold database). |
+| Gold | `promote` passing thresholds and timing `refresh_derived` into its phases, `export-kumu` (blueprint written, no gold database). |
 | Entry point | Routing to subcommands, no subcommand, `-v` and `--log-level`, a bad `LOG_LEVEL`, `DATABASE_URL`. |
 
 Not covered: `export-neo4j` and `snapshot-connections` (the load and the snapshot are tested in `composer-graph`), the

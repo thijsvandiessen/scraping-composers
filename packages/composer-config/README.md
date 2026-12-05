@@ -18,6 +18,7 @@ ignored.
 | `ADMIN_API_KEY` | unset | required by the admin API, which refuses every request without it |
 | `LOG_LEVEL` | `INFO` | the CLI and the admin API |
 | `PAGE_CACHE_PATH`, `PAGE_CACHE_ENABLED` | `./page-cache.db`, `true` | the scrapers' page mirror |
+| `PIPELINE_LOG_PATH` | `./pipeline-runs.ndjson` | the CLI's pipeline history (`composer-ingest history`); empty switches it off |
 
 ## Tests
 

@@ -3,8 +3,9 @@
 A build writes a fresh database into a staging area no reader can see, then
 swaps it in indivisibly, so readers never see a half-built result. Progress and
 outcome land in a manifest — a crashed build can never be mistaken for a
-completed one. Both the gold promote step and the silver rebuild use this
-machinery.
+completed one — along with how long each named phase of the build took
+(:class:`Phases`), so a slow build shows where its time went. Both the gold
+promote step and the silver rebuild use this machinery.
 
 Where the staging area lives and what "swap" means depends on the backend, so
 ``run_build`` talks to a :class:`BuildTarget` rather than to a filesystem path.
@@ -19,7 +20,9 @@ from __future__ import annotations
 import json
 import logging
 import os
-from collections.abc import Callable
+import time
+from collections.abc import Callable, Generator
+from contextlib import contextmanager
 from dataclasses import Field, asdict, dataclass, field, replace
 from datetime import UTC, datetime
 from pathlib import Path
@@ -39,6 +42,36 @@ class _StatsDataclass(Protocol):
 StatsT = TypeVar("StatsT", bound=_StatsDataclass)
 
 
+@dataclass
+class Phases:
+    """Wall-clock seconds per named phase of a build, in the order they started.
+
+    A phase that raises is timed too, so a failed build's manifest shows how far
+    it got and how long the phase it died in ran. A name used twice adds up.
+    """
+
+    seconds: dict[str, float] = field(default_factory=dict[str, float])
+
+    @contextmanager
+    def phase(self, name: str) -> Generator[None]:
+        started = time.perf_counter()
+        try:
+            yield
+        finally:
+            elapsed = time.perf_counter() - started
+            self.seconds[name] = round(self.seconds.get(name, 0.0) + elapsed, 3)
+
+
+@contextmanager
+def timed(phases: Phases | None, name: str) -> Generator[None]:
+    """:meth:`Phases.phase` when timing is wanted, a no-op otherwise."""
+    if phases is None:
+        yield
+    else:
+        with phases.phase(name):
+            yield
+
+
 @dataclass(frozen=True)
 class BuildManifest:
     status: str  # running | completed | failed
@@ -46,16 +79,32 @@ class BuildManifest:
     finished_at: str | None = None
     error: str | None = None
     stats: dict[str, int] = field(default_factory=dict[str, int])
+    #: Seconds per phase (see :class:`Phases`); a caller's phases that ran before
+    #: the build itself (promote's ``refresh_derived``) are included, so they can
+    #: add up to more than ``finished_at - started_at``.
+    phases: dict[str, float] = field(default_factory=dict[str, float])
 
     @classmethod
     def start(cls) -> BuildManifest:
         return cls(status="running", started_at=datetime.now(UTC).isoformat())
 
-    def completed(self, stats: dict[str, int]) -> BuildManifest:
-        return replace(self, status="completed", finished_at=datetime.now(UTC).isoformat(), stats=stats)
+    def completed(self, stats: dict[str, int], phases: dict[str, float] | None = None) -> BuildManifest:
+        return replace(
+            self,
+            status="completed",
+            finished_at=datetime.now(UTC).isoformat(),
+            stats=stats,
+            phases=dict(phases or {}),
+        )
 
-    def failed(self, error: str) -> BuildManifest:
-        return replace(self, status="failed", finished_at=datetime.now(UTC).isoformat(), error=error)
+    def failed(self, error: str, phases: dict[str, float] | None = None) -> BuildManifest:
+        return replace(
+            self,
+            status="failed",
+            finished_at=datetime.now(UTC).isoformat(),
+            error=error,
+            phases=dict(phases or {}),
+        )
 
 
 def manifest_path(db_path: str | Path) -> Path:
@@ -179,26 +228,30 @@ def build_target(database_url: str, schema: str) -> BuildTarget:
     raise ValueError(f"a build needs a sqlite file or a Postgres URL, got {database_url!r}")
 
 
-def run_build(target: BuildTarget, build: Callable[[Engine], StatsT]) -> StatsT:
+def run_build(target: BuildTarget, build: Callable[[Engine], StatsT], phases: Phases | None = None) -> StatsT:
     """Run ``build`` into ``target``'s staging area and swap the result in.
 
     ``build`` receives an engine on the staging database and returns a stats
-    dataclass; its ``asdict`` lands in the completed manifest. On failure the
-    staging area is discarded, the manifest records the error, the live
-    database stays untouched, and the exception propagates.
+    dataclass; its ``asdict`` lands in the completed manifest. ``phases`` is
+    the timer ``build`` records its phases in; the swap is timed as ``swap``,
+    and whatever it holds lands in the manifest, failed or completed. On
+    failure the staging area is discarded, the manifest records the error, the
+    live database stays untouched, and the exception propagates.
     """
+    phases = phases if phases is not None else Phases()
     manifest = BuildManifest.start()
     target.write_manifest(manifest)
     engine = target.begin()
     try:
         stats = build(engine)
-        target.commit()
+        with phases.phase("swap"):
+            target.commit()
     # BaseException, not Exception: a Ctrl-C during an hour-long rebuild must
     # still drop the staging area rather than orphan a half-built database.
     except BaseException as exc:
         target.abort()
-        target.write_manifest(manifest.failed(f"{type(exc).__name__}: {exc}"))
+        target.write_manifest(manifest.failed(f"{type(exc).__name__}: {exc}", phases.seconds))
         raise
-    target.write_manifest(manifest.completed(asdict(stats)))
+    target.write_manifest(manifest.completed(asdict(stats), phases.seconds))
     log.info("built %s: %s", target.describe(), stats)
     return stats
