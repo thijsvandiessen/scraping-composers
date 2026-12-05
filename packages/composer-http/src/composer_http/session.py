@@ -10,8 +10,10 @@ after it. :class:`SourceSession` is those four things once, so a source's
   a pause that starts at ``delay_s`` and adapts to how the server answers
   (:class:`~composer_http.pacing.Pacer`): it shrinks towards the pacer's floor
   while responses come back clean and fast, and grows on 429/5xx overload
-  answers, ``Retry-After`` and timeouts. Given a plain ``delay_s`` rather than
-  a :class:`~composer_http.Pacer` with a floor, it never goes below ``delay_s``.
+  answers and timeouts (a ``Retry-After`` is waited out once, before the retry,
+  by :func:`~composer_http.call_with_retries`; it does not become the pace).
+  Given a plain ``delay_s`` rather than a :class:`~composer_http.Pacer` with a
+  floor, it never goes below ``delay_s``.
   A page served from the mirror costs no request, so it costs no pause either.
 * **Retries.** Every request goes through :func:`~composer_http.call_with_retries`.
 * **The mirror** (:class:`~composer_http.PageCache`), opted into per request with
@@ -119,11 +121,10 @@ class SourceSession:
         """Tell the pacer how the server answered (``None``: it failed to answer)."""
         if self.pacer is None:
             return
-        if response is None:
+        if response is None or response.status_code in PUSHBACK_STATUSES:
+            # A Retry-After is not passed on: call_with_retries sleeps it before
+            # the retry, and _pause only adds whatever of the pace is left after that.
             self.pacer.on_pushback()
-        elif response.status_code in PUSHBACK_STATUSES:
-            retry_after = response.headers.get("Retry-After", "")
-            self.pacer.on_pushback(float(retry_after) if retry_after.isdigit() else None)
         elif response.status_code < 400:
             self.pacer.on_success(latency_s)
 

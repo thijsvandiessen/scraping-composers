@@ -106,12 +106,26 @@ def test_without_a_floor_the_session_keeps_its_delay(slept: list[float]) -> None
     assert all(0.9 < s <= 1.0 for s in slept)
 
 
-def test_a_429_slows_every_later_request(slept: list[float]) -> None:
-    answers = iter([httpx.Response(429, headers={"Retry-After": "7"}), httpx.Response(200, text="ok")])
+def test_a_429_doubles_the_pace_and_waits_out_retry_after_once(slept: list[float]) -> None:
+    """Retry-After is when *that* request may be repeated, not a new pace: as the
+    pace, one ``Retry-After: 120`` held a Wikidata run at the 60 s ceiling."""
+    answers = iter([httpx.Response(429, headers={"Retry-After": "120"}), httpx.Response(200, text="ok")])
     session = _paced(lambda _: next(answers), min_delay_s=0.2)
     assert session.get_text(URL, label="x") == "ok"
-    assert session.pace_s == 7.0
+    assert slept[0] == 120  # call_with_retries waits it out before the retry
+    assert session.pace_s == 2.0
     assert session.pacer is not None and session.pacer.backoffs == 1
+
+
+def test_after_a_retry_after_the_pace_is_back_near_its_start_within_fifty_responses(
+    slept: list[float],
+) -> None:
+    answers = iter([httpx.Response(429, headers={"Retry-After": "120"}), *[httpx.Response(200)] * 51])
+    session = _paced(lambda _: next(answers))
+    for _ in range(51):
+        session.get_text(URL, label="x")
+    assert session.pace_s == 1.0
+    assert max(slept[2:]) <= 2.0  # no request after the retry waited anywhere near 120 s
 
 
 @pytest.mark.parametrize("status", [502, 503, 504])
@@ -153,7 +167,7 @@ def test_the_summary_reports_how_the_pace_moved(slept: list[float]) -> None:
     for _ in range(9):
         session.get_text(URL, label="x")
     assert session.summary() == (
-        "11 requests; pace 1.00s → 1.90s (fastest 1.00s, floor 0.50s, 1 backoffs); page mirror: off"
+        "11 requests; pace 1.00s → 1.00s (fastest 1.00s, floor 0.50s, 1 backoffs); page mirror: off"
     )
 
 

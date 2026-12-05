@@ -131,7 +131,8 @@ class MyAdapter(HttpSourceAdapter[EntityDocument]):
 ```
 
 The pause between requests adapts to how the host answers
-(`composer_http.pacing`): it grows on 429/5xx, `Retry-After` and timeouts, and
+(`composer_http.pacing`): it doubles on 429/5xx and timeouts (a `Retry-After` is
+waited out once before the retry, not kept as the pace), and
 shrinks while responses come back clean and fast, but only down to
 `min_request_delay_s`. Leave that unset (the pause then never drops below
 `request_delay_s`) when robots.txt sets a crawl-delay or the delay is an
