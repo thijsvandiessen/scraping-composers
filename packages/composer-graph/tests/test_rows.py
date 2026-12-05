@@ -45,7 +45,7 @@ def test_entities_become_labelled_nodes_with_their_literal_claims(session: Sessi
     with gold_session(session, tmp_path) as gold:
         nodes = {row["label"]: (label, row) for label, row in entity_nodes(gold)}
 
-    label, beinum = nodes["Beinum, Eduard van"]
+    label, beinum = nodes["Eduard van Beinum"]
     assert label == "Person"
     assert beinum["born_on"] == "1900-09-03"
     assert beinum["program_count"] == 12  # a count Cypher can order by
@@ -80,9 +80,9 @@ def test_works_point_at_their_composers(session: Session, tmp_path: Path) -> Non
         edges = _named(gold, list(composed_by(gold, skipped)))
 
     assert edges == {
-        ("Symphony No. 5, Op. 67", "COMPOSED_BY", "Beethoven, Ludwig van"),
-        ("Violin Concerto, Op. 61", "COMPOSED_BY", "Beethoven, Ludwig van"),
-        ("Symphony No. 3, Op. 97", "COMPOSED_BY", "Schumann, Robert"),
+        ("Symphony No. 5, Op. 67", "COMPOSED_BY", "Ludwig van Beethoven"),
+        ("Violin Concerto, Op. 61", "COMPOSED_BY", "Ludwig van Beethoven"),
+        ("Symphony No. 3, Op. 97", "COMPOSED_BY", "Robert Schumann"),
     }
     assert skipped.orphan_works == 0
 
@@ -115,10 +115,10 @@ def test_object_claims_become_typed_relationships(session: Session, tmp_path: Pa
         rels = list(claim_relationships(gold, Skipped()))
         edges = _named(gold, rels)
 
-    assert ("Beinum, Eduard van", "BORN_IN", "Arnhem") in edges
-    assert ("Beinum, Eduard van", "HAS_PROFESSION", "conductor") in edges
-    assert ("Beinum, Eduard van", "STUDENT_OF", "Mengelberg, Willem") in edges
-    assert ("Beinum, Eduard van", "HAS_GENRE", "waltz") in edges
+    assert ("Eduard van Beinum", "BORN_IN", "Arnhem") in edges
+    assert ("Eduard van Beinum", "HAS_PROFESSION", "conductor") in edges
+    assert ("Eduard van Beinum", "STUDENT_OF", "Willem Mengelberg") in edges
+    assert ("Eduard van Beinum", "HAS_GENRE", "waltz") in edges
     assert ("waltz", "SUBCLASS_OF", "dance music") in edges
     subclass = next(group for group, _ in rels if group.type == "SUBCLASS_OF")
     assert (subclass.start, subclass.end) == ("Genre", "Genre")

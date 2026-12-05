@@ -113,9 +113,9 @@ def test_promote_applies_all_three_rules(session: Session, tmp_path: Path) -> No
     with _gold_session(gold_path) as gold:
         labels = {e.label for e in gold.scalars(select(Entity))}
         # rule 1: kept via mention (Beethoven) and via a concert credit (Mahler)
-        assert "Beethoven, Ludwig van" in labels
-        assert "Mahler, Gustav" in labels
-        assert "Nobody, Obscure" not in labels  # listed nowhere but an index: dropped
+        assert "Ludwig van Beethoven" in labels
+        assert "Gustav Mahler" in labels
+        assert "Obscure Nobody" not in labels  # listed nowhere but an index: dropped
         # rule 2: the duplicate row is gone, nothing carries a canonical link
         assert "Beethoven" not in labels
         assert gold.scalar(select(Entity.id).where(Entity.canonical_entity_id.is_not(None))) is None
@@ -150,7 +150,7 @@ def test_zero_appearance_thresholds_keep_unevidenced_persons(session: Session, t
 
     with _gold_session(gold_path) as gold:
         labels = {e.label for e in gold.scalars(select(Entity))}
-        assert "Nobody, Obscure" in labels
+        assert "Obscure Nobody" in labels
     assert stats.persons_kept == 3  # Beethoven root, Mahler, Nobody
 
 
@@ -160,7 +160,7 @@ def test_promote_repoints_claims_and_mentions_to_canonical(session: Session, tmp
     promote(session, _url(gold_path))
 
     with _gold_session(gold_path) as gold:
-        beethoven = gold.scalars(select(Entity).where(Entity.label == "Beethoven, Ludwig van")).one()
+        beethoven = gold.scalars(select(Entity).where(Entity.label == "Ludwig van Beethoven")).one()
         # the duplicate's has_profession claim now hangs off the canonical entity
         profession = gold.scalars(
             select(Claim).where(Claim.subject_id == beethoven.id, Claim.predicate == "has_profession")
@@ -171,6 +171,33 @@ def test_promote_repoints_claims_and_mentions_to_canonical(session: Session, tmp
         assert work.composer_entity_id == beethoven.id
         assert set(gold.scalars(select(RawWorkMention.composer_entity_id))) == {beethoven.id}
         assert gold.scalar(select(RawWorkMention.id).where(RawWorkMention.id == 1)) is not None
+
+
+def test_promote_puts_person_labels_in_natural_order(session: Session, tmp_path: Path) -> None:
+    """A library source's "Porter, Cole" reaches gold as "Cole Porter", under
+    the id and key silver minted; silver, other kinds and a comma that means
+    something else ("Easley Blackwood, Jr.") keep the label as printed."""
+    archive = FakeSource(
+        records=(
+            mention("Night and Day", "Porter, Cole", "m1"),
+            mention("Symphony No. 4", "Easley Blackwood, Jr.", "m2"),
+            person("Porter, Cole", SourceClaim("born_in", "place", "Peru, Indiana"), external_id="a:porter"),
+        ),
+        name="archive",
+    )
+    ingest_source(session, archive)
+    porter = session.scalars(select(Entity).where(Entity.label == "Porter, Cole")).one()
+    gold_path = tmp_path / "gold.db"
+    promote(session, _url(gold_path))
+
+    with _gold_session(gold_path) as gold:
+        promoted = gold.get(Entity, porter.id)
+        assert promoted is not None
+        assert (promoted.label, promoted.dedup_key) == ("Cole Porter", porter.dedup_key)
+        labels = {e.label for e in gold.scalars(select(Entity))}
+        assert {"Peru, Indiana", "Easley Blackwood, Jr."} <= labels
+    session.expire_all()
+    assert porter.label == "Porter, Cole"  # silver reloaded: still as printed
 
 
 def test_promote_keeps_the_language_a_source_stated(session: Session, tmp_path: Path) -> None:
@@ -275,18 +302,18 @@ def test_promote_copies_silver_derived_concerts(session: Session, tmp_path: Path
         assert len(first.works) == 2  # both mentions of that evening grouped
         assert {p.name for p in first.participants} == {"Beinum, Eduard van"}
 
-        beinum = gold.scalars(select(Entity).where(Entity.label == "Beinum, Eduard van")).one()
+        beinum = gold.scalars(select(Entity).where(Entity.label == "Eduard van Beinum")).one()
         assert first.participants[0].entity_id == beinum.id
 
         # natural-order conductor name resolves to the surname-first entity
         rattle_concert = next(c for c in concerts if c.url is not None)
-        rattle = gold.scalars(select(Entity).where(Entity.label == "Rattle, Sir Simon")).one()
+        rattle = gold.scalars(select(Entity).where(Entity.label == "Sir Simon Rattle")).one()
         by_role = {p.role: p for p in rattle_concert.participants}
         assert by_role["conductor"].entity_id == rattle.id
         assert rattle_concert.season == "2008/09"
 
         # soloists are participants too, with their discipline and entity link
-        matthews = gold.scalars(select(Entity).where(Entity.label == "Matthews, Sally")).one()
+        matthews = gold.scalars(select(Entity).where(Entity.label == "Sally Matthews")).one()
         assert by_role["soloist"].name == "Sally Matthews"
         assert by_role["soloist"].discipline == "soprano"
         assert by_role["soloist"].entity_id == matthews.id
@@ -478,8 +505,8 @@ def test_sitelink_threshold_off_by_default(session: Session, tmp_path: Path) -> 
 
     with _gold_session(gold_path) as gold:
         labels = {e.label for e in gold.scalars(select(Entity))}
-        assert "Beethoven, Ludwig van" in labels  # kept by work evidence
-        assert "Famous, Unperformed" not in labels  # no evidence, threshold off
+        assert "Ludwig van Beethoven" in labels  # kept by work evidence
+        assert "Unperformed Famous" not in labels  # no evidence, threshold off
     assert stats.persons_promoted_by_sitelinks == 0
 
 
@@ -493,7 +520,7 @@ def test_sitelink_threshold_promotes_significant_person(session: Session, tmp_pa
     )  # 200 >= 100
 
     with _gold_session(gold_path) as gold:
-        famous = gold.scalars(select(Entity).where(Entity.label == "Famous, Unperformed")).one()
+        famous = gold.scalars(select(Entity).where(Entity.label == "Unperformed Famous")).one()
         # the sitelink_count claim rides along with the promoted person
         sitelink = gold.scalars(
             select(Claim).where(Claim.subject_id == famous.id, Claim.predicate == "sitelink_count")
@@ -514,8 +541,8 @@ def test_sitelink_threshold_below_count_drops_person(session: Session, tmp_path:
 
     with _gold_session(gold_path) as gold:
         labels = {e.label for e in gold.scalars(select(Entity))}
-        assert "Famous, Unperformed" not in labels  # numeric compare, not mere presence
-        assert "Beethoven, Ludwig van" in labels  # evidence still wins independently
+        assert "Unperformed Famous" not in labels  # numeric compare, not mere presence
+        assert "Ludwig van Beethoven" in labels  # evidence still wins independently
     assert stats.persons_promoted_by_sitelinks == 0
 
 
@@ -526,7 +553,7 @@ def test_rule1_off_keeps_unevidenced_persons(session: Session, tmp_path: Path) -
 
     with _gold_session(gold_path) as gold:
         labels = {e.label for e in gold.scalars(select(Entity))}
-        assert "Nobody, Obscure" in labels  # no evidence required anymore
+        assert "Obscure Nobody" in labels  # no evidence required anymore
         # rule 3 now keeps Atlantis: its only referrer is kept
         assert "Atlantis" in labels
         # the other rules still apply
@@ -544,7 +571,7 @@ def test_rule2_off_judges_each_spelling_on_its_own(session: Session, tmp_path: P
 
     with _gold_session(gold_path) as gold:
         labels = {e.label for e in gold.scalars(select(Entity))}
-        assert "Beethoven, Ludwig van" in labels  # evidence of its own
+        assert "Ludwig van Beethoven" in labels  # evidence of its own
         # without collapsing, the encyclopedia-only spelling has no evidence
         assert "Beethoven" not in labels
     assert stats.duplicates_collapsed == 0
@@ -560,7 +587,7 @@ def test_rules_1_and_2_off_keep_both_spellings(session: Session, tmp_path: Path)
 
     with _gold_session(gold_path) as gold:
         labels = {e.label for e in gold.scalars(select(Entity))}
-        assert {"Beethoven", "Beethoven, Ludwig van", "Nobody, Obscure"} <= labels
+        assert {"Beethoven", "Ludwig van Beethoven", "Obscure Nobody"} <= labels
         # gold never carries canonical links, even with collapsing off
         assert gold.scalar(select(Entity.id).where(Entity.canonical_entity_id.is_not(None))) is None
     assert stats.persons_dropped == 0
@@ -576,7 +603,7 @@ def test_rule3_off_keeps_unreferenced_entities(session: Session, tmp_path: Path)
     with _gold_session(gold_path) as gold:
         labels = {e.label for e in gold.scalars(select(Entity))}
         assert "Atlantis" in labels  # kept although only a dropped person referred to it
-        assert "Nobody, Obscure" not in labels  # rule 1 still applies
+        assert "Obscure Nobody" not in labels  # rule 1 still applies
         assert "Vienna" in labels  # referenced entities unaffected
     assert stats.entities_pruned == 0
     assert stats.persons_dropped == 1
@@ -728,8 +755,8 @@ def test_rule1_drops_archive_listed_person_without_credits(session: Session, tmp
 
     with _gold_session(tmp_path / "gold.db") as gold:
         labels = {e.label for e in gold.scalars(select(Entity))}
-        assert "Rattle, Sir Simon" in labels  # conducted the concert
-        assert "Repetiteur, Uncredited" not in labels  # listed by the archive, credited nowhere
+        assert "Sir Simon Rattle" in labels  # conducted the concert
+        assert "Uncredited Repetiteur" not in labels  # listed by the archive, credited nowhere
     assert stats.persons_kept_by_appearances == 1
 
 
@@ -760,10 +787,10 @@ def test_min_concert_appearances_drops_one_off_participants(session: Session, tm
     with _gold_session(gold_path) as gold:
         labels = {e.label for e in gold.scalars(select(Entity))}
         # every performer here is credited on exactly one concert
-        assert "Beinum, Eduard van" not in labels
-        assert "Mengelberg, Willem" not in labels
-        assert "Matthews, Sally" not in labels
-        assert {"Beethoven, Ludwig van", "Verdi, Giuseppe"} <= labels  # composers of the programme
+        assert "Eduard van Beinum" not in labels
+        assert "Willem Mengelberg" not in labels
+        assert "Sally Matthews" not in labels
+        assert {"Ludwig van Beethoven", "Giuseppe Verdi"} <= labels  # composers of the programme
     assert stats.persons_kept_by_appearances == 0
 
 
@@ -801,7 +828,7 @@ def test_composer_min_appearances_requires_a_matching_credit(session: Session, t
     default_stats = promote(session, _url(default_path))
     with _gold_session(default_path) as gold:
         labels = {e.label for e in gold.scalars(select(Entity))}
-        assert "Beethoven, Ludwig van" in labels  # zero credits, still exempt
+        assert "Ludwig van Beethoven" in labels  # zero credits, still exempt
     assert default_stats.persons_kept == 1
 
     threshold_path = tmp_path / "threshold.db"
@@ -812,7 +839,7 @@ def test_composer_min_appearances_requires_a_matching_credit(session: Session, t
     )
     with _gold_session(threshold_path) as gold:
         labels = {e.label for e in gold.scalars(select(Entity))}
-        assert "Beethoven, Ludwig van" not in labels  # no concert/recording credit to clear the bar
+        assert "Ludwig van Beethoven" not in labels  # no concert/recording credit to clear the bar
     assert threshold_stats.persons_kept == 0
 
 
@@ -862,7 +889,7 @@ def test_composer_min_works_or_programmes(session: Session, tmp_path: Path) -> N
     """A composer needs enough distinct works OR enough concerts+recordings of
     their works; either alone suffices. The 1/1 defaults keep every composer."""
     _seed_composer_reach_silver(session)
-    composers = {"ACT,", "Two, Works", "Three, Concerts"}
+    composers = {"ACT", "Works Two", "Concerts Three"}  # gold labels: natural order, no stray comma
 
     default_path = tmp_path / "default.db"
     promote(session, _url(default_path))
@@ -881,9 +908,9 @@ def test_composer_min_works_or_programmes(session: Session, tmp_path: Path) -> N
     )
     with _gold_session(strict_path) as gold:
         labels = {e.label for e in gold.scalars(select(Entity))}
-        assert "ACT," not in labels  # 1 work, 2 concerts
-        assert "Two, Works" in labels  # works threshold
-        assert "Three, Concerts" in labels  # programmes threshold
+        assert "ACT" not in labels  # 1 work, 2 concerts
+        assert "Works Two" in labels  # works threshold
+        assert "Concerts Three" in labels  # programmes threshold
 
 
 def test_composer_reach_is_counted_per_dedup_cluster(session: Session, tmp_path: Path) -> None:
@@ -912,7 +939,7 @@ def test_composer_reach_is_counted_per_dedup_cluster(session: Session, tmp_path:
     )
 
     with _gold_session(gold_path) as gold:
-        assert "Hensel, Fanny" in {e.label for e in gold.scalars(select(Entity))}
+        assert "Fanny Hensel" in {e.label for e in gold.scalars(select(Entity))}
 
 
 def test_promote_counts_a_composers_programmes_across_spellings(session: Session, tmp_path: Path) -> None:
@@ -1260,7 +1287,7 @@ def test_a_kept_work_entity_does_not_bring_back_a_dropped_person(session: Sessio
 
     with _gold_session(gold_path) as gold:
         labels = set(gold.scalars(select(Entity.label)))
-        assert "Nobody, Anyone" not in labels
+        assert "Anyone Nobody" not in labels
         assert gold.scalar(select(Claim).where(Claim.predicate == "arranged_by")) is None
 
 
@@ -1309,7 +1336,7 @@ def test_composer_with_works_but_no_credits_survives(session: Session, tmp_path:
     promote(session, _url(gold_path), PromoteConfig(rule1=Rule1Config.from_json(DEFAULT_RULE1_CONFIG_PATH)))
 
     with _gold_session(gold_path) as gold:
-        assert "Bach, Johann Sebastian" in {e.label for e in gold.scalars(select(Entity))}
+        assert "Johann Sebastian Bach" in {e.label for e in gold.scalars(select(Entity))}
 
 
 def test_gold_never_emits_an_unresolvable_composer_id(session: Session, tmp_path: Path) -> None:
@@ -1348,7 +1375,7 @@ def test_kept_composer_keeps_the_link_on_their_works(session: Session, tmp_path:
     promote(session, _url(gold_path))
 
     with _gold_session(gold_path) as gold:
-        bach = gold.scalars(select(Entity).where(Entity.label == "Bach, Johann Sebastian")).one()
+        bach = gold.scalars(select(Entity).where(Entity.label == "Johann Sebastian Bach")).one()
         works = list(gold.scalars(select(Work)))
         assert works
         assert all(w.composer_entity_id == bach.id for w in works)
@@ -1494,7 +1521,7 @@ def test_a_legacy_label_genre_collapses_onto_its_qid_entity(session: Session, tm
     promote(session, _url(gold_path))
 
     with _gold_session(gold_path) as gold:
-        strauss = gold.scalars(select(Entity).where(Entity.label == "Strauss, Johann")).one()
+        strauss = gold.scalars(select(Entity).where(Entity.label == "Johann Strauss")).one()
         tags = gold.scalars(
             select(Claim.object_id).where(Claim.subject_id == strauss.id, Claim.predicate == "has_genre")
         ).all()
@@ -1530,7 +1557,7 @@ def test_promote_keeps_a_claims_qualifiers_through_the_collapse(session: Session
     promote(session, _url(gold_path))
 
     with _gold_session(gold_path) as gold:
-        beethoven = gold.scalars(select(Entity).where(Entity.label == "Beethoven, Ludwig van")).one()
+        beethoven = gold.scalars(select(Entity).where(Entity.label == "Ludwig van Beethoven")).one()
         stored = gold.scalars(
             select(Claim.qualifiers).where(Claim.subject_id == beethoven.id, Claim.predicate == "student_of")
         ).all()

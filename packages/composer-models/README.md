@@ -135,7 +135,7 @@ provides the Postgres fixtures the other members use.
 
 | File | Covers |
 | --- | --- |
-| `test_normalize.py` | Dedup keys (name order, digits, commas, Wikidata suffixes, the Postgres index length bound), stable entity UUIDs per kind and key, stable concert/recording UUIDs per kind, source and key, reading a QID back out of a key in either form, and `entity_key` keying genres, movements and ensembles on the QID alone. |
+| `test_normalize.py` | Dedup keys (name order, digits, commas, Wikidata suffixes, the Postgres index length bound), stable entity UUIDs per kind and key, stable concert/recording UUIDs per kind, source and key, reading a QID back out of a key in either form, `entity_key` keying genres, movements and ensembles on the QID alone, and `display_person_label` turning a plain "Surname, Given" label round but not a suffix, title, qualifier or list of two people (a Hypothesis property: the key never changes and a second pass changes nothing). |
 | `test_db.py` | `init_db` creating every table, an entity round-trip, unbounded scraper-sourced columns (`work_identifiers.value` among them), unique key columns, and rejecting a schema name that cannot be escaped. |
 | `test_migrations.py` | The tree having a single head (no database needed). Postgres only: `upgrade head` creating the schema from nothing, and head matching the models. |
 

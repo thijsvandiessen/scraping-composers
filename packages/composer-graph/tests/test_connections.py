@@ -45,22 +45,22 @@ def test_snapshot_stores_each_entitys_edges(session: Session, tmp_path: Path, dr
     with gold_session(session, tmp_path) as gold:
         load_graph(gold, driver)
         stats = snapshot_connections(gold, driver, workers=2)
-        beinum = _payload(gold, "Beinum, Eduard van")
+        beinum = _payload(gold, "Eduard van Beinum")
 
     assert stats.snapshots > 0
     performed = {e["label"]: e for e in beinum["edges"] if e["family"] == "performed"}
     assert {label: e["weight"] for label, e in performed.items()} == {
-        "Schumann, Robert": 2,
-        "Beethoven, Ludwig van": 1,
+        "Robert Schumann": 2,
+        "Ludwig van Beethoven": 1,
     }
-    schumann = performed["Schumann, Robert"]
+    schumann = performed["Robert Schumann"]
     assert schumann["scores"]["weight"] == 2.0
     assert schumann["roles"] == ["conductor"]
     # the same work on two nights is one snippet per year, newest first
     assert schumann["via"] == ["Symphony No. 3, Op. 97 (1930)", "Symphony No. 3, Op. 97 (1929)"]
     # a claim edge carries every relation and the direction of each
     claims = {e["label"]: e for e in beinum["edges"] if e["family"] == "claims"}
-    assert claims["Mengelberg, Willem"]["directions"] == {"student_of": "out"}
+    assert claims["Willem Mengelberg"]["directions"] == {"student_of": "out"}
     assert beinum["weights"]["performed"] == {"1": 1, "2": 1}
 
 

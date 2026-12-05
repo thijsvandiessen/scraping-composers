@@ -58,13 +58,13 @@ def test_performer_to_composer_strength_is_a_path_count(
 
     rows = _rows(
         driver,
-        "MATCH (p:Person {label: 'Beinum, Eduard van'})-[:PERFORMED_IN]->(e)-[:PROGRAMMED]->(:Work)"
+        "MATCH (p:Person {label: 'Eduard van Beinum'})-[:PERFORMED_IN]->(e)-[:PROGRAMMED]->(:Work)"
         "-[:COMPOSED_BY]->(c:Person) RETURN c.label AS composer, count(DISTINCT e) AS events "
         "ORDER BY composer",
     )
     assert rows == [
-        {"composer": "Beethoven, Ludwig van", "events": 1},
-        {"composer": "Schumann, Robert", "events": 2},
+        {"composer": "Ludwig van Beethoven", "events": 1},
+        {"composer": "Robert Schumann", "events": 2},
     ]
 
 
@@ -80,7 +80,7 @@ def test_composers_are_connected_by_shared_programmes(
         "-[:COMPOSED_BY]->(b:Person) WHERE a.label < b.label "
         "RETURN a.label AS a, b.label AS b, count(DISTINCT e) AS concerts",
     )
-    assert rows == [{"a": "Beethoven, Ludwig van", "b": "Schumann, Robert", "concerts": 1}]
+    assert rows == [{"a": "Ludwig van Beethoven", "b": "Robert Schumann", "concerts": 1}]
 
 
 def test_a_second_load_replaces_the_first(session: Session, tmp_path: Path, driver: Driver) -> None:
@@ -107,13 +107,13 @@ def test_load_stores_each_family_of_reach_separately(
         "ORDER BY label",
     )
     by_label = {row.pop("label"): row for row in rows}
-    assert by_label["Beethoven, Ludwig van"]["times_performed"] == 2
-    assert by_label["Schumann, Robert"]["times_performed"] == 2
-    assert by_label["Beinum, Eduard van"] == {
+    assert by_label["Ludwig van Beethoven"]["times_performed"] == 2
+    assert by_label["Robert Schumann"]["times_performed"] == 2
+    assert by_label["Eduard van Beinum"] == {
         "times_performed": None,
         "performances": 3,
         "appearances": 2,
         "claim_degree": 3,
     }
-    assert by_label["Zimmermann, Louis"]["performances"] == 1
+    assert by_label["Louis Zimmermann"]["performances"] == 1
     assert by_label["Arnhem"]["claim_degree"] == 1

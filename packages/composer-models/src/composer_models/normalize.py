@@ -79,6 +79,80 @@ def dedup_key(name: str, wikidata_id: str | None = None) -> str:
     return base
 
 
+#: Words that bind to a surname rather than count as a name of their own.
+_PARTICLES = frozenset(
+    {
+        "van", "von", "de", "del", "della", "di", "du", "da", "das", "dos", "la", "le", "ter",
+        "ten", "der", "den", "y", "zu",
+    }
+)  # fmt: skip
+#: Generational suffixes. A lone "I" or "V" is left out: after the comma it is
+#: far more often an initial ("Borovsky, I.") than a numeral.
+_SUFFIXES = frozenset(
+    {
+        "jr", "sr", "jun", "sen", "snr", "junior", "senior", "ii", "iii", "iv", "vi", "vii",
+        "viii", "fils", "pere", "père",
+    }
+)  # fmt: skip
+#: A rank or style that, before more words, makes the part after the comma a
+#: title ("Robert, Graf von Gallenberg") rather than given names. Alone it is a
+#: given name like any other ("Carroll, Earl", "Hall, King").
+_RANKS = frozenset(
+    {
+        "freiherr", "freifrau", "graf", "gräfin", "baron", "baroness", "count", "countess",
+        "comte", "comtesse", "marquis", "marquise", "duke", "duchess", "prince", "princess",
+        "earl", "lord", "lady", "king", "queen", "sieur", "pope", "saint", "emperor", "empress",
+        "elector", "electress", "archduke", "archduchess", "margrave", "landgrave", "vicomte",
+        "ritter", "padre", "sultan",
+    }
+)  # fmt: skip
+#: Styles that go in front of the given names ("Maxwell Davies, Sir Peter")
+#: and are no name of their own.
+_HONORIFICS = frozenset({"sir", "dame", "dr", "prof", "mr", "mrs", "ms", "miss", "mme", "mlle"})
+#: Anything that marks the label as more than a plain name: a qualifier, a
+#: respelling, a nickname, a list of people, a date.
+_NOT_A_PLAIN_NAME = re.compile(r"[()\[\]{}\"“”/;&+\d]")
+
+
+def _words(text: str) -> list[str]:
+    return [w.strip(".").casefold() for w in text.split()]
+
+
+def display_person_label(label: str) -> str:
+    """``label`` in natural order when it is a plain "Surname, Given" name.
+
+    Library sources (IMSLP, the New York Phil archive, the Concertgebouw
+    archive) print people surname-first, and an entity keeps the label it was
+    first seen under, so "Porter, Cole" reached the API as is. This reads such
+    a label back as "Cole Porter" — exactly the order :func:`dedup_key` already
+    puts it in, so the key, and with it the entity id, is the same either way.
+    The gold copy applies it; silver keeps the printed label, whose comma the
+    person model reads as the end of the surname.
+
+    Only a label with one comma and nothing else on it is turned round, and
+    not when the comma means something other than "surname first": a
+    generational suffix ("Easley Blackwood, Jr."), a title ("Robert, Graf von
+    Gallenberg"), or a list of two full names ("Johann Strauß II., Josef
+    Strauß", told apart from "Hopkins Jr., John Henry" by both sides holding
+    two or more names). Anything else is returned unchanged.
+    """
+    if label.count(",") != 1 or _NOT_A_PLAIN_NAME.search(label):
+        return label
+    surname, _, given = (part.strip() for part in label.partition(","))
+    if not surname or not given:
+        return surname or given or label
+    given_words, surname_words = _words(given), _words(surname)
+    if given_words[-1] in _SUFFIXES:
+        return label
+    if len(given_words) > 1 and _RANKS.intersection(given_words):
+        return label
+    names = [w for w in surname_words if w not in _PARTICLES and w not in _SUFFIXES]
+    given_names = [w for w in given_words if w not in _PARTICLES and w not in _HONORIFICS]
+    if len(names) > 1 and len(given_names) > 1:
+        return label
+    return f"{given} {surname}"
+
+
 def qid_key(qid: str) -> str:
     """The dedup key of a :data:`QID_KEYED_KINDS` entity pinned to ``qid``."""
     return f"wikidata:{qid}"

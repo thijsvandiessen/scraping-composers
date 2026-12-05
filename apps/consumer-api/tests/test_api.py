@@ -838,18 +838,18 @@ def _concerts_gold(promote_gold: PromoteGold) -> sessionmaker[Session]:
 def test_conductors_sortable_by_concert_count(concerts_client: TestClient) -> None:
     data = concerts_client.get("/v1/conductors?sort=concerts").json()
     assert [(i["label"], i["concert_count"]) for i in data["items"]] == [
-        ("Karajan, Herbert von", 2),
-        ("Abbado, Claudio", 1),
+        ("Herbert von Karajan", 2),
+        ("Claudio Abbado", 1),
     ]
     # default sort stays alphabetical, counts still present
     by_label = concerts_client.get("/v1/conductors").json()
-    assert [i["label"] for i in by_label["items"]] == ["Abbado, Claudio", "Karajan, Herbert von"]
+    assert [i["label"] for i in by_label["items"]] == ["Claudio Abbado", "Herbert von Karajan"]
 
 
 def test_person_concerts_lists_newest_first_with_works(concerts_client: TestClient) -> None:
     karajan = concerts_client.get("/v1/conductors?q=Karajan").json()["items"][0]
     data = concerts_client.get(f"/v1/people/{karajan['id']}/concerts").json()
-    assert data["person_label"] == "Karajan, Herbert von"
+    assert data["person_label"] == "Herbert von Karajan"
     assert data["total"] == 2
     assert [c["date"] for c in data["items"]] == ["1987-05-12", "1985-03-01"]  # newest first
     assert data["items"][0]["works"] == ["Symphonie fantastique"]
@@ -1066,10 +1066,10 @@ def test_recordings_list_search_by_participant_and_source(recordings_client: Tes
 
 def test_people_carry_recording_counts_and_sort_by_them(recordings_client: TestClient) -> None:
     data = recordings_client.get("/v1/soloists?sort=recordings").json()
-    assert [(i["label"], i["recording_count"]) for i in data["items"]] == [("Jansen, Janine", 2)]
+    assert [(i["label"], i["recording_count"]) for i in data["items"]] == [("Janine Jansen", 2)]
     # conductors are on both albums too, and the counts survive the default sort
     by_label = recordings_client.get("/v1/conductors").json()
-    assert [(i["label"], i["recording_count"]) for i in by_label["items"]] == [("Rattle, Simon", 2)]
+    assert [(i["label"], i["recording_count"]) for i in by_label["items"]] == [("Simon Rattle", 2)]
 
 
 def test_people_without_recordings_report_zero(client: TestClient) -> None:
@@ -1112,7 +1112,7 @@ def test_recording_detail_404(recordings_client: TestClient) -> None:
 def test_person_recordings_lists_credits(recordings_client: TestClient) -> None:
     rattle = recordings_client.get("/v1/conductors?q=Rattle").json()["items"][0]
     data = recordings_client.get(f"/v1/people/{rattle['id']}/recordings").json()
-    assert data["person_label"] == "Rattle, Simon"
+    assert data["person_label"] == "Simon Rattle"
     assert data["total"] == 2
     assert [r["release_date"] for r in data["items"]] == ["2024-03-15", "2020-01-01"]  # newest first
     assert data["items"][0]["role"] == "conductor"
@@ -1164,12 +1164,12 @@ def test_gold_hides_people_without_performance_evidence(gold_client: TestClient)
     # the four fake-source people have no mentions and no archive records;
     # only the mentions' composer survives promotion
     data = gold_client.get("/v1/entities", params={"kind": "person"}).json()
-    assert [item["label"] for item in data["items"]] == ["Beethoven, Ludwig van"]
+    assert [item["label"] for item in data["items"]] == ["Ludwig van Beethoven"]
 
 
 def test_gold_claim_source_url_survives_promotion(gold_client: TestClient) -> None:
     """Promotion copies entity records, so gold claims still link the exact source page."""
-    data = gold_client.get(f"/v1/entities/{_person_id(gold_client, 'Beethoven, Ludwig van')}").json()
+    data = gold_client.get(f"/v1/entities/{_person_id(gold_client, 'Ludwig van Beethoven')}").json()
     profession = next(c for c in data["claims"] if c["predicate"] == "has_profession")
     assert profession["source_url"] == "https://fake.example/wiki/Q255"
     assert profession["source_external_id"] == "Q255"
@@ -1179,7 +1179,7 @@ def test_gold_keeps_works_with_mention_counts(gold_client: TestClient) -> None:
     data = gold_client.get("/v1/works").json()
     assert data["total"] == 1
     assert data["items"][0]["mention_count"] == 2
-    assert data["items"][0]["composer_label"] == "Beethoven, Ludwig van"
+    assert data["items"][0]["composer_label"] == "Ludwig van Beethoven"
 
 
 def test_gold_stats_reflect_curation(gold_client: TestClient) -> None:
@@ -1238,14 +1238,14 @@ def test_connections_composer_reaches_its_performers(concerts_graph: TestClient)
     strauss = _entity_id(concerts_graph, "Richard Strauss")
     data = _connections(concerts_graph, strauss)
     performed_by = {i["label"]: i for i in data["items"] if i["relation"] == "performed_by"}
-    assert set(performed_by) == {"Karajan, Herbert von", "Mutter, Anne-Sophie"}
-    assert performed_by["Karajan, Herbert von"]["weight"] == 1
-    assert performed_by["Karajan, Herbert von"]["roles"] == ["conductor"]
-    assert performed_by["Karajan, Herbert von"]["direction"] == "in"
+    assert set(performed_by) == {"Herbert von Karajan", "Anne-Sophie Mutter"}
+    assert performed_by["Herbert von Karajan"]["weight"] == 1
+    assert performed_by["Herbert von Karajan"]["roles"] == ["conductor"]
+    assert performed_by["Herbert von Karajan"]["direction"] == "in"
 
 
 def test_connections_performer_reaches_its_composers(concerts_graph: TestClient) -> None:
-    karajan = _entity_id(concerts_graph, "Karajan, Herbert von")
+    karajan = _entity_id(concerts_graph, "Herbert von Karajan")
     data = _connections(concerts_graph, karajan)
     performed = {i["label"]: i for i in data["items"] if i["relation"] == "performed"}
     # Abbado's Mahler concert is not Karajan's, so Mahler must not appear
@@ -1254,7 +1254,7 @@ def test_connections_performer_reaches_its_composers(concerts_graph: TestClient)
 
 
 def test_connections_carry_the_works_that_prove_them(concerts_graph: TestClient) -> None:
-    karajan = _entity_id(concerts_graph, "Karajan, Herbert von")
+    karajan = _entity_id(concerts_graph, "Herbert von Karajan")
     data = _connections(concerts_graph, karajan)
     strauss = next(i for i in data["items"] if i["label"] == "Richard Strauss")
     assert strauss["via"] == ["Ein Heldenleben (1985)"]
@@ -1262,34 +1262,34 @@ def test_connections_carry_the_works_that_prove_them(concerts_graph: TestClient)
 
 
 def test_connections_include_stage_partners(concerts_graph: TestClient) -> None:
-    karajan = _entity_id(concerts_graph, "Karajan, Herbert von")
+    karajan = _entity_id(concerts_graph, "Herbert von Karajan")
     data = _connections(concerts_graph, karajan)
     partners = {i["label"]: i for i in data["items"] if i["relation"] == "appeared_with"}
-    assert set(partners) == {"Mutter, Anne-Sophie"}
-    assert partners["Mutter, Anne-Sophie"]["roles"] == ["soloist"]
+    assert set(partners) == {"Anne-Sophie Mutter"}
+    assert partners["Anne-Sophie Mutter"]["roles"] == ["soloist"]
 
 
 def test_connections_never_link_an_entity_to_itself(concerts_graph: TestClient) -> None:
-    karajan = _entity_id(concerts_graph, "Karajan, Herbert von")
+    karajan = _entity_id(concerts_graph, "Herbert von Karajan")
     data = _connections(concerts_graph, karajan)
     assert all(i["entity_id"] != karajan for i in data["items"])
 
 
 def test_connections_drop_the_profession_hub(concerts_graph: TestClient) -> None:
-    karajan = _entity_id(concerts_graph, "Karajan, Herbert von")
+    karajan = _entity_id(concerts_graph, "Herbert von Karajan")
     data = _connections(concerts_graph, karajan)
     assert all(i["relation"] != "has_profession" for i in data["items"])
 
 
 def test_connections_min_weight_drops_one_off_pairings(concerts_graph: TestClient) -> None:
-    karajan = _entity_id(concerts_graph, "Karajan, Herbert von")
+    karajan = _entity_id(concerts_graph, "Herbert von Karajan")
     data = _connections(concerts_graph, karajan, "?min_weight=2")
     assert data["items"] == []
     assert data["total"] == 0
 
 
 def test_connections_per_relation_budget_is_per_relation(concerts_graph: TestClient) -> None:
-    karajan = _entity_id(concerts_graph, "Karajan, Herbert von")
+    karajan = _entity_id(concerts_graph, "Herbert von Karajan")
     data = _connections(concerts_graph, karajan, "?per_relation=1")
     by_relation = Counter(i["relation"] for i in data["items"])
     # the budget is spent per relation, so both kinds of edge survive it
@@ -1297,7 +1297,7 @@ def test_connections_per_relation_budget_is_per_relation(concerts_graph: TestCli
 
 
 def test_connections_limit_caps_the_whole_graph(concerts_graph: TestClient) -> None:
-    karajan = _entity_id(concerts_graph, "Karajan, Herbert von")
+    karajan = _entity_id(concerts_graph, "Herbert von Karajan")
     data = _connections(concerts_graph, karajan, "?limit=1")
     assert len(data["items"]) == 1
     # total counts what cleared min_weight, so a caller can see it was truncated
@@ -1305,14 +1305,14 @@ def test_connections_limit_caps_the_whole_graph(concerts_graph: TestClient) -> N
 
 
 def test_connections_relation_filter(concerts_graph: TestClient) -> None:
-    karajan = _entity_id(concerts_graph, "Karajan, Herbert von")
+    karajan = _entity_id(concerts_graph, "Herbert von Karajan")
     data = _connections(concerts_graph, karajan, "?relation=performed")
     assert {i["relation"] for i in data["items"]} == {"performed"}
     assert data["total"] == 2
 
 
 def test_connections_rank_is_rejected_when_unknown(concerts_client: TestClient) -> None:
-    karajan = _entity_id(concerts_client, "Karajan, Herbert von")
+    karajan = _entity_id(concerts_client, "Herbert von Karajan")
     assert concerts_client.get(f"/v1/entities/{karajan}/connections?rank=magic").status_code == 422
 
 
@@ -1323,7 +1323,7 @@ def test_connections_404_for_unknown_entity(concerts_client: TestClient) -> None
 
 def test_connections_503_without_a_snapshot(concerts_client: TestClient) -> None:
     """A gold with no snapshot still knows the entity; it just can't draw it."""
-    karajan = _entity_id(concerts_client, "Karajan, Herbert von")
+    karajan = _entity_id(concerts_client, "Herbert von Karajan")
     r = concerts_client.get(f"/v1/entities/{karajan}/connections")
     assert r.status_code == 503
 
@@ -1358,15 +1358,15 @@ def seeded_client(promote_gold: PromoteGold) -> TestClient:
     by two claims. The weight counts include edges the pool did not keep."""
     factory = _concerts_gold(promote_gold)
     client = TestClient(create_app("test-gold-seeded", lambda: factory))
-    karajan = _entity_id(client, "Karajan, Herbert von")
+    karajan = _entity_id(client, "Herbert von Karajan")
     ids = {
         label: _entity_id(client, label)
-        for label in ("Richard Strauss", "Hector Berlioz", "Mutter, Anne-Sophie")
+        for label in ("Richard Strauss", "Hector Berlioz", "Anne-Sophie Mutter")
     }
     edges = [
         _edge("performed", (ids["Richard Strauss"], "Richard Strauss"), 5, 0.5),
         _edge("performed", (ids["Hector Berlioz"], "Hector Berlioz"), 2, 0.9),
-        _edge("appeared_with", (ids["Mutter, Anne-Sophie"], "Mutter, Anne-Sophie"), 1, 0.7),
+        _edge("appeared_with", (ids["Anne-Sophie Mutter"], "Anne-Sophie Mutter"), 1, 0.7),
         _edge("claims", (str(uuid.uuid4()), "Salzburg"), 2, 0.6, "born_in", "died_in"),
     ]
     weights = {
@@ -1385,11 +1385,11 @@ def seeded_client(promote_gold: PromoteGold) -> TestClient:
 
 
 def test_snapshot_is_ranked_by_affinity_by_default(seeded_client: TestClient) -> None:
-    karajan = _entity_id(seeded_client, "Karajan, Herbert von")
+    karajan = _entity_id(seeded_client, "Herbert von Karajan")
     data = _connections(seeded_client, karajan)
     assert [i["label"] for i in data["items"]] == [
         "Hector Berlioz",
-        "Mutter, Anne-Sophie",
+        "Anne-Sophie Mutter",
         "Salzburg",
         "Richard Strauss",
     ]
@@ -1399,21 +1399,21 @@ def test_snapshot_is_ranked_by_affinity_by_default(seeded_client: TestClient) ->
 
 
 def test_snapshot_rank_weight_reorders(seeded_client: TestClient) -> None:
-    karajan = _entity_id(seeded_client, "Karajan, Herbert von")
+    karajan = _entity_id(seeded_client, "Herbert von Karajan")
     data = _connections(seeded_client, karajan, "?rank=weight")
     assert [i["label"] for i in data["items"]][:1] == ["Richard Strauss"]
     assert all(i["score"] == i["weight"] for i in data["items"])
 
 
 def test_snapshot_min_weight_filters_edges_and_total(seeded_client: TestClient) -> None:
-    karajan = _entity_id(seeded_client, "Karajan, Herbert von")
+    karajan = _entity_id(seeded_client, "Herbert von Karajan")
     data = _connections(seeded_client, karajan, "?min_weight=2")
     assert [i["label"] for i in data["items"]] == ["Hector Berlioz", "Salzburg", "Richard Strauss"]
     assert data["total"] == 3
 
 
 def test_snapshot_relation_filter_names_the_claim_asked_for(seeded_client: TestClient) -> None:
-    karajan = _entity_id(seeded_client, "Karajan, Herbert von")
+    karajan = _entity_id(seeded_client, "Herbert von Karajan")
     data = _connections(seeded_client, karajan, "?relation=died_in")
     assert [(i["label"], i["relation"], i["relations"]) for i in data["items"]] == [
         ("Salzburg", "died_in", ["born_in", "died_in"])
@@ -1425,7 +1425,7 @@ def test_snapshot_relation_filter_names_the_claim_asked_for(seeded_client: TestC
 
 
 def test_snapshot_budgets_apply(seeded_client: TestClient) -> None:
-    karajan = _entity_id(seeded_client, "Karajan, Herbert von")
+    karajan = _entity_id(seeded_client, "Herbert von Karajan")
     data = _connections(seeded_client, karajan, "?per_relation=1")
     assert Counter(i["relation"] for i in data["items"]) == {"performed": 1, "appeared_with": 1, "born_in": 1}
     assert len(_connections(seeded_client, karajan, "?limit=2")["items"]) == 2
@@ -1433,7 +1433,7 @@ def test_snapshot_budgets_apply(seeded_client: TestClient) -> None:
 
 def test_snapshot_without_a_row_has_no_neighbours(seeded_client: TestClient) -> None:
     """Once a snapshot exists, an entity missing from it simply has none."""
-    abbado = _entity_id(seeded_client, "Abbado, Claudio")
+    abbado = _entity_id(seeded_client, "Claudio Abbado")
     data = _connections(seeded_client, abbado)
     assert data["items"] == []
     assert data["total"] == 0
@@ -1508,21 +1508,21 @@ def affinity_graph(promote_gold: PromoteGold, graph: Driver) -> TestClient:
 
 def test_connections_weight_ranking_cannot_separate_the_two(affinity_graph: TestClient) -> None:
     """Both composers were programmed twice, so raw weight calls it a tie."""
-    focus = _entity_id(affinity_graph, "Focus, Conductor")
+    focus = _entity_id(affinity_graph, "Conductor Focus")
     data = _connections(affinity_graph, focus, "?rank=weight&relation=performed")
     weights = {i["label"]: i["weight"] for i in data["items"]}
-    assert weights == {"Ludwig van Beethoven": 2, "Obscure, Anna": 2}
+    assert weights == {"Ludwig van Beethoven": 2, "Anna Obscure": 2}
     assert all(i["score"] == i["weight"] for i in data["items"])
 
 
 def test_connections_affinity_demotes_the_most_performed(affinity_graph: TestClient) -> None:
     """The discount breaks that tie in favour of the distinctive pairing."""
-    focus = _entity_id(affinity_graph, "Focus, Conductor")
+    focus = _entity_id(affinity_graph, "Conductor Focus")
     data = _connections(affinity_graph, focus, "?relation=performed")
-    assert [i["label"] for i in data["items"]] == ["Obscure, Anna", "Ludwig van Beethoven"]
+    assert [i["label"] for i in data["items"]] == ["Anna Obscure", "Ludwig van Beethoven"]
     # the weights it is ranking are untouched — only the ordering changed
     assert {i["label"]: i["weight"] for i in data["items"]} == {
-        "Obscure, Anna": 2,
+        "Anna Obscure": 2,
         "Ludwig van Beethoven": 2,
     }
 
@@ -1530,13 +1530,13 @@ def test_connections_affinity_demotes_the_most_performed(affinity_graph: TestCli
 def test_connections_affinity_holds_for_a_composer_who_performs(affinity_graph: TestClient) -> None:
     """Beethoven's one appearance must not stand in for his six performances."""
     beethoven = _entity_id(affinity_graph, "Ludwig van Beethoven")
-    other = _entity_id(affinity_graph, "Other, One")
+    other = _entity_id(affinity_graph, "One Other")
     # the fixture really does bill him as a performer...
     partners = _connections(affinity_graph, other, "?relation=appeared_with")["items"]
     assert [i["entity_id"] for i in partners] == [beethoven]
     # ...and his performed edge is still discounted by his performances (6):
     # 2 / sqrt(6), not 2 / sqrt(1)
-    focus = _entity_id(affinity_graph, "Focus, Conductor")
+    focus = _entity_id(affinity_graph, "Conductor Focus")
     data = _connections(affinity_graph, focus, "?relation=performed")
     scores = {i["label"]: i["score"] for i in data["items"]}
     assert scores["Ludwig van Beethoven"] == pytest.approx(2 / 6**0.5, abs=1e-4)
@@ -1557,7 +1557,7 @@ def wide_graph(promote_gold: PromoteGold, graph: Driver) -> TestClient:
 def test_connections_reserve_then_fill_when_per_relation_is_unset(wide_graph: TestClient) -> None:
     """Six per relation is a reservation, not a cap: the rest of ``limit`` is
     shared out, so a page asking for more nodes gets them."""
-    wide = _entity_id(wide_graph, "Wide, Conductor")
+    wide = _entity_id(wide_graph, "Conductor Wide")
     assert len(_connections(wide_graph, wide)["items"]) == 8
     assert len(_connections(wide_graph, wide, "?limit=7")["items"]) == 7
     # set explicitly, it is a hard cap
@@ -1593,13 +1593,13 @@ def place_graph(promote_gold: PromoteGold, graph: Driver) -> TestClient:
 def test_connections_collapse_a_neighbour_linked_by_several_claims(place_graph: TestClient) -> None:
     vienna = _entity_id(place_graph, "Vienna")
     data = _connections(place_graph, vienna)
-    yvonne = next(i for i in data["items"] if i["label"] == "Singer, Yvonne")
+    yvonne = next(i for i in data["items"] if i["label"] == "Yvonne Singer")
     assert yvonne["relations"] == ["born_in", "died_in"]
     assert yvonne["relation"] == "born_in"
     assert yvonne["direction"] == "in"  # Vienna is the claim's object
     assert yvonne["weight"] == 2  # one source per claim
     assert yvonne["via"] == ["berlinphil"]  # the sources asserting it
-    assert [i["label"] for i in data["items"]].count("Singer, Yvonne") == 1
+    assert [i["label"] for i in data["items"]].count("Yvonne Singer") == 1
 
 
 def test_connections_rank_a_place_by_its_people_reach(place_graph: TestClient) -> None:
@@ -1607,13 +1607,13 @@ def test_connections_rank_a_place_by_its_people_reach(place_graph: TestClient) -
     singer (1 x ln 12 against 2 x ln 3); raw weight puts them the other way round."""
     vienna = _entity_id(place_graph, "Vienna")
     by_affinity = [i["label"] for i in _connections(place_graph, vienna)["items"]]
-    assert by_affinity == ["Composer, Xaver", "Singer, Yvonne"]
+    assert by_affinity == ["Xaver Composer", "Yvonne Singer"]
     by_weight = [i["label"] for i in _connections(place_graph, vienna, "?rank=weight")["items"]]
-    assert by_weight == ["Singer, Yvonne", "Composer, Xaver"]
+    assert by_weight == ["Yvonne Singer", "Xaver Composer"]
 
 
 def test_connections_a_person_reaches_their_birthplace(place_graph: TestClient) -> None:
-    xaver = _entity_id(place_graph, "Composer, Xaver")
+    xaver = _entity_id(place_graph, "Xaver Composer")
     data = _connections(place_graph, xaver, "?relation=born_in")
     assert [(i["label"], i["direction"], i["kind"]) for i in data["items"]] == [("Vienna", "out", "place")]
 
