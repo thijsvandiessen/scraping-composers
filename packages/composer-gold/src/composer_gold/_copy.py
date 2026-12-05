@@ -39,12 +39,21 @@ def chunked(ids: list[Any]) -> Iterable[list[Any]]:
 
 
 def _entity_row(e: Entity) -> dict[str, Any]:
-    """An entity insert row with the canonical link resolved away."""
+    """An entity insert row with the canonical link resolved away.
+
+    A person's name parts come along as silver split them at ingest (see
+    :mod:`composer_models.person_names`): its natural-order label, given name,
+    surname and filing-order ``sort_name``.
+    """
     return {
         "id": e.id,
         "kind": e.kind,
         "dedup_key": e.dedup_key,
         "label": e.label,
+        "given_name": e.given_name,
+        "surname": e.surname,
+        "sort_name": e.sort_name,
+        "name_source": e.name_source,
         "canonical_entity_id": None,
         "created_at": e.created_at,
         "first_ingested_at": e.first_ingested_at,

@@ -7,7 +7,7 @@ from composer_models import Entity, PersonMatch, Work
 from composer_schema import SourceClaim
 from composer_warehouse.persons import dedupe_persons, parse_name, reset_person_links
 from composer_warehouse.persons.catalogues import catalogue_links, compatible
-from composer_warehouse.persons.corpus import PersonRecord
+from composer_warehouse.persons.corpus import PersonRecord, printed_name
 from composer_warehouse.testing import FakeSource, ingest_source, mention, person
 from composer_warehouse.works.merge import merge_works
 from sqlalchemy import select
@@ -25,9 +25,9 @@ def _ingest(session: Session, *records: object) -> None:
 def _canonical(session: Session) -> dict[str, str | None]:
     people = {e.id: e for e in session.scalars(select(Entity).where(Entity.kind == "person"))}
     return {
-        e.label: (people[e.canonical_entity_id].label if e.canonical_entity_id else None)
+        printed_name(e): (printed_name(people[e.canonical_entity_id]) if e.canonical_entity_id else None)
         for e in people.values()
-        if not e.label.startswith("Smith")
+        if not printed_name(e).startswith("Smith")
     }
 
 

@@ -58,6 +58,17 @@ source's protocol.
      that shared no key with the plain name. Bronze and `raw_composer` keep the
      verbatim string. A new person whose label still carries `[`, `](http` or a
      URL is logged (not dropped), so a new source's shape gets noticed.
+   - A person's **name is split** into given name and surname when the entity
+     is minted (`composer_models.person_names`): a "Surname, Given" label at
+     its comma, which is the source saying where the surname ends, and is then
+     labelled in natural order ("Porter, Cole" → "Cole Porter", under the same
+     key and id); any other name at its last word, with the lower-case
+     particles before it ("Ludwig van Beethoven" → "Ludwig" + "Beethoven"). A
+     name with no safe split (a single name, "and", a suffix or a title after
+     the comma, two people) is left unsplit. A record whose content changes
+     renames its entity through the same cleaning and split. The
+     `person_names` pass in `refresh_derived` then refines the split from the
+     entity's other records (see [People names](#people-names)).
 
    Existing keys are preloaded up front and commits happen in 1000-record
    batches, so the per-record loop needs no queries. A mid-run failure commits
@@ -155,6 +166,37 @@ source, and the same external id or the entity's id followed by
 items (`<product>#<n>`) and unmatched mentions link nothing, and the link
 follows a re-matched mention. `merge_works` drops a folded work's links before
 the pass rebuilds them, and both run in `refresh_derived`.
+
+## People names
+
+Ingest splits a name from the one label it mints the person under; the last
+word of a natural-order name is only a guess ("Ralph Vaughan Williams" would
+be "Williams"). `refresh_person_names` (`persons/names.py`, the first pass of
+`refresh_derived`) reads everything silver holds about the name and keeps the
+most trusted split, in this order:
+
+1. the label's own comma, which nothing overrides;
+2. another record or work mention of the same name printed "Surname, Given"
+   (IMSLP's "Vaughan Williams, Ralph"). Records are pooled by name key, the
+   dedup key without its QID, so the QID twin and the plain entity share
+   them;
+3. a source's own name fields: `last_name` (pianist_genealogy), `family_name`
+   (the LA Phil), Open Opus's short `name` beside its `complete_name`;
+4. the last-word guess;
+5. for a single name ("Brahms", as programmes print him), the name itself, when
+   rules 1–3 split somebody else's name at it.
+
+A surname from rules 2 and 3 must be how the label ends, word for word
+(accents and case aside), or it is not used. The pass also splits persons a
+silver built before these columns still has, turning their surname-first
+labels round, so it doubles as the backfill; a second run changes nothing.
+
+The person model is not affected: it reads `persons.corpus.printed_name`,
+which for a label turned round at its comma is the printed form kept in
+`sort_name`, and the label otherwise, so `parse_name` sees exactly the string
+it saw before names were split (the comma is where it ends the surname, and a
+comma-less name gets its alternate readings). Measured on the live silver
+(265,776 persons), no person's parse changes.
 
 ## People deduplication
 
@@ -357,7 +399,7 @@ path to a top level.
 ## Derived state
 
 `refresh_derived` (`derived.py`) runs every pass that recomputes silver state
-from silver itself: place linking, genre linking, ensemble anchors, folding the
+from silver itself: splitting persons' names, place linking, genre linking, ensemble anchors, folding the
 works a composer's duplicate entities split (`merge_works`), work links, then
 concerts, then recordings. It is what
 `rebuild-silver`, `composer-ingest promote` and the admin API's Promote call,
@@ -429,7 +471,7 @@ factories) come from `composer_warehouse.testing`.
 
 | File | Covers |
 | --- | --- |
-| `test_ingest.py` | Entities, records and claims from a fake source; a second source attaching to the same entity; claim objects as deduplicated entities; QID-pinned claims; a claim's qualifiers stored with it, and one edge with two sets of qualifiers stored as two claims, neither twice on re-ingest; a venue keyed on its QID; `mentioned_in` URLs; 1000-record batch commits; a failing source marking the run failed; ensemble-named credits landing as ensembles. |
+| `test_ingest.py` | Entities, records and claims from a fake source, the surname-first person labelled in natural order with its name split under the printed label's key; a second source attaching to the same entity; claim objects as deduplicated entities; QID-pinned claims; a claim's qualifiers stored with it, and one edge with two sets of qualifiers stored as two claims, neither twice on re-ingest; a venue keyed on its QID; `mentioned_in` URLs; 1000-record batch commits; a failing source marking the run failed; ensemble-named credits landing as ensembles. |
 | `test_ingest_confirm.py` | `last_run_id` advancing only on completion: a run failing partway leaves re-sighted rows on the last completed run and flags the rows it created, a later completed run confirms them, a row no completed run sees again stays flagged, confirmation stays within its source, and the same on Postgres. |
 | `test_ingest_reingest.py` | Re-sighted entity records: idempotency, content changes, label updates, and the `last_*` timestamps. |
 | `test_ingest_premieres.py` | A mention's world premiere carried onto its work: a new work, a later source backfilling a NULL, an earlier date winning across sources and within one run, a later one not, a full date refining a year, a corrected mention, the winning source recorded, and house premieres ignored. |
@@ -453,6 +495,7 @@ factories) come from `composer_warehouse.testing`.
 
 | File | Covers |
 | --- | --- |
+| `test_person_names.py` | Names split at ingest (comma, last word, unsplit), then refined by `refresh_person_names`: a record or work mention printed surname-first (pooled across a QID twin), a source's name fields (and one that is not how the label ends ignored), the label's comma outranking every other source, a single name taken as a known surname, splitting and turning round persons minted before the columns existed and settling on a second run, `refresh_derived` running the pass, a renamed record cleaned and split like a new one, and the person model reading the printed name. |
 | `test_person_extract.py` | Parsing name labels: comma and plain forms, initials, particles. |
 | `test_person_readings.py` | Alternate readings (#201): surname-first and run-together surnames, none for a comma form or a generational suffix; blocking and scoring a reversed pair (`Ye Xiaogang` / `Xiaogang Ye`) and a run-together one (`Adrian Le Roy` / `Adrian Leroy`) that were gated out before; no pairing on a shared first name, on an initial, through an alias read backwards, or for a name of three words; every pair blocked before still blocked; the Strauss family gaining no auto-link; the dedupe pass proposing a reversed pair. |
 | `test_person_compare.py` | Reducing a pair to comparison levels; the regression suite for #173 (initials vs spelled-out names), and one vs both sides surname-only (#202). |

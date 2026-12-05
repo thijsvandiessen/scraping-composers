@@ -118,15 +118,16 @@ def _labels(page: dict[str, Any]) -> list[str]:
 
 def test_a_person_tagged_only_with_waltz_is_found_under_dance_music(client: TestClient) -> None:
     page = client.get(f"/v1/genres/{DANCE}/people").json()
-    assert _labels(page) == ["Lanner, Joseph", "Lehár, Franz", "Strauss, Johann"]
+    # by surname, as ingest split the printed "Lanner, Joseph"
+    assert _labels(page) == ["Joseph Lanner", "Franz Lehár", "Johann Strauss"]
     assert page["total"] == 3
 
 
 def test_the_genre_filter_on_composers_rolls_up_too(client: TestClient) -> None:
     page = client.get("/v1/composers", params={"genre": str(DANCE)}).json()
-    assert _labels(page) == ["Lanner, Joseph", "Lehár, Franz", "Strauss, Johann"]
+    assert _labels(page) == ["Joseph Lanner", "Franz Lehár", "Johann Strauss"]
     assert _labels(client.get("/v1/composers", params={"genre": str(OPERA), "q": "verdi"}).json()) == [
-        "Verdi, Giuseppe"
+        "Giuseppe Verdi"
     ]
 
 
@@ -152,7 +153,7 @@ def test_genre_detail_lists_parents_and_children(client: TestClient) -> None:
 
 
 def test_a_cycle_in_the_hierarchy_terminates(client: TestClient) -> None:
-    assert _labels(client.get(f"/v1/genres/{CYCLE_B}/people").json()) == ["Cyclist, A"]
+    assert _labels(client.get(f"/v1/genres/{CYCLE_B}/people").json()) == ["A Cyclist"]
     assert client.get(f"/v1/genres/{CYCLE_A}").json()["person_count"] == 1
 
 

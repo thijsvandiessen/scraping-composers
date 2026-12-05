@@ -7,6 +7,7 @@ from typing import Any
 
 from composer_models import Entity, RawWorkMention, Work, WorkIdentifier, WorkLink, WorkTitle
 from composer_warehouse.derived import refresh_derived
+from composer_warehouse.persons.corpus import printed_name
 from composer_warehouse.testing import FakeSource, ingest_source, mention, perf_mention
 from composer_warehouse.works import load_candidates
 from composer_warehouse.works.extract import extract_features
@@ -29,7 +30,7 @@ def ingest(session: Session, source: str, *mentions: Any) -> None:
 
 def link_person(session: Session, duplicate: str, canonical: str) -> None:
     """What ``dedupe_persons`` leaves behind: the duplicate pointing at its canonical."""
-    entities = {e.label: e for e in session.scalars(select(Entity).where(Entity.kind == "person"))}
+    entities = {printed_name(e): e for e in session.scalars(select(Entity).where(Entity.kind == "person"))}
     entities[duplicate].canonical_entity_id = entities[canonical].id
     session.commit()
 
@@ -59,7 +60,7 @@ def test_kv_550_by_two_entities_of_mozart_becomes_one_work(session: Session) -> 
     assert works(session) == 2
     symphony = work_of(session, "Symphony no. 40 in G minor K. 550")
     assert work_of(session, "Symphony No. 40 (K.550)").id == symphony.id
-    assert symphony.composer is not None and symphony.composer.label == WOLFGANG  # the canonical one
+    assert symphony.composer is not None and printed_name(symphony.composer) == WOLFGANG  # the canonical one
     titles = set(session.scalars(select(WorkTitle.title).where(WorkTitle.work_id == symphony.id)))
     assert titles == {"Symphony no. 40 in G minor K. 550", "Symphony No. 40 (K.550)"}
     # the version stays its own work, and links to the one symphony
@@ -165,7 +166,7 @@ def test_ingest_matches_a_duplicates_mention_against_its_canonical(session: Sess
     link_person(session, "Mozart", WOLFGANG)
 
     candidates = load_candidates(session)
-    wolfgang = session.scalars(select(Entity.id).where(Entity.label == WOLFGANG)).one()
+    wolfgang = session.scalars(select(Entity.id).where(Entity.sort_name == WOLFGANG)).one()
     assert len(candidates.of(wolfgang)) == 2
     ingest(session, "c", mention("Symphony No. 40 (K.550)", "Mozart", "c1"))
 

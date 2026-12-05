@@ -110,9 +110,9 @@ def test_blueprint_maps_performers_to_the_composers_they_programmed(session: Ses
         blueprint = build_blueprint(gold)
 
     edges = _edges(blueprint.connections, blueprint.elements)
-    assert ("Beinum, Eduard van", "performed", "Beethoven, Ludwig van") in edges
-    assert ("Beinum, Eduard van", "performed", "Schumann, Robert") in edges
-    assert ("Mengelberg, Willem", "performed", "Beethoven, Ludwig van") in edges
+    assert ("Eduard van Beinum", "performed", "Ludwig van Beethoven") in edges
+    assert ("Eduard van Beinum", "performed", "Robert Schumann") in edges
+    assert ("Willem Mengelberg", "performed", "Ludwig van Beethoven") in edges
     # Weighted by performances, not by concerts: two Beethoven works on one night.
     weights = {
         connection["Performances"]
@@ -121,7 +121,7 @@ def test_blueprint_maps_performers_to_the_composers_they_programmed(session: Ses
     }
     assert weights == {2}
     # Soloists count as performers too: Zimmermann → Beethoven is the fourth.
-    assert ("Zimmermann, Louis", "performed", "Beethoven, Ludwig van") in edges
+    assert ("Louis Zimmermann", "performed", "Ludwig van Beethoven") in edges
     assert blueprint.stats.performance_edges == 4
 
 
@@ -132,11 +132,11 @@ def test_blueprint_carries_claims_as_connections_and_literals_as_fields(
         blueprint = build_blueprint(gold)
 
     edges = _edges(blueprint.connections, blueprint.elements)
-    assert ("Beinum, Eduard van", "born in", "Arnhem") in edges
-    assert ("Beinum, Eduard van", "has profession", "conductor") in edges
+    assert ("Eduard van Beinum", "born in", "Arnhem") in edges
+    assert ("Eduard van Beinum", "has profession", "conductor") in edges
 
     elements = _by_label(blueprint.elements)
-    beinum = elements["Beinum, Eduard van"]
+    beinum = elements["Eduard van Beinum"]
     assert beinum["type"] == "Person"
     assert beinum["tags"] == ["conductor"]
     assert beinum["Born"] == "1900-09-03"  # a date stays a date
@@ -155,7 +155,7 @@ def test_composers_are_tagged_even_when_they_never_performed(session: Session, t
     with _gold(session, tmp_path) as gold:
         blueprint = build_blueprint(gold)
 
-    beethoven = _by_label(blueprint.elements)["Beethoven, Ludwig van"]
+    beethoven = _by_label(blueprint.elements)["Ludwig van Beethoven"]
     assert beethoven["tags"] == ["composer"]
     assert "Concerts" not in beethoven  # credited on no concert of his own
 
@@ -165,12 +165,12 @@ def test_min_weight_drops_the_thinly_evidenced_pairings(session: Session, tmp_pa
         blueprint = build_blueprint(gold, KumuConfig(min_weight=2))
 
     edges = _edges(blueprint.connections, blueprint.elements)
-    assert ("Beinum, Eduard van", "performed", "Beethoven, Ludwig van") in edges
-    assert ("Beinum, Eduard van", "performed", "Schumann, Robert") not in edges
+    assert ("Eduard van Beinum", "performed", "Ludwig van Beethoven") in edges
+    assert ("Eduard van Beinum", "performed", "Robert Schumann") not in edges
     # Schumann loses his only performance edge and has no claims: off the map.
-    assert "Schumann, Robert" not in _by_label(blueprint.elements)
+    assert "Robert Schumann" not in _by_label(blueprint.elements)
     # Mengelberg's one edge goes too, and he has no claims of his own either.
-    assert "Mengelberg, Willem" not in _by_label(blueprint.elements)
+    assert "Willem Mengelberg" not in _by_label(blueprint.elements)
 
 
 def test_performer_limit_cuts_the_ranking_at_the_top(session: Session, tmp_path: Path) -> None:
@@ -179,8 +179,8 @@ def test_performer_limit_cuts_the_ranking_at_the_top(session: Session, tmp_path:
 
     # Beinum (three credits) outranks Mengelberg (one), so only his side survives.
     labels = _by_label(blueprint.elements)
-    assert "Beinum, Eduard van" in labels
-    assert "Mengelberg, Willem" not in labels
+    assert "Eduard van Beinum" in labels
+    assert "Willem Mengelberg" not in labels
     assert blueprint.stats.performers == 1
 
 
@@ -199,8 +199,8 @@ def test_performances_can_be_switched_off(session: Session, tmp_path: Path) -> N
 
     assert blueprint.stats.performance_edges == 0
     # Without the performance pass nothing pulls composers in, only claim edges.
-    assert "Beethoven, Ludwig van" not in _by_label(blueprint.elements)
-    assert ("Beinum, Eduard van", "born in", "Arnhem") in _edges(blueprint.connections, blueprint.elements)
+    assert "Ludwig van Beethoven" not in _by_label(blueprint.elements)
+    assert ("Eduard van Beinum", "born in", "Arnhem") in _edges(blueprint.connections, blueprint.elements)
 
 
 def test_export_writes_the_two_arrays_kumu_expects(session: Session, tmp_path: Path) -> None:

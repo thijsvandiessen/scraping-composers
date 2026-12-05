@@ -23,6 +23,15 @@ class Entity(Base):
     kind: Mapped[str] = mapped_column(String(50))
     dedup_key: Mapped[str] = mapped_column(Text)
     label: Mapped[str] = mapped_column(Text)
+    # A person's name in parts (see composer_models.person_names): the given
+    # name and the surname people say ("Ludwig", "Beethoven"), the name in
+    # filing order ("Beethoven, Ludwig van") and how the surname was found
+    # (comma | record | source_fields | heuristic). All None for other kinds
+    # and for a name with no safe split ("Josquin").
+    given_name: Mapped[str | None] = mapped_column(Text)
+    surname: Mapped[str | None] = mapped_column(Text)
+    sort_name: Mapped[str | None] = mapped_column(Text)
+    name_source: Mapped[str | None] = mapped_column(String(20))
     # set when this entity is a confirmed duplicate of another (the canonical
     # one), e.g. "Beethoven" -> "Beethoven, Ludwig van". Non-destructive: both
     # rows stay, queries can resolve to the canonical via this pointer.

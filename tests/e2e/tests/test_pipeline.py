@@ -109,7 +109,7 @@ def test_silver_keeps_every_listed_name(pipeline: Pipeline) -> None:
     people = _labels(pipeline.silver(), "person")
     assert people.count("Ludwig van Beethoven") == 2  # QID twin + programme/label name
     assert people.count("Gustav Mahler") == 2
-    assert {"Guest, One-Off", "Nobody, Obscure", "Anne-Sophie Mutter"} <= set(people)
+    assert {"One-Off Guest", "Obscure Nobody", "Anne-Sophie Mutter"} <= set(people)
     assert _labels(pipeline.silver(), "ensemble") == ["Listed-Only Consort", "Synthetic Philharmonic"]
 
 
@@ -230,14 +230,14 @@ def test_a_second_ingestion_event_flows_through_to_gold(tmp_path: Path) -> None:
     pipeline = Pipeline(tmp_path)
     pipeline.ingest(edition=1)
     pipeline.curate()
-    assert "Guest, One-Off" not in _labels(pipeline.gold(), "person")
+    assert "One-Off Guest" not in _labels(pipeline.gold(), "person")
 
     pipeline.ingest(edition=2)
     pipeline.curate()
 
     for source in SOURCES:
         assert len(list((pipeline.bucket / source).iterdir())) == 2  # bronze keeps both runs
-    assert "Guest, One-Off" in _labels(pipeline.gold(), "person")
+    assert "One-Off Guest" in _labels(pipeline.gold(), "person")
     assert _count(pipeline.gold(), Concert) == 4
     # Claims are append-only: the corrected value joins the old one rather than
     # replacing it (pinned at unit level by test_reingest_with_changed_content_updates_record).

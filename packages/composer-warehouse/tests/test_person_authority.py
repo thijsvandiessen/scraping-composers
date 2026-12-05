@@ -7,7 +7,7 @@ from composer_models import Entity, PersonMatch
 from composer_schema import EntityDocument, SourceClaim
 from composer_warehouse.persons import AuthorityIndex, dedupe_persons, load_records, parse_name
 from composer_warehouse.persons.authority import authority_candidates, name_keys
-from composer_warehouse.persons.corpus import PersonRecord
+from composer_warehouse.persons.corpus import PersonRecord, printed_name
 from composer_warehouse.testing import FakeSource, ingest_source, person
 from sqlalchemy import select
 from sqlalchemy.orm import Session
@@ -39,7 +39,8 @@ def _crowd(n: int = 40) -> list[EntityDocument]:
 
 
 def _by_label(session: Session) -> dict[str, Entity]:
-    return {e.label: e for e in session.scalars(select(Entity).where(Entity.kind == "person"))}
+    """Persons by the name as printed (see ``printed_name``), which these tests ingest."""
+    return {printed_name(e): e for e in session.scalars(select(Entity).where(Entity.kind == "person"))}
 
 
 def _record(label: str, *aliases: str, qid: str | None = None) -> PersonRecord:

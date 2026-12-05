@@ -92,6 +92,17 @@
             "title": "Created At",
             "type": "string"
           },
+          "given_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Given Name"
+          },
           "id": {
             "format": "uuid",
             "title": "Id",
@@ -104,6 +115,17 @@
           "label": {
             "title": "Label",
             "type": "string"
+          },
+          "surname": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Surname"
           }
         },
         "required": [
@@ -159,6 +181,17 @@
             "title": "Created At",
             "type": "string"
           },
+          "given_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Given Name"
+          },
           "id": {
             "format": "uuid",
             "title": "Id",
@@ -172,6 +205,17 @@
             "default": 0,
             "title": "Recording Count",
             "type": "integer"
+          },
+          "surname": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Surname"
           }
         },
         "required": [
@@ -1123,6 +1167,17 @@
             "title": "Created At",
             "type": "string"
           },
+          "given_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Given Name"
+          },
           "id": {
             "format": "uuid",
             "title": "Id",
@@ -1146,6 +1201,17 @@
           "label": {
             "title": "Label",
             "type": "string"
+          },
+          "surname": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Surname"
           }
         },
         "required": [
@@ -1218,6 +1284,17 @@
             "title": "Created At",
             "type": "string"
           },
+          "given_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Given Name"
+          },
           "id": {
             "format": "uuid",
             "title": "Id",
@@ -1230,6 +1307,17 @@
           "label": {
             "title": "Label",
             "type": "string"
+          },
+          "surname": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Surname"
           }
         },
         "required": [

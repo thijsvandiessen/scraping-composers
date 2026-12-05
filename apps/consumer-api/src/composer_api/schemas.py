@@ -7,6 +7,11 @@ from pydantic import BaseModel
 class ComposerSummary(BaseModel):
     id: uuid.UUID
     label: str
+    # A person's name in parts, as ingest split it: "Ludwig" and "Beethoven"
+    # of "Ludwig van Beethoven". None for other kinds, and for a name with no
+    # safe split (a single name like "Josquin").
+    given_name: str | None = None
+    surname: str | None = None
     created_at: datetime
     concert_count: int = 0  # concerts participated in (populated in gold)
     recording_count: int = 0  # recordings credited on (populated in gold)
@@ -29,6 +34,11 @@ class ClaimOut(BaseModel):
 class ComposerDetail(BaseModel):
     id: uuid.UUID
     label: str
+    # A person's name in parts, as ingest split it: "Ludwig" and "Beethoven"
+    # of "Ludwig van Beethoven". None for other kinds, and for a name with no
+    # safe split (a single name like "Josquin").
+    given_name: str | None = None
+    surname: str | None = None
     kind: str
     created_at: datetime
     claims: list[ClaimOut]
@@ -58,6 +68,11 @@ class StatsOut(BaseModel):
 class EntitySummary(BaseModel):
     id: uuid.UUID
     label: str
+    # A person's name in parts, as ingest split it: "Ludwig" and "Beethoven"
+    # of "Ludwig van Beethoven". None for other kinds, and for a name with no
+    # safe split (a single name like "Josquin").
+    given_name: str | None = None
+    surname: str | None = None
     kind: str
     created_at: datetime
 
@@ -81,6 +96,11 @@ class IncomingClaimOut(BaseModel):
 class EntityDetail(BaseModel):
     id: uuid.UUID
     label: str
+    # A person's name in parts, as ingest split it: "Ludwig" and "Beethoven"
+    # of "Ludwig van Beethoven". None for other kinds, and for a name with no
+    # safe split (a single name like "Josquin").
+    given_name: str | None = None
+    surname: str | None = None
     kind: str
     created_at: datetime
     canonical_entity_id: uuid.UUID | None

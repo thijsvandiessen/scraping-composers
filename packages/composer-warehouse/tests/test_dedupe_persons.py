@@ -5,6 +5,7 @@ from composer_models import Entity, PersonMatch
 from composer_models.normalize import wikidata_id
 from composer_schema import EntityDocument, SourceClaim
 from composer_warehouse.persons import apply_clusters, dedupe_persons, match, reset_person_links
+from composer_warehouse.persons.corpus import printed_name
 from composer_warehouse.testing import FakeSource, ingest_source, person
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
@@ -15,7 +16,8 @@ def _ingest(session: Session, *people: object) -> None:
 
 
 def _by_label(session: Session) -> dict[str, Entity]:
-    return {e.label: e for e in session.scalars(select(Entity).where(Entity.kind == "person"))}
+    """Persons by the name as printed (see ``printed_name``), which these tests ingest."""
+    return {printed_name(e): e for e in session.scalars(select(Entity).where(Entity.kind == "person"))}
 
 
 def _counts(session: Session) -> tuple[int, int]:
@@ -403,7 +405,7 @@ def test_no_cluster_holds_two_uncorroborated_qids(session: Session) -> None:
     assert len(result.partition.clustering.refused) == 1
     plain_js = next(
         entity
-        for entity in session.scalars(select(Entity).where(Entity.label == "Bach, Johann Sebastian"))
+        for entity in session.scalars(select(Entity).where(Entity.label == "Johann Sebastian Bach"))
         if not qids[entity.id]
     )
     assert plain_js.canonical_entity_id is None

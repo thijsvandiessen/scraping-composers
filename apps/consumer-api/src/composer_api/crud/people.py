@@ -16,7 +16,7 @@ from sqlalchemy.orm import Session
 from ..deps import Pagination, PeopleFilters
 from ..errors import NotFoundError
 from ..schemas import ComposerDetail, ComposerPage, ComposerSummary
-from .common import outgoing_claims
+from .common import by_name, outgoing_claims
 from .genres import genre_filter
 
 # Concerts plus recordings a person's works must be programmed on for them to
@@ -164,11 +164,11 @@ def list_people(
             .outerjoin(recording_counts, recording_counts.c.entity_id == Entity.id)
         )
     if sort == "concerts":
-        query = query.order_by(concert_count.desc().nulls_last(), Entity.label)
+        query = query.order_by(concert_count.desc().nulls_last(), by_name(), Entity.id)
     elif sort == "recordings":
-        query = query.order_by(recording_count.desc().nulls_last(), Entity.label)
+        query = query.order_by(recording_count.desc().nulls_last(), by_name(), Entity.id)
     else:
-        query = query.order_by(Entity.label)
+        query = query.order_by(by_name(), Entity.id)
     rows = db.execute(query.offset(pager.offset).limit(pager.limit)).all()
 
     return ComposerPage(
@@ -176,6 +176,8 @@ def list_people(
             ComposerSummary(
                 id=entity.id,
                 label=entity.label,
+                given_name=entity.given_name,
+                surname=entity.surname,
                 created_at=entity.created_at,
                 concert_count=concert_count or 0,
                 recording_count=recording_count or 0,
@@ -217,6 +219,8 @@ def get_person(
     return ComposerDetail(
         id=entity.id,
         label=entity.label,
+        given_name=entity.given_name,
+        surname=entity.surname,
         kind=entity.kind,
         created_at=entity.created_at,
         claims=outgoing_claims(db, entity.id),
