@@ -6,7 +6,8 @@ from collections.abc import Iterator
 from pathlib import Path
 
 import pytest
-from composer_bronze.bucket import LocalBucket
+from composer_bronze.bucket import LocalBucket, all_document_run_ids
+from composer_bronze.compact import compact_source
 from composer_bronze.scraper import (
     Scraper,
     iter_all_from_bucket,
@@ -81,6 +82,55 @@ def test_fetch_to_bucket_failure_writes_failed_manifest_and_reraises(tmp_path: P
     assert manifest.record_count == 1  # one record streamed before the failure
     assert manifest.error is not None
     assert "RuntimeError" in manifest.error
+
+
+class InterruptedSource(FakeSource):
+    """Streams *after* records, then raises *exc*, as a Ctrl-C mid-fetch does."""
+
+    def __init__(self, exc: BaseException, after: int) -> None:
+        super().__init__(records=tuple(person(f"p{i}") for i in range(after + 2)), name="fake")
+        self.exc = exc
+        self.after = after
+
+    def fetch(self, max_pages: int | None = None) -> Iterator[EntityDocument | WorkMentionDocument]:
+        for i, record in enumerate(super().fetch(max_pages)):
+            if i == self.after:
+                raise self.exc
+            yield record
+
+
+@pytest.mark.parametrize(
+    ("exc", "error"),
+    [
+        (KeyboardInterrupt(), "interrupted (KeyboardInterrupt)"),
+        (SystemExit(2), "interrupted (SystemExit: 2)"),
+    ],
+)
+def test_interrupted_fetch_finalizes_a_failed_manifest_and_reraises(
+    tmp_path: Path, exc: BaseException, error: str
+) -> None:
+    bucket = LocalBucket(tmp_path)
+
+    with pytest.raises(type(exc)):
+        Scraper(InterruptedSource(exc, after=3)).fetch_to_bucket(bucket, run_id="run-1")
+
+    manifest = bucket.read_manifest("fake", "run-1")
+    assert manifest is not None
+    assert manifest.status == "failed"
+    assert manifest.finished_at is not None
+    assert manifest.record_count == 3
+    assert manifest.error == error
+    assert [r["name"] for r in bucket.read_records("fake", "run-1")] == ["p0", "p1", "p2"]
+
+
+def test_interrupted_fetch_is_replayed_and_compacted_like_a_failed_one(tmp_path: Path) -> None:
+    bucket = LocalBucket(tmp_path)
+    Scraper(FakeSource(records=(person("a"),), name="fake")).fetch_to_bucket(bucket, run_id="run-1")
+    with pytest.raises(KeyboardInterrupt):
+        Scraper(InterruptedSource(KeyboardInterrupt(), after=2)).fetch_to_bucket(bucket, run_id="run-2")
+
+    assert all_document_run_ids(bucket, "fake") == ["run-1", "run-2"]
+    assert compact_source(bucket, "fake", dry_run=True).inputs == ("run-1", "run-2")
 
 
 def test_iter_from_bucket_reads_back_typed_documents(tmp_path: Path) -> None:

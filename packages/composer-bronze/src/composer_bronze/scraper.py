@@ -28,6 +28,12 @@ def new_snapshot_id() -> str:
     return datetime.now(UTC).strftime("%Y-%m-%dT%H:%M:%S") + "-" + uuid.uuid4().hex[:8]
 
 
+def _failure(exc: BaseException) -> str:
+    """The manifest ``error`` for *exc*; an interruption says so, as its message is often empty."""
+    detail = f"{type(exc).__name__}: {exc}" if str(exc) else type(exc).__name__
+    return detail if isinstance(exc, Exception) else f"interrupted ({detail})"
+
+
 def write_documents(
     bucket: Bucket,
     source_name: str,
@@ -39,6 +45,12 @@ def write_documents(
     Shared by :meth:`Scraper.fetch_to_bucket` and callers that already hold built
     documents. The manifest is ``running`` while the stream writes, then
     finalized to ``completed`` with the count, or ``failed`` (re-raising).
+
+    ``failed`` covers an interrupted fetch too: a Ctrl-C (``KeyboardInterrupt``)
+    or ``SystemExit`` mid-stream finalizes the manifest with the records written
+    so far before propagating, so the run doesn't stay ``running`` and block the
+    next fetch. Only a process killed outright (SIGKILL, a crash) leaves it
+    ``running``; the admin API's ``abandon`` route is for that.
     """
     if run_id is None:
         run_id = new_snapshot_id()
@@ -54,8 +66,9 @@ def write_documents(
 
     try:
         bucket.write_records(source_name, run_id, counted())
-    except Exception as exc:
-        bucket.write_manifest(manifest.failed(f"{type(exc).__name__}: {exc}", record_count=count))
+    # BaseException, not Exception: an interrupted fetch must not stay ``running``.
+    except BaseException as exc:
+        bucket.write_manifest(manifest.failed(_failure(exc), record_count=count))
         raise
     bucket.write_manifest(manifest.completed(record_count=count))
     return run_id
@@ -76,7 +89,8 @@ class Scraper:
 
         Writes a manifest alongside the records: ``running`` while the fetch
         streams, finalized to ``completed`` with the record count, or
-        ``failed`` with the error (the exception is re-raised). Returns the
+        ``failed`` with the error (the exception, a Ctrl-C included, is
+        re-raised; see :func:`write_documents`). Returns the
         run_id so the caller can pass it to :func:`iter_from_bucket` or the
         ``load`` CLI command; pass ``run_id`` explicitly to know it up
         front (e.g. to report it before a background fetch finishes).

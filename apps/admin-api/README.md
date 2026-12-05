@@ -32,8 +32,9 @@ load are separate endpoints, mirroring the CLI's `fetch` and `load`:
 - `GET` / `PUT /admin/v1/rule1-config` — promote's rule-1 thresholds
 - `GET  /admin/v1/silver` / `POST /admin/v1/rebuild-silver` — silver status, and replaying the bucket
 
-A fetch that is killed outright never finalizes its manifest, so it stays
-`running` for good: the dashboard keeps showing it as live and no new run for
+A fetch that is interrupted (Ctrl-C on the CLI) finalizes its manifest as
+`failed` with the records it wrote, but one killed outright (SIGKILL, a crash,
+a server restart mid-fetch) can't, so it stays `running` for good: the dashboard keeps showing it as live and no new run for
 that source can start. **Abandon** is the way out — it marks the snapshot
 failed and corrects its record count to what is on disk, deleting nothing.
 

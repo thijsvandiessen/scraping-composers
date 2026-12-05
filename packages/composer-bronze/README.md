@@ -21,7 +21,12 @@ documents back out.
 Each snapshot carries a `manifest.json` recording the fetch's status
 (`running`/`completed`/`failed`), record count, and timestamps. A fetch streams
 its records as it goes, so a failed or interrupted one keeps everything it
-fetched. By default `load` reads every *loadable* run of a source, oldest to
+fetched. An interrupted fetch (Ctrl-C, or a `SystemExit`) is finalized like a
+failed one before the interruption propagates: status `failed`, `error`
+`interrupted (KeyboardInterrupt)`, `finished_at` set and `record_count` the
+records written. Only a process killed outright (SIGKILL, a crash, a power cut)
+can't do that and leaves its run `running`; the admin API's `abandon` route
+finalizes such a run. By default `load` reads every *loadable* run of a source, oldest to
 newest: completed and failed ones, but never one still `running` and never a
 raw `pages` snapshot left by the retired crawler. Pass `--run-id` to load one
 run.
@@ -75,4 +80,4 @@ Everything runs against a `tmp_path` bucket.
 | `test_bucket.py` | `LocalBucket` IO: record round-trips (Unicode, blank and malformed trailing lines), the manifest state machine (and reading one with keys it doesn't define), listing runs, sources and snapshots (size, kind, legacy snapshots without a manifest), deleting a run, a compacted manifest round-tripping, the repr naming the absolute root, which runs count as loadable documents, and rejecting path-traversal source and run ids. |
 | `test_bucket_stateful.py` | Stateful property test (Hypothesis): random sequences of record writes, rewrites and manifest transitions over several sources and runs, checked after every step against an in-memory model: sources and runs listed sorted, records (arbitrary JSON) and manifests read back exactly, and `all_document_run_ids` naming just the completed, failed and legacy documents snapshots; plus any source or run id that is not one plain path segment refused. |
 | `test_compact.py` | Compaction: the newest version of every record kept and the inputs deleted, replay unchanged (also as a Hypothesis property over random runs), the manifest keeping the newest fetch times, a running fetch staying newer and untouched, `pages` snapshots left alone, finished runs without records deleted, a single run left as it is unless it repeats a record, an entity and a mention sharing an id, records without an id, dry runs, compacting again, a failed or short write keeping the inputs, every source at once. |
-| `test_scraper.py` | The fetch workflow: snapshot ids, writing records with a completed manifest, `max_pages` and explicit run ids, a failing source leaving a failed manifest, and reading typed documents back from one or all runs. |
+| `test_scraper.py` | The fetch workflow: snapshot ids, writing records with a completed manifest, `max_pages` and explicit run ids, a failing source leaving a failed manifest, a Ctrl-C or `SystemExit` mid-fetch leaving a failed manifest with the records written (and still propagating) that load and compaction then read like any failed run, and reading typed documents back from one or all runs. |
