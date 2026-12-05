@@ -1,6 +1,8 @@
-"""Tests for the adaptive pacer: speed up slowly, back off fast, never cross the bounds."""
+"""Tests for the adaptive pacer: back off fast, recover fast, creep below the start, stay in bounds."""
 
 from __future__ import annotations
+
+import math
 
 import pytest
 from composer_http import Pacer
@@ -60,10 +62,31 @@ def test_pushback_stops_at_the_ceiling() -> None:
     assert pacer.delay_s == 5.0
 
 
-def test_retry_after_sets_the_pause_to_at_least_its_value() -> None:
+def test_a_backed_off_pause_halves_back_to_its_start_then_creeps() -> None:
+    pacer = Pacer.starting_at(1.0, floor_s=0.5)
+    pacer.on_pushback()
+    pacer.on_pushback()
+    assert pacer.delay_s == 4.0
+    _clean(pacer, 10)
+    assert pacer.delay_s == 2.0
+    _clean(pacer, 10)
+    assert pacer.delay_s == 1.0  # back at the start, not below it
+    _clean(pacer, 10)
+    assert pacer.delay_s == pytest.approx(0.9)  # below the start: one step per streak
+
+
+def test_a_pause_at_the_ceiling_recovers_in_tens_of_responses_not_thousands() -> None:
+    """The live Wikidata run: a 1 s pace pushed to the 60 s ceiling took ~5,900
+    clean responses to recover by one 0.1 s step per streak, more than the whole
+    ~1,200-request run. Halving per streak gets it back in sixty."""
     pacer = Pacer.starting_at(1.0)
-    pacer.on_pushback(30.0)
-    assert pacer.delay_s == 30.0
+    while pacer.delay_s < pacer.ceiling_s:
+        pacer.on_pushback()
+    assert pacer.delay_s == 60.0
+    _clean(pacer, 50)
+    assert pacer.delay_s < 2.0
+    _clean(pacer, 10)
+    assert pacer.delay_s == 1.0
 
 
 def test_a_latency_spike_breaks_the_streak_without_slowing_down() -> None:
@@ -89,7 +112,7 @@ def test_a_floor_above_the_ceiling_is_refused() -> None:
 _events = st.lists(
     st.one_of(
         st.tuples(st.just("ok"), st.floats(min_value=0.0, max_value=60.0)),
-        st.tuples(st.just("push"), st.one_of(st.none(), st.floats(min_value=0.0, max_value=3600.0))),
+        st.just(("push", None)),
     ),
     max_size=300,
 )
@@ -109,7 +132,7 @@ def test_the_pause_always_stays_within_its_bounds(
             assert value is not None
             pacer.on_success(value)
         else:
-            pacer.on_pushback(value)
+            pacer.on_pushback()
         assert pacer.floor_s <= pacer.delay_s <= pacer.ceiling_s
         assert pacer.floor_s <= pacer.fastest_s <= start
     assert pacer.floor_s >= (start if floor is None else min(floor, start))
@@ -127,7 +150,7 @@ def _replay(pacer: Pacer, events: list[tuple[str, float | None]]) -> None:
             assert value is not None
             pacer.on_success(value)
         else:
-            pacer.on_pushback(value)
+            pacer.on_pushback()
 
 
 @given(start=_starts, floor=_floors, events=_events, latency=_latencies)
@@ -141,21 +164,15 @@ def test_a_clean_response_never_slows_the_pace(
     assert pacer.delay_s <= before
 
 
-@given(
-    start=_starts,
-    floor=_floors,
-    events=_events,
-    retry_after=st.one_of(st.none(), st.floats(min_value=0.0, max_value=3600.0)),
-)
-def test_pushback_never_speeds_the_pace_up_and_honours_retry_after(
-    start: float, floor: float | None, events: list[tuple[str, float | None]], retry_after: float | None
+@given(start=_starts, floor=_floors, events=_events)
+def test_pushback_doubles_the_pace_up_to_the_ceiling(
+    start: float, floor: float | None, events: list[tuple[str, float | None]]
 ) -> None:
     pacer = Pacer.starting_at(start, floor_s=floor)
     _replay(pacer, events)
     before = pacer.delay_s
-    pacer.on_pushback(retry_after)
-    assert pacer.delay_s >= before
-    assert pacer.delay_s >= min(retry_after or 0.0, pacer.ceiling_s)
+    pacer.on_pushback()
+    assert pacer.delay_s == min(pacer.ceiling_s, max(before * 2, pacer.floor_s))
 
 
 @given(
@@ -167,8 +184,9 @@ def test_pushback_never_speeds_the_pace_up_and_honours_retry_after(
 def test_the_pace_speeds_up_by_at_most_one_step_per_streak(
     start: float, floor_share: float, latencies: list[float]
 ) -> None:
-    """The politeness promise: ``n`` responses buy at most ``n // streak`` steps
-    of speed, each at most ``step_s``, so even a fast host is approached gradually."""
+    """The politeness promise: below its start, ``n`` responses buy at most
+    ``n // streak`` steps of speed, each at most ``step_s``, so even a fast host
+    is approached gradually."""
     pacer = Pacer.starting_at(start, floor_s=start * floor_share)
     speedups = 0
     for latency in latencies:
@@ -186,11 +204,13 @@ def test_a_steady_clean_host_always_brings_the_pace_back_to_the_floor(
     start: float, floor: float | None, events: list[tuple[str, float | None]]
 ) -> None:
     """No backoff is permanent: after any history, enough clean responses at a
-    steady latency recover the floor. The ceiling is kept near the start so the
-    recovery takes a bounded number of responses."""
-    pacer = Pacer.starting_at(start, floor_s=floor, ceiling_s=start * 16)
+    steady latency recover the floor: one streak per doubling to undo, then one
+    per step from the start down to the floor."""
+    pacer = Pacer.starting_at(start, floor_s=floor)
     _replay(pacer, events)
-    needed = pacer.streak * (int((pacer.delay_s - pacer.floor_s) / pacer.step_s) + 2)
+    halvings = math.ceil(math.log2(pacer.delay_s / start)) if pacer.delay_s > start else 0
+    steps = int((min(pacer.delay_s, start) - pacer.floor_s) / pacer.step_s) + 2
+    needed = pacer.streak * (halvings + steps)
     for _ in range(needed):
         pacer.on_success(0.2)
     assert pacer.delay_s == pytest.approx(pacer.floor_s)
