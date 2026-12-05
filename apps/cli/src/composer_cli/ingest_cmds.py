@@ -8,6 +8,7 @@ from composer_bronze.scraper import Scraper, iter_all_from_bucket, iter_from_buc
 from composer_gold import PromoteConfig, Rule1Config, gold_target, promote
 from composer_models.db import get_engine, init_db
 from composer_scrapers import REGISTRY, source_base_url
+from composer_warehouse.build import Phases
 from composer_warehouse.concerts import derive_concerts
 from composer_warehouse.derived import refresh_derived
 from composer_warehouse.ensembles import anchor_ensembles
@@ -75,7 +76,8 @@ def cmd_promote(args: argparse.Namespace) -> int:
             # Place, genre and work links, ensemble anchors, concerts and recordings are silver-derived
             # state the gold build reads; refresh them first so promote-after-load
             # never publishes stale derivations.
-            refresh_derived(session)
+            phases = Phases()
+            refresh_derived(session, phases=phases)
             config = PromoteConfig(
                 rule1=Rule1Config.from_json(args.rule1_config),
                 min_referrers=args.min_referrers,
@@ -83,7 +85,7 @@ def cmd_promote(args: argparse.Namespace) -> int:
                 collapse_duplicates=args.collapse_duplicates,
                 prune_unreferenced=args.prune_unreferenced,
             )
-            stats = promote(session, args.gold_url, config)
+            stats = promote(session, args.gold_url, config, phases=phases)
         except Exception:
             log.exception("promote failed")
             return 1

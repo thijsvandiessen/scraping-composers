@@ -33,6 +33,11 @@ class Pipeline:
         return self.root / "bucket"
 
     @property
+    def history(self) -> Path:
+        """The pipeline history every command appends to."""
+        return self.root / "pipeline-runs.ndjson"
+
+    @property
     def silver_url(self) -> str:
         return f"sqlite:///{self.root / 'composers.db'}"
 
@@ -57,6 +62,7 @@ class Pipeline:
             "GOLD_DATABASE_URL": self.gold_url,
             "BUCKET_PATH": str(self.bucket),
             "PAGE_CACHE_ENABLED": "false",
+            "PIPELINE_LOG_PATH": str(self.history),
             "SCRAPER_CONTACT_EMAIL": "e2e@example.invalid",
         }
         command = [sys.executable, "-m", "composer_e2e", "--log-level", "warning", *args]

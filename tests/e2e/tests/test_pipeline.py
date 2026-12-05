@@ -85,6 +85,21 @@ def test_fetch_writes_one_completed_snapshot_per_source(pipeline: Pipeline) -> N
     assert counts == {"wikidata": 3, "berlinphil": 10, "decca": 7}
 
 
+def test_the_history_records_every_step_and_promotes_phases(pipeline: Pipeline) -> None:
+    entries = [json.loads(line) for line in pipeline.history.read_text().splitlines()]
+    steps = [(e["command"], e.get("source")) for e in entries]
+    assert steps == [
+        *(("fetch", source) for source in SOURCES),
+        *(("load", source) for source in SOURCES),
+        ("dedupe-persons", None),
+        ("promote", None),
+    ]
+    assert all(e["status"] == "completed" and e["seconds"] >= 0 for e in entries)
+    promote = entries[-1]
+    assert {"derived.concerts", "select_persons", "copy.works", "swap"} <= set(promote["phases"])
+    assert promote["stats"]["concerts"] > 0
+
+
 # --- silver ---------------------------------------------------------------------
 
 

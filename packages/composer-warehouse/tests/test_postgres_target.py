@@ -13,7 +13,7 @@ from composer_models.db import get_engine
 from composer_models.testing import pg_url as pg_url
 from composer_models.testing import requires_postgres
 from composer_warehouse import postgres
-from composer_warehouse.build import build_target, run_build
+from composer_warehouse.build import Phases, build_target, run_build
 from composer_warehouse.postgres import schema_read_lock
 from composer_warehouse.rebuild import silver_target
 from sqlalchemy import Engine, make_url, text
@@ -218,3 +218,17 @@ def test_exists_reports_a_built_database_not_a_bare_schema(pg_url: str) -> None:
     # The schema exists now but holds no silver tables, which is not a
     # database anyone can read.
     assert silver_target(pg_url).exists() is False
+
+
+def test_manifest_phases_round_trip(pg_url: str) -> None:
+    phases = Phases()
+
+    def build(engine: Engine) -> _Stats:
+        with phases.phase("write"):
+            return _build_writing("timed")(engine)
+
+    run_build(silver_target(pg_url), build, phases)
+
+    manifest = silver_target(pg_url).read_manifest()
+    assert manifest is not None
+    assert list(manifest.phases) == ["write", "swap"]

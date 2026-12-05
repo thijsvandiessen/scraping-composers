@@ -199,11 +199,17 @@ def cmd_runs(args: argparse.Namespace) -> int:
         if not runs:
             print("no ingest runs yet")
             return 0
-        print(f"{'id':>4}  {'source':<10} {'status':<10} {'started (UTC)':<20} {'seen':>7} {'new':>7}")
+        header = f"{'id':>4}  {'source':<10} {'status':<10} {'started (UTC)':<20} {'took':>8}"
+        print(f"{header} {'seen':>7} {'new':>7}")
         for run, source_name in runs:
             started = run.started_at.strftime("%Y-%m-%d %H:%M:%S")
+            took = (
+                "-"
+                if run.finished_at is None
+                else f"{(run.finished_at - run.started_at).total_seconds():.1f}s"
+            )
             print(
-                f"{run.id:>4}  {source_name:<10} {run.status:<10} {started:<20}"
+                f"{run.id:>4}  {source_name:<10} {run.status:<10} {started:<20} {took:>8}"
                 f" {run.records_seen:>7} {run.records_new:>7}"
             )
             if run.error:

@@ -4,6 +4,7 @@ kumu.json
 extract-cache.db*
 tmp_alembic.db*
 page-cache.db*
+pipeline-runs.ndjson
 raw-data/
 scripts/
 crawl_configs.json

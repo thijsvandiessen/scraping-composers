@@ -34,6 +34,7 @@ from composer_cli.work_cmds import cmd_rematch, cmd_review, cmd_work_identity, c
 from composer_models import Concert, Entity, EntityRecord, PersonMatch, RawWorkMention, Work, WorkIdentifier
 from composer_models.db import get_engine, init_db
 from composer_schema import SourceClaim
+from composer_warehouse.build import Phases
 from composer_warehouse.concerts import derive_concerts
 from composer_warehouse.persons import AUTO_THRESHOLD, training
 from composer_warehouse.persons.evaluation import read_dataset
@@ -1029,6 +1030,8 @@ def test_cmd_runs_shows_run_log(tmp_path: Path, capsys: pytest.CaptureFixture[st
     out = capsys.readouterr().out
     assert "wikidata" in out
     assert "completed" in out
+    assert "took" in out
+    assert re.search(r"completed\s+\S+ \S+\s+\d+\.\ds", out)  # how long the run took
     assert "unconfirmed" not in out
 
 
@@ -1144,8 +1147,13 @@ def test_promote_cli_passes_thresholds(tmp_path: Path, monkeypatch: pytest.Monke
 
     captured: list[PromoteConfig] = []
 
-    def fake_promote(session: object, gold_url: str, config: PromoteConfig) -> PromoteStats:
+    timed: list[str] = []
+
+    def fake_promote(
+        session: object, gold_url: str, config: PromoteConfig, phases: Phases | None = None
+    ) -> PromoteStats:
         captured.append(config)
+        timed.extend(phases.seconds if phases is not None else [])
         return PromoteStats()
 
     monkeypatch.setattr(ingest_cmds, "promote", fake_promote)
@@ -1174,6 +1182,7 @@ def test_promote_cli_passes_thresholds(tmp_path: Path, monkeypatch: pytest.Monke
     assert exc.value.code == 0
     assert captured[0].min_referrers == 3
     assert captured[0].rule1.persons.min_concert_appearances == 2
+    assert "derived.concerts" in timed  # refresh_derived's passes reach promote's manifest
 
 
 def _gold_with_one_concert(gold_path: Path) -> None:

@@ -18,7 +18,7 @@ from composer_gold import (
     gold_target,
     promote,
 )
-from composer_warehouse.build import BuildManifest, BuildTarget
+from composer_warehouse.build import BuildManifest, BuildTarget, Phases
 from composer_warehouse.derived import refresh_derived
 from composer_warehouse.rebuild import (
     NothingToReplayError,
@@ -47,21 +47,24 @@ def _promote_in_background(gold_url: str, config: PromoteConfig, build_key: str)
     """Rebuild the gold database; status lives in the gold manifest."""
     try:
         with session_scope() as session:
+            phases = Phases()
             try:
                 # Place, genre and work links, ensemble anchors, concerts and recordings are silver-derived
                 # state the gold build reads; refresh them first so the Promote button
                 # never publishes stale derivations.
-                refresh_derived(session)
+                refresh_derived(session, phases=phases)
             except Exception as exc:
                 # refresh_derived ran before promote(), so promote() never wrote a
                 # failed manifest; record the failure here so GET /admin/v1/gold surfaces it.
                 log.exception("background promote failed during refresh_derived")
                 target = _gold_target(gold_url)
                 if target is not None:
-                    target.write_manifest(BuildManifest.start().failed(f"{type(exc).__name__}: {exc}"))
+                    target.write_manifest(
+                        BuildManifest.start().failed(f"{type(exc).__name__}: {exc}", phases.seconds)
+                    )
                 return
             try:
-                promote(session, gold_url, config)
+                promote(session, gold_url, config, phases=phases)
             except Exception:
                 # Recorded as a failed manifest by promote; log for the server console.
                 log.exception("background promote failed")
