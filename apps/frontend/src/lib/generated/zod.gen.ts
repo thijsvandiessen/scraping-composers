@@ -21,9 +21,11 @@ export const zClaimOut = z.object({
 export const zComposerDetail = z.object({
     claims: z.array(zClaimOut),
     created_at: z.iso.datetime({ offset: true, local: true }),
+    given_name: z.string().nullish(),
     id: z.uuid(),
     kind: z.string(),
-    label: z.string()
+    label: z.string(),
+    surname: z.string().nullish()
 });
 
 /**
@@ -32,9 +34,11 @@ export const zComposerDetail = z.object({
 export const zComposerSummary = z.object({
     concert_count: z.int().optional().default(0),
     created_at: z.iso.datetime({ offset: true, local: true }),
+    given_name: z.string().nullish(),
     id: z.uuid(),
     label: z.string(),
-    recording_count: z.int().optional().default(0)
+    recording_count: z.int().optional().default(0),
+    surname: z.string().nullish()
 });
 
 /**
@@ -218,9 +222,11 @@ export const zEnsemblePage = z.object({
  */
 export const zEntitySummary = z.object({
     created_at: z.iso.datetime({ offset: true, local: true }),
+    given_name: z.string().nullish(),
     id: z.uuid(),
     kind: z.string(),
-    label: z.string()
+    label: z.string(),
+    surname: z.string().nullish()
 });
 
 /**
@@ -292,11 +298,13 @@ export const zEntityDetail = z.object({
     canonical_entity_id: z.uuid().nullable(),
     claims: z.array(zClaimOut),
     created_at: z.iso.datetime({ offset: true, local: true }),
+    given_name: z.string().nullish(),
     id: z.uuid(),
     incoming: z.array(zIncomingClaimOut),
     incoming_total: z.int(),
     kind: z.string(),
-    label: z.string()
+    label: z.string(),
+    surname: z.string().nullish()
 });
 
 /**

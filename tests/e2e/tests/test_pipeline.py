@@ -109,7 +109,7 @@ def test_silver_keeps_every_listed_name(pipeline: Pipeline) -> None:
     people = _labels(pipeline.silver(), "person")
     assert people.count("Ludwig van Beethoven") == 2  # QID twin + programme/label name
     assert people.count("Gustav Mahler") == 2
-    assert {"Guest, One-Off", "Nobody, Obscure", "Anne-Sophie Mutter"} <= set(people)
+    assert {"One-Off Guest", "Obscure Nobody", "Anne-Sophie Mutter"} <= set(people)
     assert _labels(pipeline.silver(), "ensemble") == ["Listed-Only Consort", "Synthetic Philharmonic"]
 
 

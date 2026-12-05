@@ -6,10 +6,11 @@ asked again — and every caller that publishes or rebuilds silver
 runs the same passes in the same order through :func:`refresh_derived`. A pass
 added here reaches all of them at once.
 
-Order matters: entity links come first (places, then genres, then ensemble
-anchors), then the works a composer's duplicate entities split apart are
-folded together (which needs ``dedupe_persons`` to have linked the persons,
-so ``rebuild_silver`` runs it first), then work links and the links from each
+Order matters: persons' names are split first, from every record that names
+them (see :mod:`.persons.names`), then entity links come (places, then
+genres, then ensemble anchors), then the works a composer's duplicate
+entities split apart are folded together (which needs ``dedupe_persons`` to
+have linked the persons, so ``rebuild_silver`` runs it first), then work links and the links from each
 source's work entity to its work, so the event derivations that read entities
 and works see the linked ones.
 """
@@ -26,6 +27,7 @@ from sqlalchemy.orm import Session
 from .build import Phases, timed
 from .ensembles import AnchorStats, anchor_ensembles, ensemble_match_key
 from .genres import GenreLinkStats, link_label_genres
+from .persons.names import PersonNameStats, refresh_person_names
 from .places import LinkPlacesStats, link_places
 from .works.entities import WorkEntityStats, link_work_entities
 from .works.links import LinkStats, link_works
@@ -65,6 +67,7 @@ class ParticipantResolver:
 
 @dataclass(frozen=True)
 class DerivedStats:
+    person_names: PersonNameStats
     places: LinkPlacesStats
     genres: GenreLinkStats
     ensembles: AnchorStats
@@ -83,6 +86,8 @@ def refresh_derived(session: Session, phases: Phases | None = None) -> DerivedSt
     from .concerts import derive_concerts
     from .recordings import derive_recordings
 
+    with timed(phases, "derived.person_names"):
+        person_names = refresh_person_names(session)
     with timed(phases, "derived.link_places"):
         places = link_places(session)
     with timed(phases, "derived.link_genres"):
@@ -100,6 +105,7 @@ def refresh_derived(session: Session, phases: Phases | None = None) -> DerivedSt
     with timed(phases, "derived.recordings"):
         recordings = derive_recordings(session)
     return DerivedStats(
+        person_names=person_names,
         places=places,
         genres=genres,
         ensembles=ensembles,

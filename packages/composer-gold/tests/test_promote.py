@@ -90,7 +90,7 @@ def _seed_silver(session: Session) -> None:
     ingest_source(session, encyclopedia)
 
     # link the short-name duplicate to the canonical entity (what dedupe-persons does)
-    canonical = session.scalars(select(Entity).where(Entity.label == "Beethoven, Ludwig van")).one()
+    canonical = session.scalars(select(Entity).where(Entity.label == "Ludwig van Beethoven")).one()
     duplicate = session.scalars(select(Entity).where(Entity.label == "Beethoven")).one()
     duplicate.canonical_entity_id = canonical.id
     session.commit()
@@ -173,10 +173,11 @@ def test_promote_repoints_claims_and_mentions_to_canonical(session: Session, tmp
         assert gold.scalar(select(RawWorkMention.id).where(RawWorkMention.id == 1)) is not None
 
 
-def test_promote_puts_person_labels_in_natural_order(session: Session, tmp_path: Path) -> None:
-    """A library source's "Porter, Cole" reaches gold as "Cole Porter", under
-    the id and key silver minted; silver, other kinds and a comma that means
-    something else ("Easley Blackwood, Jr.") keep the label as printed."""
+def test_promote_carries_a_persons_name_parts(session: Session, tmp_path: Path) -> None:
+    """Ingest splits "Porter, Cole" into "Cole" and "Porter" and labels him
+    "Cole Porter"; gold gets all of it under the id and key silver minted. A
+    comma that means something else ("Easley Blackwood, Jr.") and a place's
+    comma ("Peru, Indiana") stay as printed, unsplit."""
     archive = FakeSource(
         records=(
             mention("Night and Day", "Porter, Cole", "m1"),
@@ -186,7 +187,7 @@ def test_promote_puts_person_labels_in_natural_order(session: Session, tmp_path:
         name="archive",
     )
     ingest_source(session, archive)
-    porter = session.scalars(select(Entity).where(Entity.label == "Porter, Cole")).one()
+    porter = session.scalars(select(Entity).where(Entity.label == "Cole Porter")).one()
     gold_path = tmp_path / "gold.db"
     promote(session, _url(gold_path))
 
@@ -194,10 +195,15 @@ def test_promote_puts_person_labels_in_natural_order(session: Session, tmp_path:
         promoted = gold.get(Entity, porter.id)
         assert promoted is not None
         assert (promoted.label, promoted.dedup_key) == ("Cole Porter", porter.dedup_key)
-        labels = {e.label for e in gold.scalars(select(Entity))}
-        assert {"Peru, Indiana", "Easley Blackwood, Jr."} <= labels
-    session.expire_all()
-    assert porter.label == "Porter, Cole"  # silver reloaded: still as printed
+        assert (promoted.given_name, promoted.surname, promoted.sort_name, promoted.name_source) == (
+            "Cole",
+            "Porter",
+            "Porter, Cole",
+            "comma",
+        )
+        by_label = {e.label: e for e in gold.scalars(select(Entity))}
+        assert by_label["Easley Blackwood, Jr."].surname is None
+        assert (by_label["Peru, Indiana"].surname, by_label["Peru, Indiana"].sort_name) == (None, None)
 
 
 def test_promote_keeps_the_language_a_source_stated(session: Session, tmp_path: Path) -> None:
@@ -441,8 +447,8 @@ def test_promote_repoints_concert_participants(session: Session, tmp_path: Path)
         ingest_source(session, source)
 
     # link the short-name duplicate to the fuller name (what dedupe-persons does)
-    canonical = session.scalars(select(Entity).where(Entity.label == "Beinum, Eduard van")).one()
-    duplicate = session.scalars(select(Entity).where(Entity.label == "Beinum, Eduard")).one()
+    canonical = session.scalars(select(Entity).where(Entity.label == "Eduard van Beinum")).one()
+    duplicate = session.scalars(select(Entity).where(Entity.label == "Eduard Beinum")).one()
     duplicate.canonical_entity_id = canonical.id
     session.commit()
 
@@ -922,8 +928,8 @@ def test_composer_reach_is_counted_per_dedup_cluster(session: Session, tmp_path:
         )
     )
     ingest_source(session, archive)
-    canonical = session.scalars(select(Entity).where(Entity.label == "Hensel, Fanny")).one()
-    duplicate = session.scalars(select(Entity).where(Entity.label == "Mendelssohn, Fanny")).one()
+    canonical = session.scalars(select(Entity).where(Entity.label == "Fanny Hensel")).one()
+    duplicate = session.scalars(select(Entity).where(Entity.label == "Fanny Mendelssohn")).one()
     duplicate.canonical_entity_id = canonical.id
     session.commit()
     gold_path = tmp_path / "gold.db"
@@ -956,8 +962,8 @@ def test_promote_counts_a_composers_programmes_across_spellings(session: Session
         base_url="https://bp.example",
     )
     ingest_source(session, berlinphil)
-    canonical = session.scalars(select(Entity).where(Entity.label == "Hensel, Fanny")).one()
-    duplicate = session.scalars(select(Entity).where(Entity.label == "Mendelssohn, Fanny")).one()
+    canonical = session.scalars(select(Entity).where(Entity.label == "Fanny Hensel")).one()
+    duplicate = session.scalars(select(Entity).where(Entity.label == "Fanny Mendelssohn")).one()
     duplicate.canonical_entity_id = canonical.id
     session.commit()
     derive_concerts(session)
@@ -1575,6 +1581,7 @@ def test_promote_times_its_phases_and_the_callers_into_the_manifest(session: Ses
     manifest = read_gold_manifest(_url(gold_path))
     assert manifest is not None
     assert list(manifest.phases) == [
+        "derived.person_names",
         "derived.link_places",
         "derived.link_genres",
         "derived.anchor_ensembles",

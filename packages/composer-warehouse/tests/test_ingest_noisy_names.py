@@ -105,7 +105,7 @@ def test_a_bracketed_spelling_in_an_older_snapshot_folds_into_the_new_name(sessi
     ingest_source(session, FakeSource(records=(person("Bartok [Bartók], Béla", external_id="composer:old"),)))
     ingest_source(session, FakeSource(records=(person("Bartók, Béla", external_id="composer:new"),)))
 
-    assert _persons(session) == {"Bartók, Béla"}
+    assert _persons(session) == {"Béla Bartók"}
 
 
 def test_a_label_still_carrying_markup_is_logged_not_dropped(

@@ -20,6 +20,7 @@ from sqlalchemy.orm import Session
 from ..deps import Pagination
 from ..errors import NotFoundError
 from ..schemas import EntitySummary, GenreDetail, GenrePeoplePage, GenreRef, GenreSummary
+from .common import by_name
 
 _MEMBERSHIP = tuple(MEMBERSHIP_PREDICATES.values())
 
@@ -100,11 +101,12 @@ def get_genre(db: Session, genre_id: uuid.UUID) -> GenreDetail:
 
 
 def genre_people(db: Session, genre_id: uuid.UUID, pager: Pagination) -> GenrePeoplePage:
-    """Persons tagged with the genre or any genre below it, by label."""
+    """Persons tagged with the genre or any genre below it, by surname
+    (see :func:`.common.by_name`)."""
     _genre(db, genre_id)
     base = select(Entity).where(Entity.kind == "person", genre_filter(genre_id))
     total = db.scalar(select(func.count()).select_from(base.subquery()))
-    rows = db.scalars(base.order_by(Entity.label, Entity.id).offset(pager.offset).limit(pager.limit)).all()
+    rows = db.scalars(base.order_by(by_name(), Entity.id).offset(pager.offset).limit(pager.limit)).all()
     return GenrePeoplePage(
         items=[EntitySummary.model_validate(e) for e in rows],
         total=total or 0,

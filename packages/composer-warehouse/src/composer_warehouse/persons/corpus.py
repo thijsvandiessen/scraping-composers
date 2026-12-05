@@ -15,6 +15,7 @@ from dataclasses import dataclass, field
 
 from composer_models import Claim, Entity
 from composer_models.normalize import wikidata_id
+from composer_models.person_names import COMMA
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
@@ -162,8 +163,22 @@ def _consensus(by_source: dict[int, int]) -> int | None:
     return min(year for year, count in counts.items() if count == best)
 
 
+def printed_name(entity: Entity) -> str:
+    """The name the model reads for ``entity``: its label as the source printed it.
+
+    Ingest turns a "Surname, Given" label round for display ("Cole Porter") and
+    keeps the printed form as the entity's ``sort_name``. The model reads that
+    printed form, because :func:`.extract.parse_name` takes the comma as where
+    the surname ends and gives a comma-less name other readings (#201); the
+    label a person had before names were split is exactly what it sees.
+    """
+    if entity.name_source == COMMA and entity.sort_name:
+        return entity.sort_name
+    return entity.label
+
+
 def load_records(session: Session, entities: Sequence[Entity] | None = None) -> list[PersonRecord]:
-    """Every person entity as a :class:`PersonRecord`."""
+    """Every person entity as a :class:`PersonRecord`, named as printed (:func:`printed_name`)."""
     if entities is None:
         entities = list(session.scalars(select(Entity).where(Entity.kind == "person")))
     index = _load_claims(session)
@@ -181,8 +196,8 @@ def load_records(session: Session, entities: Sequence[Entity] | None = None) -> 
         records.append(
             PersonRecord(
                 entity_id=entity.id,
-                label=entity.label,
-                name=parse_name(entity.label),
+                label=printed_name(entity),
+                name=parse_name(printed_name(entity)),
                 aliases=tuple(index.aliases.get(entity.id, ())),
                 birth_year=_consensus(born),
                 death_year=_consensus(died),

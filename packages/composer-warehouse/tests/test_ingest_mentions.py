@@ -19,7 +19,7 @@ def test_mention_creates_work_alias_and_mention(session: Session) -> None:
     assert work.canonical_title == "Symphony No. 5 in C minor, Op. 67"
     assert work.opus_number == "67"
     assert work.number == 5
-    assert work.composer is not None and work.composer.label == "Beethoven, Ludwig van"
+    assert work.composer is not None and work.composer.label == "Ludwig van Beethoven"
 
     row = session.scalars(select(RawWorkMention)).one()
     assert row.work_id == work.id
@@ -230,7 +230,7 @@ def test_reingest_with_corrected_composer_updates_composer_entity(session: Sessi
         FakeSource(records=(perf_mention("m1", "Requiem", "Salieri, Antonio", {"v": 2}),)),
     )
 
-    salieri = session.scalars(select(Entity).where(Entity.label == "Salieri, Antonio")).one()
+    salieri = session.scalars(select(Entity).where(Entity.label == "Antonio Salieri")).one()
     row = session.scalars(select(RawWorkMention)).one()
     assert row.composer_entity_id == salieri.id
 

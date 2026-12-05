@@ -113,11 +113,11 @@ def test_rebuild_replays_bucket_with_full_fidelity(tmp_path: Path) -> None:
     with _session(db_path) as silver:
         # claims exist only in the bucket documents; their presence proves the
         # replay used the full documents, not just the stored records
-        bach = silver.scalars(select(Entity).where(Entity.label == "Bach, Johann Sebastian")).one()
+        bach = silver.scalars(select(Entity).where(Entity.label == "Johann Sebastian Bach")).one()
         profession = silver.scalars(select(Claim).where(Claim.subject_id == bach.id)).all()
         assert any(c.predicate == "has_profession" for c in profession)
         # the derivation passes ran: dedupe auto-linked the initials pair, concerts exist
-        short = silver.scalars(select(Entity).where(Entity.label == "Bach, J.S.")).one()
+        short = silver.scalars(select(Entity).where(Entity.label == "J.S. Bach")).one()
         assert short.canonical_entity_id == bach.id
         assert silver.scalars(select(Concert)).one().date == "1985-03-01"
     assert stats.persons_auto_linked == 1
@@ -249,7 +249,7 @@ def test_rebuild_failure_keeps_old_database(tmp_path: Path) -> None:
     build_manifest = read_build_manifest(db_path)
     assert build_manifest is not None and build_manifest.status == "failed"
     with _session(db_path) as silver:  # the old database is untouched
-        assert silver.scalar(select(Entity.id).where(Entity.label == "Bach, Johann Sebastian")) is not None
+        assert silver.scalar(select(Entity.id).where(Entity.label == "Johann Sebastian Bach")) is not None
 
 
 def test_silver_target_rejects_urls_with_nothing_to_swap(tmp_path: Path) -> None:
@@ -333,7 +333,7 @@ def test_rebuild_with_one_loadable_source_is_not_refused(tmp_path: Path) -> None
 
     assert stats.sources_replayed == 1
     with _session(db_path) as silver:
-        assert silver.scalars(select(Entity.label)).all() == ["Gardiner, John Eliot"]
+        assert silver.scalars(select(Entity.label)).all() == ["John Eliot Gardiner"]
     manifest = read_build_manifest(db_path)
     assert manifest is not None and manifest.status == "completed"
 
@@ -404,7 +404,7 @@ def test_rebuild_replays_every_bucket_source_and_every_document_run(tmp_path: Pa
         source = silver.scalars(select(Source).where(Source.name == "theclassicreview")).one()
         assert source.base_url == ""  # no adapter and no config: nothing to resolve
         labels = set(silver.scalars(select(Entity.label)).all())
-        assert {"Gardiner, John Eliot", "Hogwood, Christopher"} <= labels
+        assert {"John Eliot Gardiner", "Christopher Hogwood"} <= labels
 
 
 def test_rebuild_produces_the_genre_set_live_ingest_does(tmp_path: Path) -> None:
@@ -581,10 +581,10 @@ def test_rebuild_replays_bucket_into_postgres(tmp_path: Path, pg_url: str) -> No
     engine = get_engine(pg_url)
     try:
         with Session(engine) as silver:
-            bach = silver.scalars(select(Entity).where(Entity.label == "Bach, Johann Sebastian")).one()
+            bach = silver.scalars(select(Entity).where(Entity.label == "Johann Sebastian Bach")).one()
             claims = silver.scalars(select(Claim).where(Claim.subject_id == bach.id)).all()
             assert any(c.predicate == "has_profession" for c in claims)
-            short = silver.scalars(select(Entity).where(Entity.label == "Bach, J.S.")).one()
+            short = silver.scalars(select(Entity).where(Entity.label == "J.S. Bach")).one()
             assert short.canonical_entity_id == bach.id
             assert silver.scalars(select(Concert)).one().date == "1985-03-01"
 
@@ -653,7 +653,7 @@ def test_rebuild_preserves_human_decisions_on_postgres(tmp_path: Path, pg_url: s
     engine = get_engine(pg_url)
     try:
         with Session(engine) as silver:
-            beethoven = silver.scalars(select(Entity).where(Entity.label == "Beethoven, Ludwig van")).one()
+            beethoven = silver.scalars(select(Entity).where(Entity.label == "Ludwig van Beethoven")).one()
             short = silver.scalars(select(Entity).where(Entity.label == "Beethoven")).one()
             assert short.canonical_entity_id == beethoven.id
             # the rejected pair stays rejected rather than being re-proposed

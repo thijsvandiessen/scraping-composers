@@ -37,7 +37,7 @@ def test_ingest_creates_entities_records_and_claims(session: Session) -> None:
     assert run.records_new == 1
 
     assert entities_by_kind(session) == {
-        "person": ["Mozart, Wolfgang Amadeus"],
+        "person": ["Wolfgang Amadeus Mozart"],
         "profession": ["composer", "pianist"],
         "period": ["Classical"],
         "place": ["Salzburg"],
@@ -51,7 +51,16 @@ def test_ingest_creates_entities_records_and_claims(session: Session) -> None:
         # every claim carries full provenance back to its source and record
         assert claim.source.name == "fake"
         assert claim.record_id == record.id
-        assert claim.subject.label == "Mozart, Wolfgang Amadeus"
+        assert claim.subject.label == "Wolfgang Amadeus Mozart"
+    # the printed "Mozart, Wolfgang Amadeus" is turned round and split at its comma
+    mozart = session.scalars(select(Entity).where(Entity.kind == "person")).one()
+    assert (mozart.given_name, mozart.surname, mozart.sort_name, mozart.name_source) == (
+        "Wolfgang Amadeus",
+        "Mozart",
+        "Mozart, Wolfgang Amadeus",
+        "comma",
+    )
+    assert mozart.dedup_key == "wolfgang amadeus mozart"  # the key the printed label always had
 
     born_on = session.scalars(select(Claim).where(Claim.predicate == "born_on")).one()
     assert born_on.object_id is None
@@ -280,7 +289,7 @@ def test_ensemble_named_person_records_land_as_ensembles(session: Session) -> No
 
     assert entities_by_kind(session) == {
         "ensemble": ["Berliner Philharmoniker", "Malmö Symphony Orchestra", "Tölzer Knabenchor"],
-        "person": ["Rattle, Sir Simon"],
+        "person": ["Sir Simon Rattle"],
     }
 
 

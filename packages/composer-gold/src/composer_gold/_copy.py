@@ -24,7 +24,6 @@ from composer_models import (
     WorkLink,
     WorkTitle,
 )
-from composer_models.normalize import display_person_label
 from sqlalchemy import Connection, insert, select
 
 from ._selection import GoldBuild
@@ -42,17 +41,19 @@ def chunked(ids: list[Any]) -> Iterable[list[Any]]:
 def _entity_row(e: Entity) -> dict[str, Any]:
     """An entity insert row with the canonical link resolved away.
 
-    A person's label is put in natural order ("Porter, Cole" -> "Cole Porter",
-    see :func:`~composer_models.normalize.display_person_label`). Silver keeps
-    the label as the source printed it, because the person model reads the
-    comma as where the surname ends; the key, and so the id, is the same
-    either way.
+    A person's name parts come along as silver split them at ingest (see
+    :mod:`composer_models.person_names`): its natural-order label, given name,
+    surname and filing-order ``sort_name``.
     """
     return {
         "id": e.id,
         "kind": e.kind,
         "dedup_key": e.dedup_key,
-        "label": display_person_label(e.label) if e.kind == "person" else e.label,
+        "label": e.label,
+        "given_name": e.given_name,
+        "surname": e.surname,
+        "sort_name": e.sort_name,
+        "name_source": e.name_source,
         "canonical_entity_id": None,
         "created_at": e.created_at,
         "first_ingested_at": e.first_ingested_at,

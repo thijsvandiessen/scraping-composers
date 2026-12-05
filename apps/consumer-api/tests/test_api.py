@@ -165,10 +165,10 @@ def test_list_soloists_returns_only_soloists(client: TestClient) -> None:
     assert r.status_code == 200
     data = r.json()
     labels = {item["label"] for item in data["items"]}
-    assert "Doe, Jane" in labels
-    assert "Multi, Person" in labels
-    assert "Smith, John" not in labels
-    assert "Bach, Johann" not in labels
+    assert "Jane Doe" in labels
+    assert "Person Multi" in labels
+    assert "John Smith" not in labels
+    assert "Johann Bach" not in labels
 
 
 def test_list_soloists_pagination(client: TestClient) -> None:
@@ -185,16 +185,16 @@ def test_list_soloists_search(client: TestClient) -> None:
     assert r.status_code == 200
     data = r.json()
     assert data["total"] == 1
-    assert data["items"][0]["label"] == "Doe, Jane"
+    assert data["items"][0]["label"] == "Jane Doe"
 
 
 def test_get_soloist_returns_detail(client: TestClient) -> None:
     listing = client.get("/v1/soloists").json()
-    jane = next(i for i in listing["items"] if i["label"] == "Doe, Jane")
+    jane = next(i for i in listing["items"] if i["label"] == "Jane Doe")
     r = client.get(f"/v1/soloists/{jane['id']}")
     assert r.status_code == 200
     data = r.json()
-    assert data["label"] == "Doe, Jane"
+    assert data["label"] == "Jane Doe"
     predicates = {c["predicate"] for c in data["claims"]}
     assert "has_profession" in predicates
     assert "performs_as" in predicates
@@ -202,7 +202,7 @@ def test_get_soloist_returns_detail(client: TestClient) -> None:
 
 def test_get_soloist_404_for_conductor(client: TestClient) -> None:
     listing = client.get("/v1/conductors").json()
-    smith = next(i for i in listing["items"] if i["label"] == "Smith, John")
+    smith = next(i for i in listing["items"] if i["label"] == "John Smith")
     r = client.get(f"/v1/soloists/{smith['id']}")
     assert r.status_code == 404
 
@@ -220,10 +220,10 @@ def test_list_conductors_returns_only_conductors(client: TestClient) -> None:
     assert r.status_code == 200
     data = r.json()
     labels = {item["label"] for item in data["items"]}
-    assert "Smith, John" in labels
-    assert "Multi, Person" in labels
-    assert "Doe, Jane" not in labels
-    assert "Bach, Johann" not in labels
+    assert "John Smith" in labels
+    assert "Person Multi" in labels
+    assert "Jane Doe" not in labels
+    assert "Johann Bach" not in labels
 
 
 def test_list_conductors_search(client: TestClient) -> None:
@@ -231,22 +231,22 @@ def test_list_conductors_search(client: TestClient) -> None:
     assert r.status_code == 200
     data = r.json()
     assert data["total"] == 1
-    assert data["items"][0]["label"] == "Smith, John"
+    assert data["items"][0]["label"] == "John Smith"
 
 
 def test_get_conductor_returns_detail(client: TestClient) -> None:
     listing = client.get("/v1/conductors").json()
-    smith = next(i for i in listing["items"] if i["label"] == "Smith, John")
+    smith = next(i for i in listing["items"] if i["label"] == "John Smith")
     r = client.get(f"/v1/conductors/{smith['id']}")
     assert r.status_code == 200
     data = r.json()
-    assert data["label"] == "Smith, John"
+    assert data["label"] == "John Smith"
     assert any(c["predicate"] == "has_profession" for c in data["claims"])
 
 
 def test_get_conductor_404_for_soloist(client: TestClient) -> None:
     listing = client.get("/v1/soloists").json()
-    jane = next(i for i in listing["items"] if i["label"] == "Doe, Jane")
+    jane = next(i for i in listing["items"] if i["label"] == "Jane Doe")
     r = client.get(f"/v1/conductors/{jane['id']}")
     assert r.status_code == 404
 
@@ -259,8 +259,8 @@ def test_get_conductor_404_for_missing(client: TestClient) -> None:
 def test_person_with_both_roles_appears_in_both_lists(client: TestClient) -> None:
     soloists = {i["label"] for i in client.get("/v1/soloists").json()["items"]}
     conductors = {i["label"] for i in client.get("/v1/conductors").json()["items"]}
-    assert "Multi, Person" in soloists
-    assert "Multi, Person" in conductors
+    assert "Person Multi" in soloists
+    assert "Person Multi" in conductors
 
 
 # --- /v1/composers ---
@@ -336,26 +336,44 @@ def test_list_composers_takes_performed_works_not_the_profession(composers_clien
     # Maestro: own concerts don't count, and his works reach only two;
     # Rondeau: four catalogue works, none performed
     assert [(i["label"], i["concert_count"], i["recording_count"]) for i in data["items"]] == [
-        ("Bach, Johann", 3, 0),
-        ("Hensel, Fanny", 4, 0),
+        ("Johann Bach", 3, 0),
+        ("Fanny Hensel", 4, 0),
     ]
     assert data["total"] == 2
 
 
+def test_people_carry_their_name_parts_and_list_by_surname(composers_client: TestClient) -> None:
+    """The sources print "Bach, Johann" and "Hensel, Fanny"; ingest labels them
+    in natural order and keeps the parts, and the list goes by surname, so
+    Bach comes before Hensel although "Fanny" sorts before "Johann"."""
+    items = composers_client.get("/v1/composers").json()["items"]
+    assert [(i["label"], i["given_name"], i["surname"]) for i in items] == [
+        ("Johann Bach", "Johann", "Bach"),
+        ("Fanny Hensel", "Fanny", "Hensel"),
+    ]
+    bach = items[0]["id"]
+    detail = composers_client.get(f"/v1/composers/{bach}").json()
+    assert (detail["given_name"], detail["surname"]) == ("Johann", "Bach")
+    entity = composers_client.get(f"/v1/entities/{bach}").json()
+    assert (entity["given_name"], entity["surname"]) == ("Johann", "Bach")
+    listed = composers_client.get("/v1/entities", params={"q": "Hensel"}).json()["items"]
+    assert [(i["given_name"], i["surname"]) for i in listed] == [("Fanny", "Hensel")]
+
+
 def test_list_composers_sorts_by_concerts_of_their_works(composers_client: TestClient) -> None:
     data = composers_client.get("/v1/composers?sort=concerts").json()
-    assert [i["label"] for i in data["items"]] == ["Hensel, Fanny", "Bach, Johann"]
+    assert [i["label"] for i in data["items"]] == ["Fanny Hensel", "Johann Bach"]
 
 
 def test_non_composers_keep_their_own_concert_counts(composers_client: TestClient) -> None:
     items = composers_client.get("/v1/conductors").json()["items"]
-    assert [(i["label"], i["concert_count"]) for i in items] == [("Maestro, Some", 4)]
+    assert [(i["label"], i["concert_count"]) for i in items] == [("Some Maestro", 4)]
 
 
 def test_list_composers_search_filter(composers_client: TestClient) -> None:
     data = composers_client.get("/v1/composers?q=Bach").json()
     assert data["total"] == 1
-    assert data["items"][0]["label"] == "Bach, Johann"
+    assert data["items"][0]["label"] == "Johann Bach"
 
 
 def test_list_composers_pagination(composers_client: TestClient) -> None:
@@ -381,16 +399,16 @@ def test_list_composers_invalid_limit_returns_422(client: TestClient) -> None:
 
 
 def test_get_composer_returns_detail_with_claims(composers_client: TestClient) -> None:
-    r = composers_client.get(f"/v1/composers/{_person_id(composers_client, 'Bach, Johann')}")
+    r = composers_client.get(f"/v1/composers/{_person_id(composers_client, 'Johann Bach')}")
     assert r.status_code == 200
     data = r.json()
-    assert data["label"] == "Bach, Johann"
+    assert data["label"] == "Johann Bach"
     assert data["kind"] == "person"
     predicates = {c["predicate"] for c in data["claims"]}
     assert "has_profession" in predicates
 
 
-@pytest.mark.parametrize("label", ["Maestro, Some", "Doe, Jane"])
+@pytest.mark.parametrize("label", ["Some Maestro", "Jane Doe"])
 def test_get_composer_404s_for_people_the_list_leaves_out(composers_client: TestClient, label: str) -> None:
     """A composer page exists only for people /v1/composers lists: a soloist, or
     someone tagged composer whose works are barely programmed, gets a 404."""
@@ -401,7 +419,7 @@ def test_get_composer_404s_for_people_the_list_leaves_out(composers_client: Test
 
 def test_claim_source_url_is_record_page(client: TestClient) -> None:
     """Claims point at the exact source page they came from, not the source homepage."""
-    data = client.get(f"/v1/entities/{_person_id(client, 'Beethoven, Ludwig van')}").json()
+    data = client.get(f"/v1/entities/{_person_id(client, 'Ludwig van Beethoven')}").json()
     profession = next(c for c in data["claims"] if c["predicate"] == "has_profession")
     assert profession["source"] == "fake"
     assert profession["source_url"] == "https://fake.example/wiki/Q255"
@@ -410,7 +428,7 @@ def test_claim_source_url_is_record_page(client: TestClient) -> None:
 
 def test_claim_source_url_is_none_without_record_page(client: TestClient) -> None:
     """Records without a page URL carry no link, not the source homepage."""
-    data = client.get(f"/v1/entities/{_person_id(client, 'Bach, Johann')}").json()
+    data = client.get(f"/v1/entities/{_person_id(client, 'Johann Bach')}").json()
     profession = next(c for c in data["claims"] if c["predicate"] == "has_profession")
     assert profession["source_url"] is None
 
@@ -497,7 +515,7 @@ def test_entity_detail_links_claim_objects(client: TestClient) -> None:
     r = client.get(f"/v1/entities/{jane['id']}")
     assert r.status_code == 200
     data = r.json()
-    assert data["label"] == "Doe, Jane"
+    assert data["label"] == "Jane Doe"
     profession = next(c for c in data["claims"] if c["predicate"] == "has_profession")
     assert profession["object_label"] == "soloist"
     assert profession["object_id"] is not None  # navigable to the profession entity
@@ -512,7 +530,7 @@ def test_entity_detail_reports_incoming_claims(client: TestClient) -> None:
     data = r.json()
     assert data["incoming_total"] == 2  # Doe, Jane + Multi, Person
     subjects = {c["subject_label"] for c in data["incoming"]}
-    assert subjects == {"Doe, Jane", "Multi, Person"}
+    assert subjects == {"Jane Doe", "Person Multi"}
     assert all(c["predicate"] == "has_profession" for c in data["incoming"])
 
 
@@ -603,7 +621,7 @@ def test_list_works_with_aliases_and_mention_count(client: TestClient) -> None:
     assert data["total"] == 1
     work = data["items"][0]
     assert work["canonical_title"] == "Symphony No. 5, Op. 67"
-    assert work["composer_label"] == "Beethoven, Ludwig van"
+    assert work["composer_label"] == "Ludwig van Beethoven"
     assert work["composer_id"] is not None
     assert work["mention_count"] == 2
     assert "Sinfonie Nr. 5, op. 67" in work["aliases"]
@@ -680,7 +698,7 @@ def test_work_detail_returns_metadata_aliases_and_proof(client: TestClient) -> N
     work = r.json()
     assert work["id"] == work_id
     assert work["canonical_title"] == "Symphony No. 5, Op. 67"
-    assert work["composer_label"] == "Beethoven, Ludwig van"
+    assert work["composer_label"] == "Ludwig van Beethoven"
     assert work["opus_number"] == "67"
     assert work["mention_count"] == 2
     assert work["aliases"] == ["Sinfonie Nr. 5, op. 67"]
@@ -1073,7 +1091,7 @@ def test_people_carry_recording_counts_and_sort_by_them(recordings_client: TestC
 
 
 def test_people_without_recordings_report_zero(client: TestClient) -> None:
-    jane = next(i for i in client.get("/v1/soloists").json()["items"] if i["label"] == "Doe, Jane")
+    jane = next(i for i in client.get("/v1/soloists").json()["items"] if i["label"] == "Jane Doe")
     assert jane["recording_count"] == 0
     assert jane["concert_count"] == 0
 

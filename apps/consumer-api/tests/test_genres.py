@@ -4,19 +4,18 @@ copy (SQLite, and Postgres with ``COMPOSER_TEST_POSTGRES_URL`` set)."""
 
 from collections.abc import Iterator
 from pathlib import Path
-from typing import Any, cast
+from typing import Any
 
 import pytest
 from composer_api import create_app
 from composer_gold import gold_engine, promote
 from composer_models.db import init_db
-from composer_models.normalize import display_person_label, entity_uuid, qid_key
+from composer_models.normalize import entity_uuid, qid_key
 from composer_models.testing import pg_url as pg_url
 from composer_models.testing import requires_postgres
 from composer_schema import EntityDocument, SourceClaim, WorkMentionDocument
 from composer_warehouse.derived import refresh_derived
 from composer_warehouse.testing import FakeSource, genre, ingest_source, perf_mention, person
-from fastapi import FastAPI
 from fastapi.testclient import TestClient
 from sqlalchemy import create_engine
 from sqlalchemy.orm import Session, sessionmaker
@@ -117,26 +116,19 @@ def _labels(page: dict[str, Any]) -> list[str]:
     return [item["label"] for item in page["items"]]
 
 
-def _people(client: TestClient, *labels: str) -> list[str]:
-    """``labels`` as ``client`` lists them, in label order: silver keeps the
-    surname-first labels the sources print, gold puts them in natural order."""
-    if cast(FastAPI, client.app).title == "test-gold":
-        return sorted(display_person_label(label) for label in labels)
-    return sorted(labels)
-
-
 def test_a_person_tagged_only_with_waltz_is_found_under_dance_music(client: TestClient) -> None:
     page = client.get(f"/v1/genres/{DANCE}/people").json()
-    assert _labels(page) == _people(client, "Lanner, Joseph", "Lehár, Franz", "Strauss, Johann")
+    # by surname, as ingest split the printed "Lanner, Joseph"
+    assert _labels(page) == ["Joseph Lanner", "Franz Lehár", "Johann Strauss"]
     assert page["total"] == 3
 
 
 def test_the_genre_filter_on_composers_rolls_up_too(client: TestClient) -> None:
     page = client.get("/v1/composers", params={"genre": str(DANCE)}).json()
-    assert _labels(page) == _people(client, "Lanner, Joseph", "Lehár, Franz", "Strauss, Johann")
-    assert _labels(client.get("/v1/composers", params={"genre": str(OPERA), "q": "verdi"}).json()) == _people(
-        client, "Verdi, Giuseppe"
-    )
+    assert _labels(page) == ["Joseph Lanner", "Franz Lehár", "Johann Strauss"]
+    assert _labels(client.get("/v1/composers", params={"genre": str(OPERA), "q": "verdi"}).json()) == [
+        "Giuseppe Verdi"
+    ]
 
 
 def test_facets_are_the_top_level_genres_with_subtree_person_counts(client: TestClient) -> None:
@@ -161,7 +153,7 @@ def test_genre_detail_lists_parents_and_children(client: TestClient) -> None:
 
 
 def test_a_cycle_in_the_hierarchy_terminates(client: TestClient) -> None:
-    assert _labels(client.get(f"/v1/genres/{CYCLE_B}/people").json()) == _people(client, "Cyclist, A")
+    assert _labels(client.get(f"/v1/genres/{CYCLE_B}/people").json()) == ["A Cyclist"]
     assert client.get(f"/v1/genres/{CYCLE_A}").json()["person_count"] == 1
 
 

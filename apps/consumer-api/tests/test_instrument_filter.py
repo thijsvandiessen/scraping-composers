@@ -46,22 +46,22 @@ def _labels(client: TestClient, instrument: str) -> set[str]:
 def test_a_family_matches_the_instruments_that_double_on_it(client: TestClient) -> None:
     """Asking for the oboe finds every oboist, English horn and oboe d'amore
     players included; the baroque oboe is a tradition of its own and stays out."""
-    assert _labels(client, "oboe") == {"Oboist, Modern", "Doubler, English", "Amore, Oboe"}
+    assert _labels(client, "oboe") == {"Modern Oboist", "English Doubler", "Oboe Amore"}
 
 
 def test_any_spelling_of_the_instrument_matches(client: TestClient) -> None:
     assert _labels(client, "Hobo") == _labels(client, "oboe")
-    assert _labels(client, "Klavier") == {"Pianist, Plain"}
+    assert _labels(client, "Klavier") == {"Plain Pianist"}
 
 
 def test_a_doubling_instrument_matches_only_itself(client: TestClient) -> None:
-    assert _labels(client, "english horn") == {"Doubler, English"}
-    assert _labels(client, "piccolo") == {"Flautist, Two"}
-    assert _labels(client, "flute") == {"Flautist, Two"}
+    assert _labels(client, "english horn") == {"English Doubler"}
+    assert _labels(client, "piccolo") == {"Two Flautist"}
+    assert _labels(client, "flute") == {"Two Flautist"}
 
 
 def test_a_period_instrument_matches_only_itself(client: TestClient) -> None:
-    assert _labels(client, "baroque oboe") == {"Baroque, Oboist"}
+    assert _labels(client, "baroque oboe") == {"Oboist Baroque"}
 
 
 def test_what_is_no_instrument_matches_nobody(client: TestClient) -> None:

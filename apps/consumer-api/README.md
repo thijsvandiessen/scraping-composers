@@ -10,7 +10,14 @@ uv run uvicorn composer_api:silver_app --port 8003   # staging
 ```
 
 - `GET /v1/composers` / `/v1/soloists` / `/v1/conductors` (+ `/{id}`) — searchable, paginated
-  people; `?sort=concerts` orders by concert count (each item carries `concert_count`) and
+  people, listed by surname then given name (`sort_name`, "Bach, Johann Sebastian" before
+  "Beethoven, Ludwig van" before "Brahms, Johannes"; a person with no split name, such as
+  "Josquin", files under the label). Each person, here and in `/v1/entities`, carries `label` in
+  natural order ("Cole Porter", whatever order the source printed) and its `given_name` and
+  `surname` ("Cole", "Porter"), as ingest split them (see
+  [composer-warehouse](../../packages/composer-warehouse/README.md#people-names)); both are `null`
+  for other kinds and for a name with no safe split. `GET /v1/genres/{id}/people` lists by
+  surname too. `?sort=concerts` orders by concert count (each item carries `concert_count`) and
   `?source=` filters by source; `?genre=<id>` keeps people tagged with that genre or movement
   or anything below it (see `/v1/genres`); `?instrument=` keeps people credited with an
   instrument or voice in any spelling ("oboe", "Hobo"), where an instrument others double on
@@ -85,12 +92,12 @@ SQLite file, and into Postgres when `COMPOSER_TEST_POSTGRES_URL` is set.
 
 | Area | Covers |
 | --- | --- |
-| People | Soloist, conductor and composer lists: role selection, composers picked by concerts of their works (not work count, own credits or profession) and counted and sorted by them, a person in two roles, search, pagination, the source filter, sorting by concert or recording count, invalid paging (422), detail with claims, and 404s for a missing person or the wrong role (including a composer detail for someone the composer list leaves out). |
+| People | Soloist, conductor and composer lists: role selection, composers picked by concerts of their works (not work count, own credits or profession) and counted and sorted by them, a person in two roles, search, pagination, the source filter, the default order by surname (Bach before Hensel, though "Fanny" sorts before "Johann") and the `given_name`/`surname` on list items, details and `/v1/entities`, sorting by concert or recording count, invalid paging (422), detail with claims, and 404s for a missing person or the wrong role (including a composer detail for someone the composer list leaves out). |
 | Provenance | `source_url` pointing at the record page, or `null` (never the homepage) when the record has none, in silver and after promotion. |
 | Entities and stats | Search across kinds, the kind filter, random sampling, linked claim objects, incoming claims, 404s, and dataset counts. |
 | Works and mentions | Works with aliases and mention counts, search by composer, the source filter, work detail with proof and its premiere date and place, identifiers, Wikidata id and part/derived links in gold, the review queue with its candidate, and a composer's works with concert and catalogue proof. |
 | Concerts and recordings | Lists newest first with summaries, search by participant and source, details with participants, programme and works, and a person's concerts and recordings. |
-| Genres (`test_genres.py`) | Roll-up through `subclass_of` in silver, gold on SQLite and gold on Postgres: a person tagged only with "waltz" found under "dance music" (by the genre's people and by `/v1/composers?genre=`), a legacy label-only tag counting, facet person counts per kind, parents and children, a cycle terminating, and 404s for an unknown genre or a person id. |
+| Genres (`test_genres.py`) | Roll-up through `subclass_of` in silver, gold on SQLite and gold on Postgres: a person tagged only with "waltz" found under "dance music" (by the genre's people and by `/v1/composers?genre=`, both listed by surname), a legacy label-only tag counting, facet person counts per kind, parents and children, a cycle terminating, and 404s for an unknown genre or a person id. |
 | Ensembles (`test_ensembles.py`) | Silver listing every spelling with the anchor's type and city, a name-derived type, `anchored=false` sorted by appearances, the `anchored`/`type` filters, the detail's aliases, MusicBrainz id and claims, gold holding one ensemble per anchor with both spellings' concerts, 404s and an invalid sort. |
 | Connections | `/v1/entities/{id}/connections`: a composer reaching its performers and the reverse, the works that prove an edge, stage partners, a person reaching their birthplace, and the exclusions — no self-link, no profession hub, `min_weight` dropping one-off pairings. Budgets: `per_relation` as a hard cap, `per_relation` unset reserving a share then filling by rank, `limit` capping the whole graph, and the relation filter. Ranking: `weight` unable to separate two equal edges where `affinity` demotes the most-performed, affinity holding for a composer who also performs, a neighbour linked by several claims collapsing to one node, and a place ranked by its people's reach. Errors: 422 for an unknown `rank`, 404 for an unknown entity, 503 without a snapshot. These go through Neo4j and the snapshot, as in production, and need `COMPOSER_TEST_NEO4J_URL`. Hand-seeded snapshots, which always run, cover both rankings over the stored scores, `total` counting edges the pool dropped, `min_weight`, a claim relation filter naming the claim asked for, the budgets, and an entity missing from the snapshot having no neighbours. |
 | Instruments (`test_instrument_filter.py`) | `/v1/soloists?instrument=`: a family matching the instruments that double on it but not the period one, any spelling matching the same people, a doubling or period instrument matching only itself, a credit naming two instruments found under both, and a role or unknown word matching nobody. |

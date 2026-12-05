@@ -95,18 +95,18 @@ def test_derive_concerts_groups_and_resolves(session: Session) -> None:
     assert len(first.works) == 2  # both mentions of that evening grouped
     assert {p.name for p in first.participants} == {"Beinum, Eduard van"}
 
-    beinum = session.scalars(select(Entity).where(Entity.label == "Beinum, Eduard van")).one()
+    beinum = session.scalars(select(Entity).where(Entity.label == "Eduard van Beinum")).one()
     assert first.participants[0].entity_id == beinum.id
 
     # natural-order conductor name resolves to the surname-first entity
     rattle_concert = next(c for c in concerts if c.url is not None)
-    rattle = session.scalars(select(Entity).where(Entity.label == "Rattle, Sir Simon")).one()
+    rattle = session.scalars(select(Entity).where(Entity.label == "Sir Simon Rattle")).one()
     by_role = {p.role: p for p in rattle_concert.participants}
     assert by_role["conductor"].entity_id == rattle.id
     assert rattle_concert.season == "2008/09"
 
     # soloists are participants too, with their discipline and entity link
-    matthews = session.scalars(select(Entity).where(Entity.label == "Matthews, Sally")).one()
+    matthews = session.scalars(select(Entity).where(Entity.label == "Sally Matthews")).one()
     assert by_role["soloist"].name == "Sally Matthews"
     assert by_role["soloist"].discipline == "soprano"
     assert by_role["soloist"].entity_id == matthews.id
@@ -362,9 +362,9 @@ def test_derive_concerts_counts_each_composers_concerts(session: Session) -> Non
     }
     # Beethoven: three mentions on two concerts
     assert counts == {
-        "Beethoven, Ludwig van": (2, 0, 2),
+        "Ludwig van Beethoven": (2, 0, 2),
         "Robert Schumann": (1, 0, 1),
-        "Verdi, Giuseppe": (1, 0, 1),
+        "Giuseppe Verdi": (1, 0, 1),
     }
 
 

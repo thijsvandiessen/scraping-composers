@@ -102,7 +102,7 @@ def test_entity_claims_attributes_each_value_to_its_source(session: Session) -> 
     _ingest_two_sources_disagreeing(session)
 
     ((entity, rows),) = entity_claims(session, "Abert, Johann Joseph")
-    assert entity.label == "Abert, Johann Joseph"  # deduped to one entity
+    assert entity.label == "Johann Joseph Abert"  # deduped to one entity
 
     born = [(value, source) for predicate, value, _obj, source, _rec in rows if predicate == "born_on"]
     assert born == [("1832", "concertgebouw_archive"), ("1832-09-20", "wikidata")]
@@ -760,7 +760,7 @@ def test_cmd_fetch_then_load_round_trip(tmp_path: Path, monkeypatch: pytest.Monk
     factory = init_db(get_engine(db_url))
     with factory() as session:
         entity = session.scalars(select(Entity).where(Entity.kind == "person")).one()
-        assert entity.label == "Bach, Johann Sebastian"
+        assert entity.label == "Johann Sebastian Bach"
 
 
 def test_cmd_fetch_returns_1_on_source_failure(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -803,7 +803,7 @@ def test_cmd_load_default_unions_all_loadable_runs_including_failed(
     with factory() as session:
         labels = session.scalars(select(Entity.label).where(Entity.kind == "person")).all()
         # the completed run's record, plus what the crashed run flushed before it crashed
-        assert set(labels) == {"Bach, Johann Sebastian", "Mozart"}
+        assert set(labels) == {"Johann Sebastian Bach", "Mozart"}
 
 
 def test_cmd_load_default_unions_unique_records_across_completed_runs(
@@ -851,7 +851,7 @@ def test_cmd_load_default_unions_unique_records_across_completed_runs(
     with factory() as session:
         labels = set(session.scalars(select(Entity.label).where(Entity.kind == "person")).all())
         # Bach only ever appeared in run 1, but is still present
-        assert labels == {"Bach, Johann Sebastian", "Mozart", "Haydn"}
+        assert labels == {"Johann Sebastian Bach", "Mozart", "Haydn"}
         # Mozart's external_id was seen in both runs -> one record, not two
         assert session.scalar(select(func.count()).select_from(EntityRecord)) == 3
 
@@ -896,7 +896,7 @@ def test_cmd_rebuild_silver_replays_bucket(
     factory = init_db(get_engine(db_url))
     with factory() as session:
         entity = session.scalars(select(Entity).where(Entity.kind == "person")).one()
-        assert entity.label == "Bach, Johann Sebastian"
+        assert entity.label == "Johann Sebastian Bach"
 
 
 def test_cmd_rebuild_silver_replays_every_bucket_source_with_production_identity(
@@ -992,7 +992,7 @@ def test_cmd_claims_prints_entity_and_claims(tmp_path: Path, capsys: pytest.Capt
     rc = cmd_claims(_ns(database_url=db_url, name="Bach", kind=None, predicate=None, source=None, limit=10))
     assert rc == 0
     out = capsys.readouterr().out
-    assert "Bach, Johann Sebastian" in out
+    assert "Johann Sebastian Bach" in out
     assert "born_on" in out
     assert "1685-03-21" in out
 
@@ -1234,7 +1234,7 @@ def test_cmd_export_kumu_writes_a_blueprint(tmp_path: Path, capsys: pytest.Captu
     assert rc == 0
     blueprint = json.loads(out.read_text())
     labels = {element["label"] for element in blueprint["elements"]}
-    assert labels == {"Beinum, Eduard van", "Beethoven, Ludwig van"}
+    assert labels == {"Eduard van Beinum", "Ludwig van Beethoven"}
     assert blueprint["connections"][0]["type"] == "performed"
     assert "kumu blueprint written to" in capsys.readouterr().out
 
@@ -1308,7 +1308,7 @@ def test_cmd_dedupe_persons_recluster_only_rebuilds_links_without_scoring(
         linked = session.scalars(
             select(Entity).where(Entity.kind == "person", Entity.canonical_entity_id.is_not(None))
         ).all()
-        assert [e.label for e in linked] == ["Bach, J.S."]
+        assert [e.label for e in linked] == ["J.S. Bach"]
 
 
 @pytest.mark.parametrize("command", ["load", "process"])

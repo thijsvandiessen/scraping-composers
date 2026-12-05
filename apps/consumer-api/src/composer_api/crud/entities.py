@@ -110,6 +110,8 @@ def get_entity(db: Session, entity_id: uuid.UUID) -> EntityDetail:
     return EntityDetail(
         id=entity.id,
         label=entity.label,
+        given_name=entity.given_name,
+        surname=entity.surname,
         kind=entity.kind,
         created_at=entity.created_at,
         canonical_entity_id=entity.canonical_entity_id,

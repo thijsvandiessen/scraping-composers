@@ -31,13 +31,11 @@ Promotion applies three curation rules:
    never takes in a person — a work entity's `composed_by` or `arranged_by` does
    not bring back someone rule 1 dropped.
 
-A person keeps silver's id and key but is labelled in natural order: library
-sources print "Porter, Cole", and gold shows "Cole Porter"
-(`composer_models.normalize.display_person_label`). Only a label with one
-comma and nothing else on it is turned round; a generational suffix ("Easley
-Blackwood, Jr."), a title ("Robert, Graf von Gallenberg"), a qualifier or a
-list of two people keeps the label as printed. Silver keeps the printed label,
-because the person model reads the comma as the end of the surname.
+A person comes over with the name parts silver split at ingest (see
+[composer-warehouse](../composer-warehouse/README.md#people-names)): its
+natural-order label ("Cole Porter", where the source printed "Porter, Cole"),
+`given_name`, `surname`, `sort_name` ("Porter, Cole") and `name_source`.
+Promotion changes none of them.
 
 Being *listed* by a source is deliberately not evidence. Archives publish full
 artist and ensemble indexes, and taking those at face value is what filled gold
@@ -121,7 +119,7 @@ Silver is the in-memory SQLite fixture from `composer_warehouse.testing`;
 
 | File | Covers |
 | --- | --- |
-| `test_promote.py` | The three rules together and each one switched off; rule 1's concert, recording, composer and sitelink thresholds; ensembles needing their own credit; a venue kept with its city though nothing points at it; an anchored ensemble collapsing into one with its type, home city and its spellings' records; re-pointing claims, mentions and concert participants to canonicals, a claim's qualifiers moving with it and claims differing only in them both kept; copying derived concerts and recordings; recomputing a composer's programme counts across their spellings; a work's premiere date, place and source surviving promotion; work identifiers and links copied as they are; keeping work claims and instrumentation reached through a composer; a publisher's work entity kept through its link to the work, with its instrumentation, record and `work_entities` row, without bringing back an arranger rule 1 dropped; claims between entities rule 3 already kept (a place's `in_country`, a genre's `subclass_of` between two genres one person has); a genre's `subclass_of` chain surviving, and a label-only genre collapsing onto its QID entity; the language a source stated kept on records and mentions; a person's surname-first label shown in natural order under the same id and key, other kinds and a suffixed name left as printed; the manifest (with its phases, the caller's `refresh_derived` passes included) and re-running. |
+| `test_promote.py` | The three rules together and each one switched off; rule 1's concert, recording, composer and sitelink thresholds; ensembles needing their own credit; a venue kept with its city though nothing points at it; an anchored ensemble collapsing into one with its type, home city and its spellings' records; re-pointing claims, mentions and concert participants to canonicals, a claim's qualifiers moving with it and claims differing only in them both kept; copying derived concerts and recordings; recomputing a composer's programme counts across their spellings; a work's premiere date, place and source surviving promotion; work identifiers and links copied as they are; keeping work claims and instrumentation reached through a composer; a publisher's work entity kept through its link to the work, with its instrumentation, record and `work_entities` row, without bringing back an arranger rule 1 dropped; claims between entities rule 3 already kept (a place's `in_country`, a genre's `subclass_of` between two genres one person has); a genre's `subclass_of` chain surviving, and a label-only genre collapsing onto its QID entity; the language a source stated kept on records and mentions; a person's name parts (natural-order label, given name, surname, sort name) carried under silver's id and key, a suffixed name and a place left unsplit; the manifest (with its phases, the caller's `refresh_derived` passes included) and re-running. |
 | `test_promote_properties.py` | Properties (Hypothesis) over a generated silver, ingested from a few sources drawing on a fixed vocabulary of composers, titles, performers, ensembles, places and concert and recording payloads, then deduped and derived: promoting twice gives the same gold by content and leaves the graph snapshot empty; every gold entity, claim, work, mention, concert and recording traces back to silver, re-pointed at its canonical, with no duplicate person or ensemble and no folded work as a row of its own; concert and recording ids (`event_uuid`) are silver's and survive a re-derive and another promote. |
 | `test_promote_postgres.py` | Postgres only: the gold schema swap and its manifest, readers following the swap, usable sequences after promotion, and refusing to read silver mid-rebuild. |
 | `test_rule1_config.py` | Loading and writing `rule1_config.json`: round-trips, defaults for missing fields, and falling back on a missing or malformed file. |

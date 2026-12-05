@@ -6,6 +6,7 @@ from typing import Any
 from composer_models import Entity, RawWorkMention, Source, Work, WorkEntity
 from composer_schema import EntityDocument, SourceClaim
 from composer_warehouse.derived import refresh_derived
+from composer_warehouse.persons.corpus import printed_name
 from composer_warehouse.testing import FakeSource, ingest_source, mention, perf_mention
 from composer_warehouse.works.entities import link_work_entities
 from composer_warehouse.works.merge import merge_works
@@ -154,7 +155,7 @@ def test_a_folded_works_links_go_with_it_and_return_on_the_merged_work(session: 
     link_work_entities(session)
     folded = session.scalars(select(WorkEntity.work_id)).one()
 
-    entities = {e.label: e for e in session.scalars(select(Entity).where(Entity.kind == "person"))}
+    entities = {printed_name(e): e for e in session.scalars(select(Entity).where(Entity.kind == "person"))}
     entities["Mozart"].canonical_entity_id = entities[mozart].id
     session.commit()
     merge_works(session)

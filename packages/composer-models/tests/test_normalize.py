@@ -5,15 +5,12 @@ from composer_models.normalize import (
     MAX_KEY_CHARS,
     QID_KEYED_KINDS,
     dedup_key,
-    display_person_label,
     entity_key,
     entity_uuid,
     event_uuid,
     qid_key,
     wikidata_id,
 )
-from hypothesis import example, given
-from hypothesis import strategies as st
 
 
 @pytest.mark.parametrize(
@@ -163,49 +160,3 @@ def test_an_ensemble_with_a_qid_is_keyed_on_the_qid_alone() -> None:
     assert entity_key("ensemble", "Wiener Philharmoniker", "Q900001") == "wikidata:Q900001"
     assert entity_key("ensemble", "Vienna Philharmonic", "Q900001") == qid_key("Q900001")
     assert entity_key("ensemble", "The Vienna Philharmonic") == "the vienna philharmonic"
-
-
-@pytest.mark.parametrize(
-    ("label", "expected"),
-    [
-        ("Porter, Cole", "Cole Porter"),
-        ("Beethoven, Ludwig van", "Ludwig van Beethoven"),
-        ("Maxwell Davies, Sir Peter", "Sir Peter Maxwell Davies"),
-        ("Hopkins Jr., John Henry", "John Henry Hopkins Jr."),  # the suffix is the surname's
-        ("Strauss sr, Johann", "Johann Strauss sr"),
-        ("Borovsky, I.", "I. Borovsky"),  # a lone "I." is an initial, not a numeral
-        ("Carroll, Earl", "Earl Carroll"),  # a rank word alone is a given name
-        ("Klezmer Conservatory Band, The", "The Klezmer Conservatory Band"),
-        (", Jan Rijspoort", "Jan Rijspoort"),  # an empty side just goes
-        ("ACT,", "ACT"),
-        # the comma means something else: left as printed
-        ("Easley Blackwood, Jr.", "Easley Blackwood, Jr."),
-        ("Thibaut, IV", "Thibaut, IV"),
-        ("Robert, Graf von Gallenberg", "Robert, Graf von Gallenberg"),
-        ("Ferdinand III, Holy Roman Emperor", "Ferdinand III, Holy Roman Emperor"),
-        ("Johann Strauß II., Josef Strauß", "Johann Strauß II., Josef Strauß"),  # two people
-        ("Strauss, Johann, II", "Strauss, Johann, II"),
-        ("Erslev, Emil (?)", "Erslev, Emil (?)"),
-        ('Wiggins, Thomas "Blind Tom"', 'Wiggins, Thomas "Blind Tom"'),
-        ("Leisentrit, Johann / Quack, Erhard", "Leisentrit, Johann / Quack, Erhard"),
-        ("Ludwig van Beethoven", "Ludwig van Beethoven"),
-        (",", ","),
-    ],
-)
-def test_display_person_label(label: str, expected: str) -> None:
-    assert display_person_label(label) == expected
-
-
-@given(st.text())
-@example("Porter, Cole")
-@example("  Mozart,   Wolfgang  Amadeus ")
-@example(", ")
-def test_display_person_label_keeps_the_key_and_settles(label: str) -> None:
-    """Gold shows the natural-order label under the id silver minted from the
-    printed one, so the two must key alike; and a label already turned round
-    stays as it is."""
-    shown = display_person_label(label)
-    assert dedup_key(shown) == dedup_key(label)
-    assert display_person_label(shown) == shown
-    if "," not in label:
-        assert shown == label

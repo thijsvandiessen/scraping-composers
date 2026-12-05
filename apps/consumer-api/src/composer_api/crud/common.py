@@ -3,7 +3,7 @@ import uuid
 from typing import cast
 
 from composer_models import Claim, Entity, EntityRecord, Source
-from sqlalchemy import select
+from sqlalchemy import ColumnElement, func, select
 from sqlalchemy.orm import Session, aliased
 
 from ..schemas import ClaimOut
@@ -42,6 +42,15 @@ def deep_link(url: str | None, base_url: str | None) -> str | None:
     if not url or (base_url and url.rstrip("/") == base_url.rstrip("/")):
         return None
     return url
+
+
+def by_name() -> ColumnElement[str]:
+    """The order people are listed in: by surname, then given name ("Bach,
+    Johann Sebastian" before "Beethoven, Ludwig van" before "Brahms,
+    Johannes"), as ingest filed them in ``sort_name``. A person with no split
+    name ("Josquin") files under the label. Case-blind, so a printed "van den
+    Horst, Anthon" files with the other V's."""
+    return func.lower(func.coalesce(Entity.sort_name, Entity.label))
 
 
 def outgoing_claims(db: Session, entity_id: uuid.UUID) -> list[ClaimOut]:

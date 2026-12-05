@@ -5,6 +5,7 @@ from datetime import datetime
 
 from composer_models import Entity, Source
 from composer_models.normalize import entity_key, entity_uuid
+from composer_models.person_names import NameParts, split_person_label
 from composer_schema import resolve_entity_kind
 from composer_schema.spelling import apply_bracketed_spellings
 from sqlalchemy import select, update
@@ -116,6 +117,10 @@ def get_or_create_entity(
     (see :func:`~composer_models.normalize.entity_key`). A person's label is
     cleaned first (:func:`clean_person_label`), and one that still carries
     markup or a URL is logged, not dropped, so a new source's shape is noticed.
+
+    A new person is stored with its name split (:func:`person_name_columns`):
+    labelled in natural order, "Porter, Cole" as "Cole Porter", under the key
+    the printed label gives, which is the same key.
     """
     if kind == "person":
         label = clean_person_label(label)
@@ -126,9 +131,21 @@ def get_or_create_entity(
         if kind == "person" and _NOISE.search(label):
             log.warning("person label still carries markup or a URL: %r", label)
         entity_id = entity_uuid(kind, key)
-        session.add(Entity(id=entity_id, kind=kind, dedup_key=key, label=label))
+        columns = person_name_columns(split_person_label(label)) if kind == "person" else {"label": label}
+        session.add(Entity(id=entity_id, kind=kind, dedup_key=key, **columns))
         cache[(kind, key)] = entity_id
     return entity_id
+
+
+def person_name_columns(parts: NameParts) -> dict[str, str | None]:
+    """The :class:`~composer_models.Entity` columns that hold a person's name."""
+    return {
+        "label": parts.label,
+        "given_name": parts.given_name,
+        "surname": parts.surname,
+        "sort_name": parts.sort_name,
+        "name_source": parts.source,
+    }
 
 
 def flush_entity_timestamps(

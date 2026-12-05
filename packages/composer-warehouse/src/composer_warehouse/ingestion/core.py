@@ -6,11 +6,18 @@ from collections.abc import Iterator
 from datetime import datetime
 
 from composer_models import Claim, Entity, EntityRecord, IngestRun, RawWorkMention, Source, utcnow
-from composer_schema import EntityDocument, WorkMentionDocument, encode_qualifiers
+from composer_models.person_names import split_person_label
+from composer_schema import EntityDocument, WorkMentionDocument, encode_qualifiers, resolve_entity_kind
 from sqlalchemy import update
 from sqlalchemy.orm import Session
 
-from .entities import flush_entity_timestamps, get_or_create_entity, is_placeholder_person
+from .entities import (
+    clean_person_label,
+    flush_entity_timestamps,
+    get_or_create_entity,
+    is_placeholder_person,
+    person_name_columns,
+)
 from .mentions import (
     add_work_identifiers,
     add_work_title_alias,
@@ -195,9 +202,16 @@ def _ingest_entity_record(state: IngestState, record: EntityDocument, now: datet
             # updating them here would desync id from dedup_key and break
             # future dedup lookups. This does not fix dedup against a
             # differently-spelled existing entity.
-            state.session.execute(
-                update(Entity).where(Entity.id == existing_entity_id).values(label=record.name)
+            # A person's new name is cleaned and split as at creation (see
+            # get_or_create_entity), so the rename cannot bring back the
+            # surname-first form or the markup creation strips.
+            cleaned = clean_person_label(record.name) if record.kind == "person" else record.name
+            renamed = (
+                person_name_columns(split_person_label(cleaned))
+                if resolve_entity_kind(record.kind, cleaned) == "person"
+                else {"label": record.name}
             )
+            state.session.execute(update(Entity).where(Entity.id == existing_entity_id).values(**renamed))
             state.edited_entity_ids.add(existing_entity_id)
     state.session.execute(update(EntityRecord).where(EntityRecord.id == existing_id).values(**values))
     if existing_entity_id is not None:
