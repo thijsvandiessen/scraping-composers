@@ -236,8 +236,10 @@ Most sources are tested in three layers, one file each:
 | `wikidata_instrumentation` | `test_wikidata_instrumentation.py` covers all three: a symphony's parts with counts only included, a concerto's soloist and orchestra, a soloist role, a short list of forces, an ensemble and its members, combination categories, the three parts-list signals, unknown labels kept, quantities, collaborations, unnameable works | | |
 
 `test_base.py` covers what every source shares: the session carries the
-adapter's manners (including its pacing floor), the mirror's lifetime follows the cadence, and every
-`REGISTRY` entry has the same shape.
+adapter's manners (including its pacing floor), the mirror's lifetime follows the cadence, every
+`REGISTRY` entry has the same shape, and the User-Agent: every `wikidata*` source identifies as a
+bot to Wikimedia, Classicapedia does so only on its Wikipedia and Wikidata requests, and a
+non-Wikimedia source (IMSLP) keeps the shared one.
 
 `test_wikidata_language.py` covers the label language every Wikidata adapter
 passes on: `en` and `mul` labels, none for an echoed QID, a place keeping the

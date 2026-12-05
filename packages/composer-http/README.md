@@ -4,7 +4,17 @@ The HTTP layer every scraper fetches through:
 
 - `__init__.py` — the polite User-Agent (a reachable contact email from
   `SCRAPER_CONTACT_EMAIL` is required before anything is fetched), client
-  construction, and retry with backoff that honours `Retry-After`.
+  construction, and retry with backoff that honours `Retry-After`. Every
+  source shares `composer-ingest/0.1 (research; <contact>)`, except that a
+  request to a Wikimedia host (`*.wikidata.org`, `*.wikipedia.org`,
+  `*.wikimedia.org` and the other projects) goes out as
+  `composer-ingest-bot/0.1 (research; <contact>) httpx/<version>`, the form
+  [Wikimedia's User-Agent policy](https://foundation.wikimedia.org/wiki/Policy:Wikimedia_Foundation_User-Agent_Policy)
+  asks of bots. `new_client` picks it per request, so an adapter that talks to
+  both kinds of host (Classicapedia) is a bot only to Wikimedia. The shared one
+  stays bot-free because a "bot" token can trip the firewalls of the commercial
+  sites that use it. WDQS rate-limits per User-Agent and IP, so the bot one
+  is its own rate-limit identity there.
 - `deadline.py` — `DeadlineTransport`, which `new_client` installs: the client's
   `timeout` is also a total wall-clock deadline per request. httpx's own
   timeouts bound each socket operation, so a server trickling a byte at a time
@@ -41,7 +51,7 @@ uv run --directory packages/composer-http pytest --rootdir . --cov=composer_http
 
 | File | Covers |
 | --- | --- |
-| `test_http.py` | Retry and backoff (including `Retry-After`), the contact email requirement, the User-Agent and client options, and `get_text`/`get_json` retrying error statuses and undecodable bodies. |
+| `test_http.py` | Retry and backoff (including `Retry-After`), the contact email requirement, the User-Agent (the bot-flagged Wikimedia one, which hosts count as Wikimedia, a request to Wikimedia getting it and any other host the shared one, a caller's own User-Agent left alone) and client options, and `get_text`/`get_json` retrying error statuses and undecodable bodies. |
 | `test_deadline.py` | The total deadline, against a real local server trickling one byte every 0.3s under a 1s deadline: a trickled body, trickled headers and a `client.stream` body all fail at the deadline; each request gets a fresh one; `get_text` retries the expiry and a `SourceSession` carries on after it; httpx's per-read timeout still fires on its own. |
 | `test_pacing.py` | The pacer: a streak shortens the pause by one step down to the floor, no floor means never faster but a backoff still recovers, pushback doubles up to the ceiling and restarts the streak, a backed-off pause halves per streak back to its start (60 s to 1 s in about sixty responses) but no lower, and a latency spike breaks the streak. Hypothesis properties over generated response histories: the pause never leaves its bounds; a clean response never slows it and pushback exactly doubles it (capped); a steady host buys at most one step of speed per streak below its start; and a steady host always brings the pace back to the floor (pinned: the 3-backoff Bärenreiter run that never recovered). |
 | `test_session.py` | `SourceSession`: request spacing, adaptive pacing (speeding up to the floor, 429/5xx/timeouts doubling it, a `Retry-After` waited out once rather than kept as the pace and recovered from within fifty responses, 404s and mirror hits leaving it alone, the pace in the summary), mirror hits costing no pause, the validator keeping error pages out, max age, POST fingerprints, `try_get_text`, JSON mirroring, the run summary, and closing the client. |

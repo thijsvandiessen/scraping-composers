@@ -4,7 +4,7 @@ Two things every per-source adapter (:mod:`composer_scrapers`) needs:
 
 * the **contact identity** advertised to the sites we fetch — a User-Agent
   naming a reachable human, which is the whole of politeness as far as those
-  sites can see;
+  sites can see (Wikimedia hosts get a bot-flagged variant their policy asks for);
 * **retrying a request**, since every API here rate-limits or flakes eventually,
   each attempt bounded by a total deadline (:mod:`composer_http.deadline`).
 
@@ -31,6 +31,7 @@ from .session import SourceSession, Validator, parse_json_object
 __all__ = [
     "DEFAULT_RETRIES",
     "DEFAULT_TIMEOUT_S",
+    "WIKIMEDIA_DOMAINS",
     "DeadlineTransport",
     "Pacer",
     "PageCache",
@@ -41,11 +42,13 @@ __all__ = [
     "contact_email",
     "get_json",
     "get_text",
+    "is_wikimedia_host",
     "new_client",
     "open_page_cache",
     "parse_json_object",
     "request_fingerprint",
     "user_agent",
+    "wikimedia_user_agent",
 ]
 
 DEFAULT_RETRIES = 3
@@ -83,6 +86,43 @@ def user_agent() -> str:
     return f"composer-ingest/0.1 (research; {contact_email()})"
 
 
+#: Registrable domains the Wikimedia Foundation serves its projects and APIs from
+#: (``query.wikidata.org``, ``de.wikipedia.org``, ``upload.wikimedia.org``, ...).
+WIKIMEDIA_DOMAINS = frozenset(
+    {
+        "mediawiki.org",
+        "wikibooks.org",
+        "wikidata.org",
+        "wikifunctions.org",
+        "wikimedia.org",
+        "wikinews.org",
+        "wikipedia.org",
+        "wikiquote.org",
+        "wikisource.org",
+        "wikiversity.org",
+        "wikivoyage.org",
+        "wiktionary.org",
+    }
+)
+
+
+def is_wikimedia_host(host: str) -> bool:
+    """Whether *host* is a Wikimedia project or API host (any subdomain of :data:`WIKIMEDIA_DOMAINS`)."""
+    host = host.lower().rstrip(".")
+    return any(host == domain or host.endswith(f".{domain}") for domain in WIKIMEDIA_DOMAINS)
+
+
+def wikimedia_user_agent() -> str:
+    """User-Agent for Wikimedia hosts, in the form their User-Agent policy asks of bots.
+
+    ``<client>/<version> (<contact>) <library>/<version>``, with "bot" in the
+    client name (https://foundation.wikimedia.org/wiki/Policy:Wikimedia_Foundation_User-Agent_Policy).
+    Only Wikimedia gets it: the shared :func:`user_agent` stays bot-free, because
+    a "bot" token can trip the firewalls of the commercial sites that share it.
+    """
+    return f"composer-ingest-bot/0.1 (research; {contact_email()}) httpx/{httpx.__version__}"
+
+
 def browser_user_agent() -> str:
     """Browser-style User-Agent for PDF hosts that reject non-browser agents."""
     return f"Mozilla/5.0 (compatible; composer-ingest/0.1; research; {contact_email()})"
@@ -101,9 +141,25 @@ def new_client(
 
     *headers* is merged over the User-Agent, so a source that needs its own
     header (``Accept-Language``, say) does not have to rebuild the identity.
+
+    A request to a Wikimedia host (:func:`is_wikimedia_host`) goes out with
+    :func:`wikimedia_user_agent` instead of the shared one. It is chosen per
+    request, not per client, because one adapter can talk to both kinds of host
+    (Classicapedia resolves its links through Wikipedia and Wikidata). A
+    User-Agent the caller sets in *headers* is left alone.
     """
-    merged = {"User-Agent": user_agent(), **(headers or {})}
-    return httpx.Client(headers=merged, timeout=timeout, transport=DeadlineTransport(timeout))
+    shared = user_agent()
+    merged = {"User-Agent": shared, **(headers or {})}
+    client = httpx.Client(headers=merged, timeout=timeout, transport=DeadlineTransport(timeout))
+    if client.headers["User-Agent"] == shared:
+        bot = wikimedia_user_agent()
+
+        def identify(request: httpx.Request) -> None:
+            if request.headers.get("User-Agent") == shared and is_wikimedia_host(request.url.host):
+                request.headers["User-Agent"] = bot
+
+        client.event_hooks["request"].append(identify)
+    return client
 
 
 def call_with_retries(
