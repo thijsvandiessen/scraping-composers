@@ -23,6 +23,7 @@ from typing import TYPE_CHECKING
 from composer_models.normalize import dedup_key
 from sqlalchemy.orm import Session
 
+from .build import Phases, timed
 from .ensembles import AnchorStats, anchor_ensembles, ensemble_match_key
 from .genres import GenreLinkStats, link_label_genres
 from .places import LinkPlacesStats, link_places
@@ -74,19 +75,30 @@ class DerivedStats:
     recordings: DeriveRecordingsStats
 
 
-def refresh_derived(session: Session) -> DerivedStats:
-    """Run every derivation pass over silver, in dependency order."""
+def refresh_derived(session: Session, phases: Phases | None = None) -> DerivedStats:
+    """Run every derivation pass over silver, in dependency order.
+
+    With ``phases``, each pass is timed as ``derived.<pass>``.
+    """
     from .concerts import derive_concerts
     from .recordings import derive_recordings
 
-    places = link_places(session)
-    genres = link_label_genres(session)
-    ensembles = anchor_ensembles(session)
-    merged = merge_works(session)
-    works = link_works(session)
-    work_entities = link_work_entities(session)
-    concerts = derive_concerts(session)
-    recordings = derive_recordings(session)
+    with timed(phases, "derived.link_places"):
+        places = link_places(session)
+    with timed(phases, "derived.link_genres"):
+        genres = link_label_genres(session)
+    with timed(phases, "derived.anchor_ensembles"):
+        ensembles = anchor_ensembles(session)
+    with timed(phases, "derived.merge_works"):
+        merged = merge_works(session)
+    with timed(phases, "derived.link_works"):
+        works = link_works(session)
+    with timed(phases, "derived.link_work_entities"):
+        work_entities = link_work_entities(session)
+    with timed(phases, "derived.concerts"):
+        concerts = derive_concerts(session)
+    with timed(phases, "derived.recordings"):
+        recordings = derive_recordings(session)
     return DerivedStats(
         places=places,
         genres=genres,

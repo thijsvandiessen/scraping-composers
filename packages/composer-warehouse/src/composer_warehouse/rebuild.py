@@ -48,7 +48,7 @@ from composer_models.db import get_engine, init_db
 from sqlalchemy import Engine, inspect, select
 from sqlalchemy.orm import Session
 
-from .build import BuildTarget, build_target, run_build
+from .build import BuildTarget, Phases, build_target, run_build
 from .derived import refresh_derived
 from .ingestion import ingest_documents, new_work
 from .persons import dedupe_persons
@@ -225,7 +225,7 @@ def replayable_sources(bucket: Bucket) -> list[tuple[str, list[str]]]:
     The source list is the bucket's own (``list_sources``), so crawl-config
     sources — which have no adapter to look up — are replayed like any other.
     Each gets *all* of its loadable ``documents`` runs rather than the latest
-    one, matching what ``process`` and the admin API already do: ingestion is
+    one, matching what ``load`` and the admin API already do: ingestion is
     idempotent per external_id, so the union is every unique record ever seen.
     The ``kind`` filter is what makes that safe — a crawl source's newest
     snapshot is often raw ``pages``, which ``deserialize_document`` refuses.
@@ -261,19 +261,26 @@ def require_replayable_sources(bucket: Bucket) -> list[tuple[str, list[str]]]:
     return sources
 
 
-def _replay(
-    engine: Engine,
-    bucket: Bucket,
-    sources: Sequence[tuple[str, list[str]]],
-    base_url_for: Callable[[str], str],
-    decisions: tuple[Sequence[PersonDecision], Sequence[WorkDecision]],
-) -> RebuildStats:
-    """Build a complete silver database on ``engine`` from ``sources`` in the bucket.
+@dataclass(frozen=True)
+class _Replay:
+    """What one rebuild replays, and where it times its phases."""
 
-    ``decisions`` are the human review decisions to re-apply, as
-    :func:`collect_decisions` returns them.
+    bucket: Bucket
+    sources: Sequence[tuple[str, list[str]]]
+    base_url_for: Callable[[str], str]
+    #: The human review decisions to re-apply, as :func:`collect_decisions` returns them.
+    decisions: tuple[Sequence[PersonDecision], Sequence[WorkDecision]]
+    phases: Phases
+
+
+def _replay(engine: Engine, plan: _Replay) -> RebuildStats:
+    """Build a complete silver database on ``engine`` from the plan's sources in the bucket.
+
+    Each source's load is timed as ``load.<source>``, and every pass after it
+    under its own name.
     """
-    person_decisions, work_decisions = decisions
+    bucket, sources, base_url_for, phases = plan.bucket, plan.sources, plan.base_url_for, plan.phases
+    person_decisions, work_decisions = plan.decisions
     if engine.dialect.name != "sqlite":
         # init_db only creates tables on SQLite. Build the staging schema from
         # the models and stamp it at head, so what the swap promotes looks
@@ -287,17 +294,21 @@ def _replay(
         for name, run_ids in sources:
             log.info("replaying %s: %d run(s) %s", name, len(run_ids), ", ".join(run_ids))
             records = iter_all_from_bucket(name, run_ids, bucket)
-            run = ingest_documents(session, name, base_url_for(name), records)
+            with phases.phase(f"load.{name}"):
+                run = ingest_documents(session, name, base_url_for(name), records)
             if run.status != "completed":
                 raise RuntimeError(f"replaying {name} ({', '.join(run_ids)}) failed: {run.error}")
             replayed += 1
             seen += run.records_seen
             new += run.records_new
 
-        person_applied, person_dropped = _apply_person_decisions(session, person_decisions)
-        deduped = dedupe_persons(session)
-        work_applied, work_dropped = _apply_work_decisions(session, work_decisions)
-        derived = refresh_derived(session)
+        with phases.phase("person_decisions"):
+            person_applied, person_dropped = _apply_person_decisions(session, person_decisions)
+        with phases.phase("dedupe_persons"):
+            deduped = dedupe_persons(session)
+        with phases.phase("work_decisions"):
+            work_applied, work_dropped = _apply_work_decisions(session, work_decisions)
+        derived = refresh_derived(session, phases=phases)
 
     return RebuildStats(
         sources_replayed=replayed,
@@ -369,6 +380,7 @@ def rebuild_silver(
         return ""
 
     resolve = base_url_for if base_url_for is not None else _no_base_url
-    stats = run_build(target, lambda engine: _replay(engine, bucket, to_replay, resolve, decisions))
+    plan = _Replay(bucket, to_replay, resolve, decisions, Phases())
+    stats = run_build(target, lambda engine: _replay(engine, plan), plan.phases)
     log.info("silver rebuilt at %s: %s", target.describe(), stats)
     return stats

@@ -114,7 +114,7 @@ jobs:
           - { member: packages/composer-scrapers,  cov: "--cov=composer_scrapers --cov-fail-under=93" }
           - { member: packages/composer-warehouse, cov: "--cov=composer_warehouse --cov-fail-under=93" }
           - { member: packages/composer-gold,      cov: "--cov=composer_gold --cov-fail-under=94" }
-          - { member: packages/composer-graph,     cov: "--cov=composer_graph --cov-fail-under=55" }
+          - { member: packages/composer-graph,     cov: "--cov=composer_graph --cov-fail-under=67" }
           - { member: packages/composer-config,    cov: "--cov=composer_config --cov-fail-under=95" }
           - { member: apps/consumer-api,           cov: "--cov=composer_api --cov-fail-under=95" }
           - { member: apps/admin-api,              cov: "--cov=composer_admin --cov-fail-under=92" }

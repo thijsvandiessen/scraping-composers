@@ -18,12 +18,14 @@ from composer_warehouse.persons import AUTO_THRESHOLD, MODEL_PATH
 
 from .export_cmds import cmd_export_kumu, cmd_export_neo4j, cmd_snapshot_connections
 from .genre_cmds import cmd_genres, cmd_link_genres
+from .history import cmd_history, run_recorded
 from .ingest_cmds import (
     cmd_anchor_ensembles,
+    cmd_compact,
     cmd_derive_concerts,
     cmd_derive_recordings,
     cmd_fetch,
-    cmd_process,
+    cmd_load,
     cmd_promote,
     cmd_rebuild_silver,
 )
@@ -67,6 +69,21 @@ def _add_query_parsers(sub: _SubParsers) -> None:
     p_runs.add_argument("--limit", type=int, default=20)
     p_runs.set_defaults(func=cmd_runs)
 
+    p_history = sub.add_parser(
+        "history", help="show how long each pipeline command took (from the pipeline history file)"
+    )
+    p_history.add_argument("--step", help="only this command, e.g. promote or load")
+    p_history.add_argument("--source", help="only this source")
+    p_history.add_argument("--limit", type=int, default=20, help="the last N entries (default 20)")
+    p_history.add_argument(
+        "--phases",
+        type=int,
+        default=5,
+        metavar="N",
+        help="list each build's N slowest phases (default 5; 0: none)",
+    )
+    p_history.set_defaults(func=cmd_history)
+
 
 def _add_work_parsers(sub: _SubParsers) -> None:
     p_works = sub.add_parser("works", help="search resolved works (by composer or title) and their aliases")
@@ -108,15 +125,17 @@ def _add_pipeline_parsers(sub: _SubParsers) -> None:
     _add_bucket_path_arg(p_fetch)
     p_fetch.set_defaults(func=cmd_fetch)
 
-    p_process = sub.add_parser(
-        "process", help="ingest previously fetched records from the bucket into the DB"
+    p_load = sub.add_parser(
+        "load",
+        aliases=["process"],  # the old name, kept so existing scripts keep working
+        help="load previously fetched records from the bronze bucket into silver",
     )
-    p_process.add_argument("source", choices=sorted(REGISTRY))
-    p_process.add_argument(
-        "--run-id", help="bucket run_id to process (default: every loadable run, oldest to newest)"
+    p_load.add_argument("source", choices=sorted(REGISTRY))
+    p_load.add_argument(
+        "--run-id", help="bucket run_id to load (default: every loadable run, oldest to newest)"
     )
-    _add_bucket_path_arg(p_process)
-    p_process.set_defaults(func=cmd_process)
+    _add_bucket_path_arg(p_load)
+    p_load.set_defaults(func=cmd_load)
 
     p_promote = sub.add_parser(
         "promote", help="rebuild the curated gold database from the silver (staging) database"
@@ -155,6 +174,19 @@ def _add_pipeline_parsers(sub: _SubParsers) -> None:
         "(default: $GOLD_MIN_REFERRERS or 1)",
     )
     p_promote.set_defaults(func=cmd_promote)
+
+    p_compact = sub.add_parser(
+        "compact",
+        help="merge a source's bucket runs into one snapshot holding the newest version of every record, "
+        "then delete the runs it replaces",
+    )
+    p_compact.add_argument("source", nargs="?", help="bucket source to compact (any source in the bucket)")
+    p_compact.add_argument("--all", action="store_true", help="compact every source in the bucket")
+    p_compact.add_argument(
+        "--dry-run", action="store_true", help="report what would be compacted; change nothing"
+    )
+    _add_bucket_path_arg(p_compact)
+    p_compact.set_defaults(func=cmd_compact)
 
     p_rebuild = sub.add_parser(
         "rebuild-silver",
@@ -368,4 +400,4 @@ def main() -> None:
         format="%(asctime)s %(levelname)-7s %(name)s: %(message)s",
         stream=sys.stderr,
     )
-    raise SystemExit(args.func(args))
+    raise SystemExit(run_recorded(args))

@@ -42,7 +42,14 @@ from composer_http import SourceSession
 from .. import EntityDocument, HttpSourceAdapter, RefreshCadence, SourceClaim, WorkMentionDocument
 from .albums import Album, Credit, parse_album
 from .contents import ComposerBlock, WorkEntry, fold
-from .fetch import FOLLOW_REDIRECTS, REQUEST_DELAY_S, fetch_page, fetch_sitemap_index, fetch_urlset
+from .fetch import (
+    FOLLOW_REDIRECTS,
+    MIN_REQUEST_DELAY_S,
+    REQUEST_DELAY_S,
+    fetch_page,
+    fetch_sitemap_index,
+    fetch_urlset,
+)
 from .people import Person, Roster, parse_profile
 from .urls import SITE_URL, album_urls, child_sitemaps, page_ref, profile_urls, slug
 
@@ -125,6 +132,7 @@ class HarmoniaMundiAdapter(HttpSourceAdapter[EntityDocument | WorkMentionDocumen
     base_url = SITE_URL
     cadence = RefreshCadence.YEARLY
     request_delay_s = REQUEST_DELAY_S
+    min_request_delay_s = MIN_REQUEST_DELAY_S
     follow_redirects = FOLLOW_REDIRECTS
 
     def scrape(

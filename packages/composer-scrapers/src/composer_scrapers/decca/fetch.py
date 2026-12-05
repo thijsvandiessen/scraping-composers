@@ -56,6 +56,11 @@ BATCH_SIZE = 5
 #: the other archives here use.
 REQUEST_DELAY_S = 0.5
 
+#: The fastest the adaptive pace may go once the host answers cleanly and fast
+#: (see :mod:`composer_http.pacing`); it backs off again on 429/5xx or slowing
+#: responses. robots.txt sets no crawl-delay.
+MIN_REQUEST_DELAY_S = 0.1
+
 #: Per product family. ``works`` is a connection ranked by ``level`` (1 is the
 #: work, 2-5 its acts and movements); ``contributors.function`` is the credit
 #: that makes this source worth reading deterministically; ``headings`` is kept

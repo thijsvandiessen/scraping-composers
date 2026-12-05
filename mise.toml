@@ -108,7 +108,7 @@ packages/composer-bronze|--cov=composer_bronze --cov-fail-under=96
 packages/composer-scrapers|--cov=composer_scrapers --cov-fail-under=93
 packages/composer-warehouse|--cov=composer_warehouse --cov-fail-under=93
 packages/composer-gold|--cov=composer_gold --cov-fail-under=94
-packages/composer-graph|--cov=composer_graph --cov-fail-under=55
+packages/composer-graph|--cov=composer_graph --cov-fail-under=67
 packages/composer-config|--cov=composer_config --cov-fail-under=95
 apps/consumer-api|--cov=composer_api --cov-fail-under=95
 apps/admin-api|--cov=composer_admin --cov-fail-under=92

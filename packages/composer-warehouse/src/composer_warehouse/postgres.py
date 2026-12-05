@@ -158,20 +158,21 @@ class PostgresSchemaTarget:
             self._ensure_manifest_table(conn)
             row = conn.execute(
                 text(
-                    "SELECT status, started_at, finished_at, error, stats"  # noqa: S608 - constant schema
+                    "SELECT status, started_at, finished_at, error, stats, phases"  # noqa: S608 - constant schema
                     f" FROM {_META_SCHEMA}.build_manifest WHERE target = :target"
                 ),
                 {"target": self.live},
             ).first()
         if row is None:
             return None
-        status, started_at, finished_at, error, stats = row
+        status, started_at, finished_at, error, stats, phases = row
         return BuildManifest(
             status=status,
             started_at=started_at,
             finished_at=finished_at,
             error=error,
             stats=json.loads(stats),
+            phases=json.loads(phases),
         )
 
     def write_manifest(self, manifest: BuildManifest) -> None:
@@ -184,14 +185,19 @@ class PostgresSchemaTarget:
             conn.execute(
                 text(
                     f"INSERT INTO {_META_SCHEMA}.build_manifest"  # noqa: S608 - constant schema
-                    " (target, status, started_at, finished_at, error, stats)"
-                    " VALUES (:target, :status, :started_at, :finished_at, :error, :stats)"
+                    " (target, status, started_at, finished_at, error, stats, phases)"
+                    " VALUES (:target, :status, :started_at, :finished_at, :error, :stats, :phases)"
                     " ON CONFLICT (target) DO UPDATE SET"
                     " status = EXCLUDED.status, started_at = EXCLUDED.started_at,"
                     " finished_at = EXCLUDED.finished_at, error = EXCLUDED.error,"
-                    " stats = EXCLUDED.stats"
+                    " stats = EXCLUDED.stats, phases = EXCLUDED.phases"
                 ),
-                {"target": self.live, **asdict(manifest), "stats": json.dumps(manifest.stats)},
+                {
+                    "target": self.live,
+                    **asdict(manifest),
+                    "stats": json.dumps(manifest.stats),
+                    "phases": json.dumps(manifest.phases),
+                },
             )
 
     def exists(self) -> bool:
@@ -228,7 +234,15 @@ class PostgresSchemaTarget:
                 " started_at text NOT NULL,"
                 " finished_at text,"
                 " error text,"
-                " stats text NOT NULL DEFAULT '{}')"
+                " stats text NOT NULL DEFAULT '{}',"
+                " phases text NOT NULL DEFAULT '{}')"
+            )
+        )
+        # A table created before phases were recorded gains the column in place.
+        conn.execute(
+            text(
+                f"ALTER TABLE {_META_SCHEMA}.build_manifest"
+                " ADD COLUMN IF NOT EXISTS phases text NOT NULL DEFAULT '{}'"
             )
         )
 

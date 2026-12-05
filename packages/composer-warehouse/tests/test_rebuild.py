@@ -125,6 +125,11 @@ def test_rebuild_replays_bucket_with_full_fidelity(tmp_path: Path) -> None:
     manifest = read_build_manifest(db_path)
     assert manifest is not None and manifest.status == "completed"
     assert not Path(f"{db_path}.tmp").exists()
+    # every phase timed, in the order it ran: each source's load first, the swap last
+    phases = list(manifest.phases)
+    assert [p for p in phases if p.startswith("load.")] == ["load.archive", "load.berlinphil"]
+    assert phases.index("dedupe_persons") < phases.index("derived.concerts") < phases.index("swap")
+    assert phases[-1] == "swap"
 
 
 def test_rebuild_preserves_human_decisions(tmp_path: Path) -> None:

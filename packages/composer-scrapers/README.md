@@ -23,6 +23,8 @@ everything after that (bucket, ingest, matching) is shared.
 | `classicalmusiconline` | classical-music-online.net composer catalogue and works | yearly | two levels: 26 index pages, then ~11.6k composer pages (a couple of hours); `--max-pages` caps the composer pages |
 | `classicapedia` | Classicapedia biographies, teacher and pupil links, works, venues and orchestras | yearly | lower-trust; ~22.8k pages (about 6.5 hours); venues and orchestras pinned through their Wikipedia article; [classicapedia](docs/classicapedia.md) |
 | `classicfm` | composer and artist name lists from classicfm.com | yearly | |
+| `musiclineage` | Music Lineage API: ~2.6k musicians and their teacher links | yearly | lower-trust; ~165 requests (about 3 minutes); musicians pinned to Wikidata through the Wikipedia articles they link; [musiclineage](docs/musiclineage.md) |
+| `pianist_genealogy` | Pianist Genealogy: ~5.5k pianists, their dates, teachers and teaching posts | yearly | a walk over `SelectedPianist.aspx?ID=` (about 1.5 hours); teacher links matched on the teacher's own name fields; [pianist_genealogy](docs/pianist_genealogy.md) |
 | `concertgebouw_archive` | Concertgebouworkest concert archive | static | |
 | `rco` | Royal Concertgebouw Orchestra live calendar | yearly | |
 | `nyphil` | New York Philharmonic performance history (Kaggle dataset) | static | |
@@ -110,6 +112,7 @@ class MyAdapter(HttpSourceAdapter[EntityDocument]):
     base_url = "https://example.com"
     cadence = RefreshCadence.YEARLY  # STATIC for an archive of things already given
     request_delay_s = 0.5  # between network requests; mirror hits are free
+    min_request_delay_s = 0.1  # optional: how fast the adaptive pace may go
     follow_redirects = True  # also: timeout_s, headers
 
     def scrape(self, session: SourceSession, max_pages: int | None = None) -> Iterator[EntityDocument]:
@@ -126,6 +129,13 @@ class MyAdapter(HttpSourceAdapter[EntityDocument]):
                 claims=(SourceClaim("has_profession", "profession", "composer"),),
             )
 ```
+
+The pause between requests adapts to how the host answers
+(`composer_http.pacing`): it grows on 429/5xx, `Retry-After` and timeouts, and
+shrinks while responses come back clean and fast, but only down to
+`min_request_delay_s`. Leave that unset (the pause then never drops below
+`request_delay_s`) when robots.txt sets a crawl-delay or the delay is an
+agreement with the host, as for ROH, IMSLP and LA Phil.
 
 with `fetch.py` along the lines of:
 
@@ -209,8 +219,10 @@ Most sources are tested in three layers, one file each:
 | `imslp_recordings` | ✓ | ✓ | ✓ |
 | `imslp_works` | ✓ | ✓ | ✓ |
 | `laphil` | ✓ | ✓ | ✓ |
+| `musiclineage` | ✓ | ✓ | ✓ |
 | `nyphil` | `test_nyphil.py` (aggregation into records and mentions, bracketed spellings read as the name with the ASCII form as alias) | — | — |
 | `openopus` | `test_openopus.py` covers all three | | |
+| `pianist_genealogy` | ✓ (pages built by `pianist_genealogy_pages.py`) | ✓ | ✓ |
 | `rco` | ✓ | — | `test_rco_fetch.py` (calendar slugs only) |
 | `roh` | ✓ | ✓ | ✓ |
 | `wienerphil` | `test_wienerphil.py`, `test_wienerphil_details.py` | ✓ | ✓ |
@@ -223,7 +235,7 @@ Most sources are tested in three layers, one file each:
 | `wikidata_instrumentation` | `test_wikidata_instrumentation.py` covers all three: a symphony's parts with counts only included, a concerto's soloist and orchestra, a soloist role, a short list of forces, an ensemble and its members, combination categories, the three parts-list signals, unknown labels kept, quantities, collaborations, unnameable works | | |
 
 `test_base.py` covers what every source shares: the session carries the
-adapter's manners, the mirror's lifetime follows the cadence, and every
+adapter's manners (including its pacing floor), the mirror's lifetime follows the cadence, and every
 `REGISTRY` entry has the same shape.
 
 `test_wikidata_language.py` covers the label language every Wikidata adapter
