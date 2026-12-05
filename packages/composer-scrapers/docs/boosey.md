@@ -17,7 +17,7 @@ is not the same row as a `Work`, and nothing links them.
 
 ```bash
 uv run composer-ingest fetch boosey --max-pages 5
-uv run composer-ingest process boosey
+uv run composer-ingest load boosey
 uv run composer-ingest claims "Kerori" --kind work --source boosey
 ```
 

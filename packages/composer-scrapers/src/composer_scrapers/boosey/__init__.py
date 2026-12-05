@@ -29,7 +29,7 @@ from composer_http import SourceSession
 
 from .. import EntityDocument, HttpSourceAdapter, RefreshCadence, SourceClaim, WorkMentionDocument
 from .catalogue import WorkLink
-from .fetch import BASE_URL, REQUEST_DELAY_S, iter_work_pages
+from .fetch import BASE_URL, MIN_REQUEST_DELAY_S, REQUEST_DELAY_S, iter_work_pages
 from .works import ParsedWork, duration_minutes, parse_work
 
 log = logging.getLogger(__name__)
@@ -81,6 +81,7 @@ class BooseyAdapter(HttpSourceAdapter[EntityDocument | WorkMentionDocument]):
     # entries rarely move.
     cadence = RefreshCadence.YEARLY
     request_delay_s = REQUEST_DELAY_S
+    min_request_delay_s = MIN_REQUEST_DELAY_S
     follow_redirects = True
 
     def scrape(

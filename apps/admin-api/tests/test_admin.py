@@ -27,6 +27,7 @@ from composer_schema import (
     RefreshCadence,
     SourceAdapter,
 )
+from composer_warehouse.build import Phases
 from composer_warehouse.ingestion import create_run
 from fastapi.testclient import TestClient
 from sqlalchemy import create_engine
@@ -354,7 +355,9 @@ def test_promote_body_resolves_url(
 
     calls: list[tuple[str, PromoteConfig]] = []
 
-    def record_promote(session: object, gold_url: str, config: PromoteConfig) -> PromoteStats:
+    def record_promote(
+        session: object, gold_url: str, config: PromoteConfig, phases: Phases | None = None
+    ) -> PromoteStats:
         calls.append((gold_url, config))
         return PromoteStats()
 
@@ -384,7 +387,9 @@ def test_promote_body_cannot_override_rule1_thresholds(
 
     configs: list[PromoteConfig] = []
 
-    def record_promote(session: object, gold_url: str, config: PromoteConfig) -> PromoteStats:
+    def record_promote(
+        session: object, gold_url: str, config: PromoteConfig, phases: Phases | None = None
+    ) -> PromoteStats:
         configs.append(config)
         return PromoteStats()
 
@@ -478,7 +483,9 @@ def test_promote_body_resolves_min_referrers(
 
     configs: list[PromoteConfig] = []
 
-    def record_promote(session: object, gold_url: str, config: PromoteConfig) -> PromoteStats:
+    def record_promote(
+        session: object, gold_url: str, config: PromoteConfig, phases: Phases | None = None
+    ) -> PromoteStats:
         configs.append(config)
         return PromoteStats()
 
@@ -740,7 +747,7 @@ def test_promote_refresh_derived_failure_is_recorded_in_gold_manifest(
     """A failure in refresh_derived before promote() runs is still surfaced via GET /admin/v1/gold."""
     monkeypatch.setattr(settings, "gold_database_url", f"sqlite:///{tmp_path / 'gold.db'}")
 
-    def broken_refresh(_session: object) -> None:
+    def broken_refresh(_session: object, phases: Phases | None = None) -> None:
         raise RuntimeError("derived refresh exploded")
 
     monkeypatch.setattr(build_routes, "refresh_derived", broken_refresh)

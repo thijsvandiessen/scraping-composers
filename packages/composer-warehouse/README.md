@@ -375,7 +375,7 @@ uv run composer-ingest rebuild-silver   # bucket → composers.db (atomic swap)
 ```
 
 What gets replayed is **every source the bucket has data for, and every one of
-its loadable document snapshots** — the same union `process` loads, not just
+its loadable document snapshots** — the same union `load` reads, not just
 the newest run. The source list comes from the bucket rather than the scraper
 registry, so a source whose adapter has since been removed is still replayed.
 That includes any LLM-extracted snapshots the retired crawl → extract pipeline
@@ -402,7 +402,15 @@ is a file replace, and status lands in `composers.db.manifest.json` beside the
 database. On Postgres the rebuild builds into a staging schema and promotes it
 with `ALTER SCHEMA … RENAME` inside one transaction, and status lands in a
 `composer_meta.build_manifest` table, which sits outside everything the swap
-touches. Readers follow the swap without a restart. Budget roughly twice
+touches. Readers follow the swap without a restart.
+
+The manifest also records how long each phase took (`phases`, in seconds, in
+the order they ran): each source's load (`load.<source>`), the carried-over
+`person_decisions` and `work_decisions`, `dedupe_persons`, every
+`refresh_derived` pass (`derived.<pass>`) and the `swap`. A failed build keeps
+the phases it got through, the last being the one it died in. The manifest
+only holds the latest build. `composer-ingest history` keeps them all (see the
+[cli](../../apps/cli/README.md#pipeline-history)). Budget roughly twice
 silver's size on disk: the demoted schema is dropped just after the rename, not
 before it.
 
@@ -473,11 +481,11 @@ factories) come from `composer_warehouse.testing`.
 | `test_derive_concerts.py` | Grouping mentions into concerts per source, resolving conductors, soloists and the orchestra, choirs credited as soloists, a credit resolved through an ensemble anchor's alias, re-running, each composer's concert count, and ids derived from source + key that a new concert sorting first doesn't move. |
 | `test_derive_recordings.py` | Grouping release payloads into recordings, merging one album across pages, keeping different performers or catalogue numbers apart, a page linked to two releases joining neither, IMSLP and scraper payloads, each composer's recording count, and ids derived from source + key. |
 | `test_recording_cluster_properties.py` | Property-based (Hypothesis) over generated pages: every row in exactly one cluster, never two catalogue numbers in one release, clusters unchanged when page keys are respelled (and so re-sorted), a page with another title changing nothing, and plain connected components of the performer links wherever no block has two catalogue numbers. |
-| `test_build.py` | The SQLite atomic swap: the manifest, and a failed or interrupted build leaving the old database in place. |
-| `test_rebuild.py` | `rebuild-silver`: replaying every bucket source and run, preserving human decisions, skipping raw-page snapshots, failure keeping the old database, refusing a missing or pages-only bucket with the database and manifest untouched while one loadable source still rebuilds (#192), work links recreated on every rebuild, works split across a composer's duplicate entities folded after the dedupe (#362), and the same genre entities and links as a live ingest when old label-only runs are replayed. Two cases also run on Postgres, one checking the rebuilt concert keeps its derived id. |
+| `test_build.py` | The SQLite atomic swap: the manifest, and a failed or interrupted build leaving the old database in place; phase timing (a repeated name adding up, a phase that raises timed too, none without a timer), the build's phases and the swap in the manifest, a failed build keeping the phases it got through, and a manifest written before phases reading back. |
+| `test_rebuild.py` | `rebuild-silver`: replaying every bucket source and run (each load, the dedupe, the derive passes and the swap timed in the manifest), preserving human decisions, skipping raw-page snapshots, failure keeping the old database, refusing a missing or pages-only bucket with the database and manifest untouched while one loadable source still rebuilds (#192), work links recreated on every rebuild, works split across a composer's duplicate entities folded after the dedupe (#362), and the same genre entities and links as a live ingest when old label-only runs are replayed. Two cases also run on Postgres, one checking the rebuilt concert keeps its derived id. |
 | `test_pipeline_properties.py` | Property-based (Hypothesis) over generated sources (persons, plain, concert and recording mentions from a small shared vocabulary), comparing every silver table by content rather than by id: re-ingesting the same documents changing nothing, before and after the dedupe and derivation passes; the same silver for any source order, apart from what is first-come by design (entity labels, a work's canonical title, each mention's match status); and two `rebuild-silver` runs from one bucket building identical silver. A guard fails when a new table isn't in the comparison. |
 | `test_genres.py` | Genres and movements keyed on their QID across label changes, the record and claim paths meeting on one entity, label keys without a QID, linking label-only genres by label or alias (and not when ambiguous), relinking from scratch, the same genre set for any ingest order, and the orphan report's counts and ranking, musical forms counted apart from the orphans, and the share of person tags reached. |
-| `test_postgres_target.py` | Postgres only: the schema swap, readers across it, the manifest table (also created safely by builds starting together), and the locks that keep a rebuild and a reader apart. |
+| `test_postgres_target.py` | Postgres only: the schema swap, readers across it, the manifest table (also created safely by builds starting together) and its phases round-tripping, and the locks that keep a rebuild and a reader apart. |
 
 `ingestion/runner.py`'s `create_run` has no test here; the admin API, its only
 caller, tests it through its load endpoint.

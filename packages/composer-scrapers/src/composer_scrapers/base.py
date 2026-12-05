@@ -3,7 +3,7 @@
 An adapter subclasses :class:`HttpSourceAdapter`, declares its identity and its
 manners as class attributes, and implements :meth:`~HttpSourceAdapter.scrape`
 against a :class:`~composer_http.SourceSession`. The base class owns everything
-else: building the client, the politeness delay, the page mirror and its
+else: building the client, the politeness delay and its adaptive pace, the page mirror and its
 freshness, and the end-of-run log line. A source package then always reads the
 same way:
 
@@ -27,7 +27,7 @@ from abc import abstractmethod
 from collections.abc import Iterator, Mapping
 from typing import ClassVar
 
-from composer_http import DEFAULT_TIMEOUT_S, SourceSession, new_client, open_page_cache
+from composer_http import DEFAULT_TIMEOUT_S, Pacer, SourceSession, new_client, open_page_cache
 from composer_schema import EntityDocument, SourceAdapter, WorkMentionDocument
 
 __all__ = ["HttpSourceAdapter"]
@@ -44,6 +44,10 @@ class HttpSourceAdapter[Doc: EntityDocument | WorkMentionDocument](SourceAdapter
 
     #: Minimum gap between two network requests (mirror hits cost nothing).
     request_delay_s: ClassVar[float] = 0.5
+    #: How fast the adaptive pace may go (see :mod:`composer_http.pacing`). ``None``
+    #: keeps it at ``request_delay_s`` or slower: set it only where robots.txt and
+    #: any agreement with the host allow going faster.
+    min_request_delay_s: ClassVar[float | None] = None
     #: Per-request timeout, and each request's total deadline; raise it for a source whose payload is a dump.
     timeout_s: ClassVar[float] = DEFAULT_TIMEOUT_S
     #: Extra request headers, merged over the contact User-Agent.
@@ -58,7 +62,7 @@ class HttpSourceAdapter[Doc: EntityDocument | WorkMentionDocument](SourceAdapter
         return SourceSession(
             self.name,
             client,
-            delay_s=self.request_delay_s,
+            delay_s=Pacer.starting_at(self.request_delay_s, floor_s=self.min_request_delay_s),
             max_age=self.cadence.interval,
             cache=open_page_cache(),
         )

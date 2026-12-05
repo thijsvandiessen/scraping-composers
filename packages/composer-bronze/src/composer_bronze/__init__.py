@@ -15,6 +15,7 @@ from .bucket import (
     Snapshot,
     SnapshotManifest,
 )
+from .compact import CompactionResult, compact_bucket, compact_source
 from .scraper import Scraper, iter_from_bucket, new_snapshot_id
 
 __all__ = [
@@ -22,10 +23,13 @@ __all__ = [
     "EXPLICITLY_LOADABLE_STATUSES",
     "LOADABLE_STATUSES",
     "Bucket",
+    "CompactionResult",
     "LocalBucket",
     "Scraper",
     "Snapshot",
     "SnapshotManifest",
+    "compact_bucket",
+    "compact_source",
     "iter_from_bucket",
     "new_snapshot_id",
 ]

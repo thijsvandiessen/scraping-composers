@@ -28,6 +28,7 @@ from composer_models import (
 from composer_models.db import init_db
 from composer_models.normalize import entity_uuid
 from composer_schema import EntityDocument, SourceClaim, WorkMentionDocument
+from composer_warehouse.build import Phases
 from composer_warehouse.concerts import derive_concerts
 from composer_warehouse.derived import refresh_derived
 from composer_warehouse.ensembles import anchor_ensembles
@@ -1534,3 +1535,45 @@ def test_promote_keeps_a_claims_qualifiers_through_the_collapse(session: Session
             select(Claim.qualifiers).where(Claim.subject_id == beethoven.id, Claim.predicate == "student_of")
         ).all()
         assert sorted(q or "" for q in stored) == ['{"subject":"organ"}', '{"subject":"piano"}']
+
+
+def test_promote_times_its_phases_and_the_callers_into_the_manifest(session: Session, tmp_path: Path) -> None:
+    _seed_silver(session)
+    gold_path = tmp_path / "gold.db"
+    phases = Phases()
+    refresh_derived(session, phases)
+
+    promote(session, _url(gold_path), phases=phases)
+
+    manifest = read_gold_manifest(_url(gold_path))
+    assert manifest is not None
+    assert list(manifest.phases) == [
+        "derived.link_places",
+        "derived.link_genres",
+        "derived.anchor_ensembles",
+        "derived.merge_works",
+        "derived.link_works",
+        "derived.link_work_entities",
+        "derived.concerts",
+        "derived.recordings",
+        "select_persons",
+        "select_ensembles",
+        "copy.entities",
+        "copy.records_and_claims",
+        "copy.works",
+        "copy.concerts_and_recordings",
+        "copy.programmes",
+        "swap",
+    ]
+
+
+def test_promote_without_a_timer_still_records_its_own_phases(session: Session, tmp_path: Path) -> None:
+    _seed_silver(session)
+    gold_path = tmp_path / "gold.db"
+
+    promote(session, _url(gold_path))
+
+    manifest = read_gold_manifest(_url(gold_path))
+    assert manifest is not None
+    assert "select_persons" in manifest.phases
+    assert not any(name.startswith("derived.") for name in manifest.phases)

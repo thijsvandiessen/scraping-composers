@@ -6,13 +6,15 @@ own fetch module is asserted here once.
 
 from __future__ import annotations
 
+import itertools
 import json
+from collections.abc import Callable
 from datetime import timedelta
 from pathlib import Path
 
 import httpx
 import pytest
-from composer_http import PageCache, SourceSession, parse_json_object, request_fingerprint
+from composer_http import Pacer, PageCache, SourceSession, parse_json_object, request_fingerprint
 from composer_http.testing import mock_session
 
 URL = "https://example.org/concert/1/"
@@ -40,6 +42,10 @@ def slept(monkeypatch: pytest.MonkeyPatch) -> list[float]:
     calls: list[float] = []
     monkeypatch.setattr("composer_http.session.time.sleep", calls.append)
     monkeypatch.setattr("composer_http.time.sleep", calls.append)
+    # every response takes the same 1 ms, so a loaded test worker cannot fake a
+    # latency spike and break the pacer's streak
+    ticks = itertools.count()
+    monkeypatch.setattr("composer_http.session.time.monotonic", lambda: next(ticks) / 1000)
     return calls
 
 
@@ -71,6 +77,84 @@ def test_a_mirror_hit_costs_no_pause(slept: list[float], cache: PageCache) -> No
     session.get_text(URL, label="x", mirror=True)
     assert slept == []
     assert session.requests == 1
+
+
+# ---- adaptive pacing ---- #
+
+
+def _paced(
+    handler: Callable[[httpx.Request], httpx.Response], min_delay_s: float | None = None
+) -> SourceSession:
+    client = httpx.Client(transport=httpx.MockTransport(handler))
+    return SourceSession("test", client, delay_s=Pacer.starting_at(1.0, floor_s=min_delay_s))
+
+
+def test_clean_responses_speed_the_session_up_to_its_floor(slept: list[float]) -> None:
+    session = _paced(_Site(), min_delay_s=0.2)
+    for _ in range(200):
+        session.get_text(URL, label="x")
+    assert session.pace_s == pytest.approx(0.2)
+    assert slept[-1] <= 0.2
+    assert session.delay_s == 1.0  # the configured start is kept
+
+
+def test_without_a_floor_the_session_keeps_its_delay(slept: list[float]) -> None:
+    session = _paced(_Site())
+    for _ in range(50):
+        session.get_text(URL, label="x")
+    assert session.pace_s == 1.0
+    assert all(0.9 < s <= 1.0 for s in slept)
+
+
+def test_a_429_slows_every_later_request(slept: list[float]) -> None:
+    answers = iter([httpx.Response(429, headers={"Retry-After": "7"}), httpx.Response(200, text="ok")])
+    session = _paced(lambda _: next(answers), min_delay_s=0.2)
+    assert session.get_text(URL, label="x") == "ok"
+    assert session.pace_s == 7.0
+    assert session.pacer is not None and session.pacer.backoffs == 1
+
+
+@pytest.mark.parametrize("status", [502, 503, 504])
+def test_an_overload_status_doubles_the_pace(slept: list[float], status: int) -> None:
+    session = _paced(lambda _: httpx.Response(status), min_delay_s=0.2)
+    assert session.try_get_text(URL, label="x", retries=1) is None
+    assert session.pace_s == 2.0
+
+
+def test_a_timeout_doubles_the_pace(slept: list[float]) -> None:
+    def handler(request: httpx.Request) -> httpx.Response:
+        raise httpx.ReadTimeout("slow", request=request)
+
+    session = _paced(handler)
+    assert session.try_get_text(URL, label="x", retries=1) is None
+    assert session.pace_s == 2.0
+
+
+def test_a_missing_page_leaves_the_pace_alone(slept: list[float]) -> None:
+    session = _paced(lambda _: httpx.Response(404), min_delay_s=0.2)
+    for _ in range(30):
+        session.try_get_text(URL, label="x", retries=1)
+    assert session.pace_s == 1.0
+
+
+def test_a_mirror_hit_does_not_count_towards_a_streak(slept: list[float], cache: PageCache) -> None:
+    client = httpx.Client(transport=httpx.MockTransport(_Site()))
+    session = SourceSession("test", client, delay_s=Pacer.starting_at(1.0, floor_s=0.2), cache=cache)
+    for _ in range(50):
+        session.get_text(URL, label="x", mirror=True)
+    assert session.requests == 1
+    assert session.pace_s == 1.0
+
+
+def test_the_summary_reports_how_the_pace_moved(slept: list[float]) -> None:
+    answers = iter([httpx.Response(503), *[httpx.Response(200)] * 10])
+    session = _paced(lambda _: next(answers), min_delay_s=0.5)
+    session.get_text(URL, label="x")
+    for _ in range(9):
+        session.get_text(URL, label="x")
+    assert session.summary() == (
+        "11 requests; pace 1.00s → 1.90s (fastest 1.00s, floor 0.50s, 1 backoffs); page mirror: off"
+    )
 
 
 # ---- the mirror ---- #

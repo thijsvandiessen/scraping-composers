@@ -10,6 +10,12 @@ Docker: `mise run test:postgres` and `mise run test:neo4j`. The tasks live in
 sections below are what those tasks run and why. When a check changes here,
 change its task, and the CI job if there is one, in the same PR.
 
+`main`'s branch protection lists every CI job as a required check, matrix
+entries by name (`tests (apps/cli)`, `postgres tests (...)`). Adding, renaming
+or removing a job or a matrix member means updating that list too, or a PR
+either waits forever on a check that never reports or merges without the new
+one: `gh api repos/{owner}/{repo}/branches/main/protection/required_status_checks`.
+
 Run this once before anything else below:
 
 ```

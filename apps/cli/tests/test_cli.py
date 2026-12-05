@@ -16,9 +16,10 @@ from composer_cli.export_cmds import cmd_export_kumu
 from composer_cli.genre_cmds import cmd_genres, cmd_link_genres
 from composer_cli.ingest_cmds import (
     cmd_anchor_ensembles,
+    cmd_compact,
     cmd_derive_concerts,
     cmd_fetch,
-    cmd_process,
+    cmd_load,
     cmd_rebuild_silver,
 )
 from composer_cli.person_cmds import cmd_dedupe_persons, cmd_person_eval, cmd_person_review, cmd_person_train
@@ -34,6 +35,7 @@ from composer_cli.work_cmds import cmd_rematch, cmd_review, cmd_work_identity, c
 from composer_models import Concert, Entity, EntityRecord, PersonMatch, RawWorkMention, Work, WorkIdentifier
 from composer_models.db import get_engine, init_db
 from composer_schema import SourceClaim
+from composer_warehouse.build import Phases
 from composer_warehouse.concerts import derive_concerts
 from composer_warehouse.persons import AUTO_THRESHOLD, training
 from composer_warehouse.persons.evaluation import read_dataset
@@ -733,11 +735,11 @@ def test_cmd_derive_concerts_builds_concert_tables(
 
 
 # ---------------------------------------------------------------------------
-# cmd_fetch / cmd_process
+# cmd_fetch / cmd_load
 # ---------------------------------------------------------------------------
 
 
-def test_cmd_fetch_then_process_round_trip(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+def test_cmd_fetch_then_load_round_trip(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     from composer_scrapers import REGISTRY
 
     db_url = f"sqlite:///{tmp_path}/test.db"
@@ -753,7 +755,7 @@ def test_cmd_fetch_then_process_round_trip(tmp_path: Path, monkeypatch: pytest.M
     assert manifest["status"] == "completed"
     assert manifest["record_count"] == 1
 
-    rc = cmd_process(_ns(database_url=db_url, source="fake", run_id=None, bucket_path=bucket_path))
+    rc = cmd_load(_ns(database_url=db_url, source="fake", run_id=None, bucket_path=bucket_path))
     assert rc == 0
     factory = init_db(get_engine(db_url))
     with factory() as session:
@@ -777,7 +779,7 @@ def test_cmd_fetch_returns_1_on_source_failure(tmp_path: Path, monkeypatch: pyte
     assert "source exploded" in manifest["error"]
 
 
-def test_cmd_process_default_unions_all_loadable_runs_including_failed(
+def test_cmd_load_default_unions_all_loadable_runs_including_failed(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     from composer_scrapers import REGISTRY
@@ -795,7 +797,7 @@ def test_cmd_process_default_unions_all_loadable_runs_including_failed(
     assert cmd_fetch(_ns(source="fake", max_pages=None, bucket_path=bucket_path)) == 1
     monkeypatch.setitem(REGISTRY, "fake", good)
 
-    rc = cmd_process(_ns(database_url=db_url, source="fake", run_id=None, bucket_path=bucket_path))
+    rc = cmd_load(_ns(database_url=db_url, source="fake", run_id=None, bucket_path=bucket_path))
     assert rc == 0
     factory = init_db(get_engine(db_url))
     with factory() as session:
@@ -804,7 +806,7 @@ def test_cmd_process_default_unions_all_loadable_runs_including_failed(
         assert set(labels) == {"Bach, Johann Sebastian", "Mozart"}
 
 
-def test_cmd_process_default_unions_unique_records_across_completed_runs(
+def test_cmd_load_default_unions_unique_records_across_completed_runs(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """A record that only ever appears in an older run must still land in the
@@ -843,7 +845,7 @@ def test_cmd_process_default_unions_unique_records_across_completed_runs(
     )
     assert cmd_fetch(_ns(source="fake", max_pages=None, bucket_path=bucket_path)) == 0
 
-    rc = cmd_process(_ns(database_url=db_url, source="fake", run_id=None, bucket_path=bucket_path))
+    rc = cmd_load(_ns(database_url=db_url, source="fake", run_id=None, bucket_path=bucket_path))
     assert rc == 0
     factory = init_db(get_engine(db_url))
     with factory() as session:
@@ -854,11 +856,11 @@ def test_cmd_process_default_unions_unique_records_across_completed_runs(
         assert session.scalar(select(func.count()).select_from(EntityRecord)) == 3
 
 
-def test_cmd_process_returns_1_without_fetched_runs(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+def test_cmd_load_returns_1_without_fetched_runs(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     from composer_scrapers import REGISTRY
 
     monkeypatch.setitem(REGISTRY, "fake", FakeSource(records=(), name="fake"))
-    rc = cmd_process(
+    rc = cmd_load(
         _ns(
             database_url=f"sqlite:///{tmp_path}/test.db",
             source="fake",
@@ -1029,6 +1031,8 @@ def test_cmd_runs_shows_run_log(tmp_path: Path, capsys: pytest.CaptureFixture[st
     out = capsys.readouterr().out
     assert "wikidata" in out
     assert "completed" in out
+    assert "took" in out
+    assert re.search(r"completed\s+\S+ \S+\s+\d+\.\ds", out)  # how long the run took
     assert "unconfirmed" not in out
 
 
@@ -1144,8 +1148,13 @@ def test_promote_cli_passes_thresholds(tmp_path: Path, monkeypatch: pytest.Monke
 
     captured: list[PromoteConfig] = []
 
-    def fake_promote(session: object, gold_url: str, config: PromoteConfig) -> PromoteStats:
+    timed: list[str] = []
+
+    def fake_promote(
+        session: object, gold_url: str, config: PromoteConfig, phases: Phases | None = None
+    ) -> PromoteStats:
         captured.append(config)
+        timed.extend(phases.seconds if phases is not None else [])
         return PromoteStats()
 
     monkeypatch.setattr(ingest_cmds, "promote", fake_promote)
@@ -1174,6 +1183,7 @@ def test_promote_cli_passes_thresholds(tmp_path: Path, monkeypatch: pytest.Monke
     assert exc.value.code == 0
     assert captured[0].min_referrers == 3
     assert captured[0].rule1.persons.min_concert_appearances == 2
+    assert "derived.concerts" in timed  # refresh_derived's passes reach promote's manifest
 
 
 def _gold_with_one_concert(gold_path: Path) -> None:
@@ -1299,3 +1309,115 @@ def test_cmd_dedupe_persons_recluster_only_rebuilds_links_without_scoring(
             select(Entity).where(Entity.kind == "person", Entity.canonical_entity_id.is_not(None))
         ).all()
         assert [e.label for e in linked] == ["Bach, J.S."]
+
+
+@pytest.mark.parametrize("command", ["load", "process"])
+def test_main_routes_load_and_its_old_name(
+    command: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    from composer_scrapers import REGISTRY
+
+    monkeypatch.setitem(REGISTRY, "fake", FakeSource(records=(), name="fake"))
+    monkeypatch.setattr(
+        sys,
+        "argv",
+        [
+            "composer-ingest",
+            "--database-url",
+            f"sqlite:///{tmp_path}/test.db",
+            command,
+            "fake",
+            "--bucket-path",
+            str(tmp_path),
+        ],
+    )
+    with pytest.raises(SystemExit) as exc:
+        main()
+    assert exc.value.code == 1  # routed to load, which finds no runs to load
+    assert "no loadable snapshots found for source 'fake'" in capsys.readouterr().out
+
+
+def _fetch_twice(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> str:
+    """Fetch a fake source twice into a bucket, the second time with a new
+    version of one record and without the other; returns the bucket path."""
+    import composer_bronze.scraper
+    from composer_scrapers import REGISTRY
+
+    # Pinned: snapshot ids have one-second resolution, and two fetches within
+    # one second would otherwise sort by their random suffix.
+    run_ids = iter(["2026-07-01T10:00:00-aaaaaaaa", "2026-08-01T10:00:00-bbbbbbbb"])
+    monkeypatch.setattr(composer_bronze.scraper, "new_snapshot_id", lambda: next(run_ids))
+    bucket_path = str(tmp_path / "bucket")
+    for records in (
+        (person("Bach, Johann Sebastian", external_id="p1"), person("Purcell, Henry", external_id="p2")),
+        (person("Bach, J. S.", external_id="p1"),),
+    ):
+        monkeypatch.setitem(REGISTRY, "fake", FakeSource(records=records, name="fake"))
+        assert cmd_fetch(_ns(source="fake", max_pages=None, bucket_path=bucket_path)) == 0
+    return bucket_path
+
+
+def test_cmd_compact_merges_a_sources_runs(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    from composer_bronze.bucket import LocalBucket
+
+    bucket_path = _fetch_twice(tmp_path, monkeypatch)
+
+    assert cmd_compact(_ns(source="fake", all=False, dry_run=False, bucket_path=bucket_path)) == 0
+
+    out = capsys.readouterr().out
+    assert "fake: 2 runs → 1, 3 records → 2" in out
+    (run_id,) = LocalBucket(bucket_path).list_runs("fake")
+    names = [r["name"] for r in LocalBucket(bucket_path).read_records("fake", run_id)]
+    assert names == ["Purcell, Henry", "Bach, J. S."]
+
+
+def test_cmd_compact_dry_run_and_all(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    from composer_bronze.bucket import LocalBucket
+
+    bucket_path = _fetch_twice(tmp_path, monkeypatch)
+
+    assert cmd_compact(_ns(source=None, all=True, dry_run=True, bucket_path=bucket_path)) == 0
+
+    assert "dry run: 1 source(s) to compact" in capsys.readouterr().out
+    assert len(LocalBucket(bucket_path).list_runs("fake")) == 2
+
+
+def test_cmd_compact_reports_sources_with_nothing_to_do(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    from composer_bronze.bucket import LocalBucket, SnapshotManifest
+
+    bucket = LocalBucket(tmp_path)
+    bucket.write_records("one", "run-1", [{"_type": "entity", "id": "a"}])
+    bucket.write_records("pages", "run-1", [{"_type": "crawl"}])
+    bucket.write_manifest(SnapshotManifest.start("pages", "run-2").failed("nothing fetched"))
+
+    assert cmd_compact(_ns(source=None, all=True, dry_run=False, bucket_path=str(tmp_path))) == 0
+
+    out = capsys.readouterr().out
+    assert "one: already compact (1 records)" in out
+    assert "pages: no loadable runs, 1 run without records" in out
+    assert "deleted 1 run without records" in out
+
+
+def test_cmd_compact_needs_exactly_one_of_source_and_all(tmp_path: Path) -> None:
+    bucket_path = str(tmp_path)
+    assert cmd_compact(_ns(source=None, all=False, dry_run=False, bucket_path=bucket_path)) == 2
+    assert cmd_compact(_ns(source="rco", all=True, dry_run=False, bucket_path=bucket_path)) == 2
+    assert cmd_compact(_ns(source="rco", all=False, dry_run=False, bucket_path=bucket_path)) == 1
+
+
+def test_cmd_compact_returns_1_when_compaction_fails(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    import composer_cli.ingest_cmds as ingest_cmds
+
+    bucket_path = _fetch_twice(tmp_path, monkeypatch)
+
+    def boom(*_args: object, **_kwargs: object) -> None:
+        raise OSError("disk full")
+
+    monkeypatch.setattr(ingest_cmds, "compact_source", boom)
+    assert cmd_compact(_ns(source="fake", all=False, dry_run=False, bucket_path=bucket_path)) == 1

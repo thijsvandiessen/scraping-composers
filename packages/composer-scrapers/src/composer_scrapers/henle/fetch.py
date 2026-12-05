@@ -32,6 +32,11 @@ SITEMAP_INDEX_URL = f"{BASE_URL}/sitemap.xml"
 #: site used. robots.txt sets no crawl-delay.
 REQUEST_DELAY_S = 1.0
 
+#: The fastest the adaptive pace may go once the host answers cleanly and fast
+#: (see :mod:`composer_http.pacing`); it backs off again on 429/5xx or slowing
+#: responses. robots.txt sets no crawl-delay.
+MIN_REQUEST_DELAY_S = 0.25
+
 _LOC = re.compile(r"<loc>\s*([^<\s]+)\s*</loc>")
 #: The English sitemap's file name ends ``-sitemap-www-henle-de-en-<n>.xml.gz``.
 _ENGLISH_SITEMAP = re.compile(r"-en-\d+\.xml(?:\.gz)?$")

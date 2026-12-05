@@ -29,6 +29,7 @@ def test_defaults() -> None:
     assert s.log_level == "INFO"
     assert s.page_cache_path == "./page-cache.db"
     assert s.page_cache_enabled is True
+    assert s.pipeline_log_path == "./pipeline-runs.ndjson"
 
 
 def test_env_vars_override_defaults(monkeypatch: pytest.MonkeyPatch) -> None:

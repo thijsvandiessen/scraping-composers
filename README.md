@@ -37,14 +37,14 @@ Data lives in three tiers:
   everything every source said, verbatim. It is the only way data enters the
   pipeline, so everything downstream can be rebuilt from it.
 - **Silver** (`composers.db`) — the staging database built from bronze by
-  `process`: raw records with provenance, plus the interpretation passes over
+  `load`: raw records with provenance, plus the interpretation passes over
   them (entity resolution, claims, work matching, person dedupe, concerts and
   recordings, human review decisions).
 - **Gold** (`gold.db`) — the curated copy rebuilt from silver by `promote`,
   which the product API and the frontend serve.
 
 ```
-sources ──fetch──▶ bronze ──process──▶ silver ──promote──▶ gold ──▶ consumer API ──▶ frontend
+sources ──fetch──▶ bronze ───load────▶ silver ──promote──▶ gold ──▶ consumer API ──▶ frontend
                                          ▲                    └──▶ Kumu, Neo4j exports
                        rebuild-silver ───┘ (replays bronze)
 ```
@@ -71,7 +71,8 @@ export SCRAPER_CONTACT_EMAIL="you@example.com"
 
 uv run composer-ingest fetch imslp                # source → bronze
 uv run composer-ingest fetch imslp --max-pages 1  # quick test run
-uv run composer-ingest process imslp              # bronze → silver (no network)
+uv run composer-ingest load imslp                 # bronze → silver (no network)
+uv run composer-ingest compact --all --dry-run    # merge each source's bucket runs into one
 uv run composer-ingest dedupe-persons             # link duplicate people
 uv run composer-ingest promote                    # silver → gold
 
@@ -102,8 +103,8 @@ how silver's schema is migrated is in [`composer-models`](packages/composer-mode
 
 `imslp`, `imslp_works`, `imslp_recordings`, `wikidata`, `wikidata_works`, `wikidata_places`,
 `wikidata_genres`, `wikidata_ensembles`, `wikidata_catalogue`, `wikidata_instrumentation`, `openopus`,
-`classicalmusiconline`, `classicapedia`, `classicfm`, `concertgebouw_archive`, `rco`, `nyphil`,
-`berlinphil`, `wienerphil`, `laphil`, `roh`, `decca`, `harmoniamundi`, `boosey`,
+`classicalmusiconline`, `classicapedia`, `musiclineage`, `pianist_genealogy`, `classicfm`,
+`concertgebouw_archive`, `rco`, `nyphil`, `berlinphil`, `wienerphil`, `laphil`, `roh`, `decca`, `harmoniamundi`, `boosey`,
 `baerenreiter` and `henle`. What each one reads, its refresh cadence, per-source
 notes, and how to add a source are in
 [`composer-scrapers`](packages/composer-scrapers/README.md).
@@ -141,7 +142,8 @@ mise run test:postgres                       # Postgres-backed tests (Docker)
 mise run test:neo4j                          # Neo4j-backed tests (throwaway container)
 ```
 
-Each member owns its tests and pytest config, and each README's **Tests**
+See [`CONTRIBUTING.md`](CONTRIBUTING.md) for how to set up, what a PR needs and the
+house rules. Each member owns its tests and pytest config, and each README's **Tests**
 section says what they cover. [`CLAUDE.md`](CLAUDE.md) has everything CI runs
 (the full test matrix, the Postgres and Neo4j suites, the dependency audit, the
 frontend checks) and the commit-message rules: Conventional Commits, enforced on
