@@ -276,3 +276,30 @@ def test_manifest_serialized_as_flat_json(tmp_path: Path) -> None:
     payload = json.loads((tmp_path / "rco" / "run-1" / MANIFEST_FILENAME).read_text(encoding="utf-8"))
     assert payload["source"] == "rco"
     assert payload["status"] == "running"
+
+
+def test_delete_run_removes_the_snapshot(tmp_path: Path) -> None:
+    bucket = LocalBucket(tmp_path)
+    bucket.write_records("rco", "run-1", [{"_type": "entity", "id": "a"}])
+    bucket.write_manifest(SnapshotManifest.start("rco", "run-1"))
+    bucket.write_records("rco", "run-2", [{"_type": "entity", "id": "a"}])
+
+    bucket.delete_run("rco", "run-1")
+
+    assert bucket.list_runs("rco") == ["run-2"]
+    with pytest.raises(ValueError, match="single path segment"):
+        bucket.delete_run("rco", "..")
+
+
+def test_compacted_manifest_round_trips(tmp_path: Path) -> None:
+    bucket = LocalBucket(tmp_path)
+    manifest = SnapshotManifest(
+        source="rco",
+        run_id="run-3",
+        status="completed",
+        started_at="2026-07-01T10:00:00+00:00",
+        compacted_from=("run-1", "run-2"),
+        compacted_at="2026-12-05T10:00:00+00:00",
+    )
+    bucket.write_manifest(manifest)
+    assert bucket.read_manifest("rco", "run-3") == manifest

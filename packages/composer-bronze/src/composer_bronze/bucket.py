@@ -18,6 +18,7 @@ from __future__ import annotations
 import json
 import logging
 import os
+import shutil
 from collections.abc import Iterable, Iterator
 from dataclasses import asdict, dataclass, fields, replace
 from datetime import UTC, datetime
@@ -84,6 +85,11 @@ class SnapshotManifest:
     finished_at: str | None = None
     record_count: int | None = None
     error: str | None = None
+    #: The runs a compacted snapshot was built from (see :mod:`composer_bronze.compact`),
+    #: and when. A compacted run keeps its newest input's ``started_at``/``finished_at``:
+    #: those say when the source was fetched, which is what staleness checks read.
+    compacted_from: tuple[str, ...] | None = None
+    compacted_at: str | None = None
 
     @classmethod
     def start(cls, source: str, run_id: str) -> SnapshotManifest:
@@ -129,6 +135,7 @@ class Bucket(Protocol):
     def write_manifest(self, manifest: SnapshotManifest) -> None: ...
     def read_manifest(self, source: str, run_id: str) -> SnapshotManifest | None: ...
     def list_snapshots(self, source: str) -> list[Snapshot]: ...
+    def delete_run(self, source: str, run_id: str) -> None: ...
 
 
 class LocalBucket:
@@ -217,7 +224,14 @@ class LocalBucket:
         # Keys this version doesn't define (a newer or uncommitted writer's) are
         # dropped: one such manifest must not fail every listing of the bucket.
         known = {f.name for f in fields(SnapshotManifest)}
-        return SnapshotManifest(**{k: v for k, v in data.items() if k in known})
+        kept = {k: v for k, v in data.items() if k in known}
+        if kept.get("compacted_from") is not None:
+            kept["compacted_from"] = tuple(kept["compacted_from"])  # stored as a JSON list
+        return SnapshotManifest(**kept)
+
+    def delete_run(self, source: str, run_id: str) -> None:
+        """Remove a snapshot: its records, its manifest and its directory."""
+        shutil.rmtree(self._run_dir(source, run_id), ignore_errors=False)
 
     def _fallback_manifest(self, source: str, run_id: str) -> SnapshotManifest:
         """Synthesize a manifest for a legacy snapshot dir written before manifests."""

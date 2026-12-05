@@ -4,6 +4,7 @@ from dataclasses import asdict
 from pathlib import Path
 
 from composer_bronze.bucket import LocalBucket, all_document_run_ids
+from composer_bronze.compact import CompactionResult, compact_bucket, compact_source
 from composer_bronze.scraper import Scraper, iter_all_from_bucket, iter_from_bucket
 from composer_gold import PromoteConfig, Rule1Config, gold_target, promote
 from composer_models.db import get_engine, init_db
@@ -30,6 +31,67 @@ def cmd_fetch(args: argparse.Namespace) -> int:
     ndjson = Path(args.bucket_path) / args.source / run_id / "records.ndjson"
     print(f"fetched {args.source} → {ndjson}")
     print(f"run_id: {run_id}")
+    return 0
+
+
+def _megabytes(size: int | None) -> str:
+    return "-" if size is None else f"{size / 1e6:.1f} MB"
+
+
+def _runs(count: int) -> str:
+    return f"{count} run" if count == 1 else f"{count} runs"
+
+
+def _print_compaction(result: CompactionResult, dry_run: bool) -> None:
+    empties = f", {_runs(len(result.empty_runs))} without records" if result.empty_runs else ""
+    if not result.inputs:
+        print(f"{result.source}: no loadable runs{empties}")
+    elif not result.rewrites:
+        print(f"{result.source}: already compact ({result.records_kept} records){empties}")
+    else:
+        after = "?" if dry_run else _megabytes(result.bytes_after)
+        print(
+            f"{result.source}: {_runs(len(result.inputs))} → 1, "
+            f"{result.records_read} records → {result.records_kept}, "
+            f"{_megabytes(result.bytes_before)} → {after}{empties}"
+            + ("" if dry_run else f" ({result.run_id})")
+        )
+
+
+def cmd_compact(args: argparse.Namespace) -> int:
+    bucket = LocalBucket(args.bucket_path)
+    source: str | None = args.source
+    if args.all == (source is not None):
+        print("name a source or pass --all")
+        return 2
+    if source is not None and source not in bucket.list_sources():
+        print(f"no source '{source}' in {bucket!r}")
+        return 1
+    try:
+        results = (
+            [compact_source(bucket, source, dry_run=args.dry_run)]
+            if source is not None
+            else compact_bucket(bucket, dry_run=args.dry_run)
+        )
+    except Exception:
+        log.exception("compact failed")
+        return 1
+    for result in results:
+        _print_compaction(result, args.dry_run)
+    rewritten = [r for r in results if r.rewrites]
+    empties = sum(len(r.empty_runs) for r in results)
+    before = sum(r.bytes_before for r in rewritten)
+    if args.dry_run:
+        print(
+            f"dry run: {len(rewritten)} source(s) to compact ({_megabytes(before)} of runs to rewrite), "
+            f"{_runs(empties)} without records to delete"
+        )
+    else:
+        after = sum(r.bytes_after or 0 for r in rewritten)
+        print(
+            f"compacted {len(rewritten)} source(s): {_megabytes(before)} → {_megabytes(after)}; "
+            f"deleted {_runs(empties)} without records"
+        )
     return 0
 
 

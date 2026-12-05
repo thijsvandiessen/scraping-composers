@@ -72,6 +72,7 @@ export SCRAPER_CONTACT_EMAIL="you@example.com"
 uv run composer-ingest fetch imslp                # source → bronze
 uv run composer-ingest fetch imslp --max-pages 1  # quick test run
 uv run composer-ingest load imslp                 # bronze → silver (no network)
+uv run composer-ingest compact --all --dry-run    # merge each source's bucket runs into one
 uv run composer-ingest dedupe-persons             # link duplicate people
 uv run composer-ingest promote                    # silver → gold
 
