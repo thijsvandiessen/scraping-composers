@@ -21,6 +21,7 @@ from .genre_cmds import cmd_genres, cmd_link_genres
 from .history import cmd_history, run_recorded
 from .ingest_cmds import (
     cmd_anchor_ensembles,
+    cmd_compact,
     cmd_derive_concerts,
     cmd_derive_recordings,
     cmd_fetch,
@@ -173,6 +174,19 @@ def _add_pipeline_parsers(sub: _SubParsers) -> None:
         "(default: $GOLD_MIN_REFERRERS or 1)",
     )
     p_promote.set_defaults(func=cmd_promote)
+
+    p_compact = sub.add_parser(
+        "compact",
+        help="merge a source's bucket runs into one snapshot holding the newest version of every record, "
+        "then delete the runs it replaces",
+    )
+    p_compact.add_argument("source", nargs="?", help="bucket source to compact (any source in the bucket)")
+    p_compact.add_argument("--all", action="store_true", help="compact every source in the bucket")
+    p_compact.add_argument(
+        "--dry-run", action="store_true", help="report what would be compacted; change nothing"
+    )
+    _add_bucket_path_arg(p_compact)
+    p_compact.set_defaults(func=cmd_compact)
 
     p_rebuild = sub.add_parser(
         "rebuild-silver",

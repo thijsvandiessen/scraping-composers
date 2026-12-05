@@ -8,6 +8,7 @@ to override `LOG_LEVEL`.
 | --- | --- | --- |
 | `fetch <source>` | fetch a source into the bronze bucket (`--max-pages` for a smoke run) | [composer-bronze](../../packages/composer-bronze/README.md) |
 | `load <source>` | load every loadable snapshot of a source from bronze into silver, oldest first (`--run-id` to pick one; `process` is the old name and still works) | [composer-warehouse](../../packages/composer-warehouse/README.md#ingest-flow) |
+| `compact <source>`, `compact --all` | merge a source's bucket runs into one snapshot of the newest version of every record and delete the runs it replaces, plus finished runs with no records (`--dry-run` to see what it would do) | [composer-bronze](../../packages/composer-bronze/README.md#compaction) |
 | `stats`, `runs` | dataset counts, and the ingest run log with how long each load took (plus, per source, rows only failed runs have seen) | |
 | `history` | how long each pipeline command took, newest last, with each build's slowest phases (`--step`, `--source`, `--limit`, `--phases N`) | [Pipeline history](#pipeline-history) |
 | `claims <name>` | an entity's claims and which source asserts each (`--kind`, `--predicate`) | |
@@ -57,7 +58,7 @@ An autouse fixture (`conftest.py`) points the pipeline history at a temp file.
 | Area | Covers |
 | --- | --- |
 | Queries | `claims` (per-source attribution, filters, record provenance, collapsing repeats, unknown names), `stats` (empty, entities, works, person dedupe counts), `runs` (how long each took, and the rows only failed runs saw), `works`, `ensembles` (all, and `--unanchored`). |
-| Ingest | `fetch` → `load` round trip, a failing source, `load` reading every loadable run, no runs to load, `load` and its old name `process` both routed, `anchor-ensembles`, `derive-concerts`, and `rebuild-silver` (every bucket source, rejecting a URL with nothing to swap, refusing an empty bucket with silver left as it was). |
+| Ingest | `fetch` → `load` round trip, a failing source, `load` reading every loadable run, no runs to load, `load` and its old name `process` both routed, `compact` (one source, `--all --dry-run`, sources with nothing to do, needing a source or `--all`, a failing compaction), `anchor-ensembles`, `derive-concerts`, and `rebuild-silver` (every bucket source, rejecting a URL with nothing to swap, refusing an empty bucket with silver left as it was). |
 | Works | `review` listing and `--new`, `rematch` (including a source's structured catalogue field), `work-identity` shares per source. |
 | Genres | `link-genres` linking a label-only genre, `genres` printing the counts, the orphan and musical-form counts and the share of tags reached for one kind, and `main` routing `genres` to both kinds. |
 | People | `dedupe-persons` (links, reviews, refused merges, `--reset`, `--recluster-only`), `person-review` accept and reject, `person-train` (model and dataset written, no dataset unless asked), `person-eval`. |
