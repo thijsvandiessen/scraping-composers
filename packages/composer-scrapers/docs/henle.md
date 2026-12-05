@@ -14,7 +14,7 @@ per page gzipped).
 
 ```bash
 uv run composer-ingest fetch henle --max-pages 20
-uv run composer-ingest process henle
+uv run composer-ingest load henle
 uv run composer-ingest claims "Impromptu c minor op. 90,1 D 899" --kind work --source henle
 ```
 

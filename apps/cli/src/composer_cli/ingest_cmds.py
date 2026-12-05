@@ -115,7 +115,7 @@ def cmd_rebuild_silver(args: argparse.Namespace) -> int:
     return 0
 
 
-def cmd_process(args: argparse.Namespace) -> int:
+def cmd_load(args: argparse.Namespace) -> int:
     source_name, base_url = _source_identity(args.source)
     bucket = LocalBucket(args.bucket_path)
     if args.run_id is not None:

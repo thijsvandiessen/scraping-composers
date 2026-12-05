@@ -6,7 +6,7 @@ tier with the full fetch output, and the only way data enters the database.
 
 ```sh
 uv run composer-ingest fetch imslp    # network → ./raw-data/imslp/<run_id>/records.ndjson
-uv run composer-ingest process imslp  # disk → DB; every loadable run by default, --run-id to pick one
+uv run composer-ingest load imslp     # bronze → silver; every loadable run by default, --run-id to pick one
 ```
 
 The two phases are deliberately separate commands — source requests are slow,
@@ -21,7 +21,7 @@ documents back out.
 Each snapshot carries a `manifest.json` recording the fetch's status
 (`running`/`completed`/`failed`), record count, and timestamps. A fetch streams
 its records as it goes, so a failed or interrupted one keeps everything it
-fetched. By default `process` loads every *loadable* run of a source, oldest to
+fetched. By default `load` reads every *loadable* run of a source, oldest to
 newest: completed and failed ones, but never one still `running` and never a
 raw `pages` snapshot left by the retired crawler. Pass `--run-id` to load one
 run.

@@ -37,14 +37,14 @@ Data lives in three tiers:
   everything every source said, verbatim. It is the only way data enters the
   pipeline, so everything downstream can be rebuilt from it.
 - **Silver** (`composers.db`) — the staging database built from bronze by
-  `process`: raw records with provenance, plus the interpretation passes over
+  `load`: raw records with provenance, plus the interpretation passes over
   them (entity resolution, claims, work matching, person dedupe, concerts and
   recordings, human review decisions).
 - **Gold** (`gold.db`) — the curated copy rebuilt from silver by `promote`,
   which the product API and the frontend serve.
 
 ```
-sources ──fetch──▶ bronze ──process──▶ silver ──promote──▶ gold ──▶ consumer API ──▶ frontend
+sources ──fetch──▶ bronze ───load────▶ silver ──promote──▶ gold ──▶ consumer API ──▶ frontend
                                          ▲                    └──▶ Kumu, Neo4j exports
                        rebuild-silver ───┘ (replays bronze)
 ```
@@ -71,7 +71,7 @@ export SCRAPER_CONTACT_EMAIL="you@example.com"
 
 uv run composer-ingest fetch imslp                # source → bronze
 uv run composer-ingest fetch imslp --max-pages 1  # quick test run
-uv run composer-ingest process imslp              # bronze → silver (no network)
+uv run composer-ingest load imslp                 # bronze → silver (no network)
 uv run composer-ingest dedupe-persons             # link duplicate people
 uv run composer-ingest promote                    # silver → gold
 

@@ -23,7 +23,7 @@ from .ingest_cmds import (
     cmd_derive_concerts,
     cmd_derive_recordings,
     cmd_fetch,
-    cmd_process,
+    cmd_load,
     cmd_promote,
     cmd_rebuild_silver,
 )
@@ -108,15 +108,17 @@ def _add_pipeline_parsers(sub: _SubParsers) -> None:
     _add_bucket_path_arg(p_fetch)
     p_fetch.set_defaults(func=cmd_fetch)
 
-    p_process = sub.add_parser(
-        "process", help="ingest previously fetched records from the bucket into the DB"
+    p_load = sub.add_parser(
+        "load",
+        aliases=["process"],  # the old name, kept so existing scripts keep working
+        help="load previously fetched records from the bronze bucket into silver",
     )
-    p_process.add_argument("source", choices=sorted(REGISTRY))
-    p_process.add_argument(
-        "--run-id", help="bucket run_id to process (default: every loadable run, oldest to newest)"
+    p_load.add_argument("source", choices=sorted(REGISTRY))
+    p_load.add_argument(
+        "--run-id", help="bucket run_id to load (default: every loadable run, oldest to newest)"
     )
-    _add_bucket_path_arg(p_process)
-    p_process.set_defaults(func=cmd_process)
+    _add_bucket_path_arg(p_load)
+    p_load.set_defaults(func=cmd_load)
 
     p_promote = sub.add_parser(
         "promote", help="rebuild the curated gold database from the silver (staging) database"

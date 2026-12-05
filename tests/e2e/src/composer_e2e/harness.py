@@ -74,7 +74,7 @@ class Pipeline:
         for source in SOURCES:
             self.cli("fetch", source, "--bucket-path", str(self.bucket), edition=edition)
         for source in SOURCES:
-            self.cli("process", source, "--bucket-path", str(self.bucket), edition=edition)
+            self.cli("load", source, "--bucket-path", str(self.bucket), edition=edition)
 
     def curate(self) -> str:
         """The silver → gold half: link duplicate people, then promote (which derives
