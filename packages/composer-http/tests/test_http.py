@@ -2,6 +2,9 @@
 
 from __future__ import annotations
 
+from typing import Any
+
+import composer_http
 import httpx
 import pytest
 from composer_http import (
@@ -10,8 +13,10 @@ from composer_http import (
     contact_email,
     get_json,
     get_text,
+    is_wikimedia_host,
     new_client,
     user_agent,
+    wikimedia_user_agent,
 )
 
 # ---------------------------------------------------------------------------
@@ -163,6 +168,61 @@ def test_new_client_merges_extra_headers() -> None:
     with new_client(headers={"Accept-Language": "en"}) as client:
         assert client.headers["Accept-Language"] == "en"
         assert "test-contact@example.com" in client.headers["User-Agent"]
+
+
+def test_the_wikimedia_user_agent_follows_their_policy() -> None:
+    agent = wikimedia_user_agent()
+    assert agent == f"composer-ingest-bot/0.1 (research; test-contact@example.com) httpx/{httpx.__version__}"
+    assert "bot" not in user_agent()
+
+
+@pytest.mark.parametrize(
+    ("host", "wikimedia"),
+    [
+        ("query.wikidata.org", True),
+        ("www.wikidata.org", True),
+        ("de.wikipedia.org", True),
+        ("upload.wikimedia.org", True),
+        ("wikipedia.org", True),
+        ("WWW.WIKIDATA.ORG.", True),
+        ("imslp.org", False),
+        ("www.classicapedia.com", False),
+        ("notwikipedia.org", False),
+        ("wikipedia.org.example.com", False),
+    ],
+)
+def test_is_wikimedia_host(host: str, wikimedia: bool) -> None:
+    assert is_wikimedia_host(host) is wikimedia
+
+
+def _sent_user_agents(monkeypatch: pytest.MonkeyPatch, urls: list[str], **kwargs: Any) -> list[str]:
+    """The User-Agent each of *urls* goes out with from a :func:`new_client`."""
+    seen: list[str] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        seen.append(request.headers["User-Agent"])
+        return httpx.Response(200)
+
+    monkeypatch.setattr(composer_http, "DeadlineTransport", lambda _timeout: httpx.MockTransport(handler))
+    with new_client(**kwargs) as client:
+        for url in urls:
+            client.get(url)
+    return seen
+
+
+def test_new_client_identifies_as_a_bot_to_wikimedia_hosts_only(monkeypatch: pytest.MonkeyPatch) -> None:
+    sent = _sent_user_agents(
+        monkeypatch,
+        ["https://query.wikidata.org/sparql", "https://en.wikipedia.org/w/api.php", "https://imslp.org/"],
+    )
+    assert sent == [wikimedia_user_agent(), wikimedia_user_agent(), user_agent()]
+
+
+def test_new_client_keeps_a_user_agent_the_caller_set(monkeypatch: pytest.MonkeyPatch) -> None:
+    sent = _sent_user_agents(
+        monkeypatch, ["https://query.wikidata.org/sparql"], headers={"User-Agent": "custom/1.0"}
+    )
+    assert sent == ["custom/1.0"]
 
 
 def test_new_client_honours_the_timeout() -> None:
