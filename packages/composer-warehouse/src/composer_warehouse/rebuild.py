@@ -225,7 +225,7 @@ def replayable_sources(bucket: Bucket) -> list[tuple[str, list[str]]]:
     The source list is the bucket's own (``list_sources``), so crawl-config
     sources — which have no adapter to look up — are replayed like any other.
     Each gets *all* of its loadable ``documents`` runs rather than the latest
-    one, matching what ``process`` and the admin API already do: ingestion is
+    one, matching what ``load`` and the admin API already do: ingestion is
     idempotent per external_id, so the union is every unique record ever seen.
     The ``kind`` filter is what makes that safe — a crawl source's newest
     snapshot is often raw ``pages``, which ``deserialize_document`` refuses.

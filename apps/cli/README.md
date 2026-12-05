@@ -7,7 +7,7 @@ to override `LOG_LEVEL`.
 | Command | Does | Details |
 | --- | --- | --- |
 | `fetch <source>` | fetch a source into the bronze bucket (`--max-pages` for a smoke run) | [composer-bronze](../../packages/composer-bronze/README.md) |
-| `process <source>` | load every loadable snapshot of a source into silver, oldest first (`--run-id` to pick one) | [composer-warehouse](../../packages/composer-warehouse/README.md#ingest-flow) |
+| `load <source>` | load every loadable snapshot of a source from bronze into silver, oldest first (`--run-id` to pick one; `process` is the old name and still works) | [composer-warehouse](../../packages/composer-warehouse/README.md#ingest-flow) |
 | `stats`, `runs` | dataset counts, and the ingest run log (plus, per source, rows only failed runs have seen) | |
 | `claims <name>` | an entity's claims and which source asserts each (`--kind`, `--predicate`) | |
 | `works <query>` | resolved works by composer or title, with the titles they were seen under | |
@@ -19,7 +19,7 @@ to override `LOG_LEVEL`.
 | `derive-concerts`, `derive-recordings` | group mentions into concerts and recordings (also run before every promote) | [composer-warehouse](../../packages/composer-warehouse/README.md#concerts-and-recordings) |
 | `genres`, `link-genres` | report how far the genre/movement hierarchy reaches: the share of person tags reached, orphans and musical forms counted and the most-used of each listed (`--kind`, `--limit`); and point label-only genres at their QID entity (also run before every promote) | [composer-warehouse](../../packages/composer-warehouse/README.md#genres-and-movements) |
 | `rebuild-silver` | replay the whole bucket into a fresh silver | [composer-warehouse](../../packages/composer-warehouse/README.md#rebuilding-silver) |
-| `promote` | rebuild gold from silver (work links, concerts and recordings are re-derived first) | [composer-gold](../../packages/composer-gold/README.md) |
+| `promote` | rebuild gold from silver (silver → gold) (work links, concerts and recordings are re-derived first) | [composer-gold](../../packages/composer-gold/README.md) |
 | `export-kumu`, `export-neo4j`, `snapshot-connections` | export gold to a Kumu blueprint or a Neo4j graph (which also stores the connections snapshot the API serves), and re-take that snapshot from a loaded graph | [composer-gold](../../packages/composer-gold/README.md#mapping-gold-in-kumu), [composer-graph](../../packages/composer-graph/README.md) |
 
 ## Tests
@@ -34,7 +34,7 @@ uv run --directory apps/cli pytest --rootdir . --cov=composer_cli
 | Area | Covers |
 | --- | --- |
 | Queries | `claims` (per-source attribution, filters, record provenance, collapsing repeats, unknown names), `stats` (empty, entities, works, person dedupe counts), `runs` (and the rows only failed runs saw), `works`, `ensembles` (all, and `--unanchored`). |
-| Ingest | `fetch` → `process` round trip, a failing source, `process` loading every loadable run, no runs to load, `anchor-ensembles`, `derive-concerts`, and `rebuild-silver` (every bucket source, rejecting a URL with nothing to swap, refusing an empty bucket with silver left as it was). |
+| Ingest | `fetch` → `load` round trip, a failing source, `load` reading every loadable run, no runs to load, `load` and its old name `process` both routed, `anchor-ensembles`, `derive-concerts`, and `rebuild-silver` (every bucket source, rejecting a URL with nothing to swap, refusing an empty bucket with silver left as it was). |
 | Works | `review` listing and `--new`, `rematch` (including a source's structured catalogue field), `work-identity` shares per source. |
 | Genres | `link-genres` linking a label-only genre, `genres` printing the counts, the orphan and musical-form counts and the share of tags reached for one kind, and `main` routing `genres` to both kinds. |
 | People | `dedupe-persons` (links, reviews, refused merges, `--reset`, `--recluster-only`), `person-review` accept and reject, `person-train` (model and dataset written, no dataset unless asked), `person-eval`. |

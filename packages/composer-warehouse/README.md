@@ -375,7 +375,7 @@ uv run composer-ingest rebuild-silver   # bucket → composers.db (atomic swap)
 ```
 
 What gets replayed is **every source the bucket has data for, and every one of
-its loadable document snapshots** — the same union `process` loads, not just
+its loadable document snapshots** — the same union `load` reads, not just
 the newest run. The source list comes from the bucket rather than the scraper
 registry, so a source whose adapter has since been removed is still replayed.
 That includes any LLM-extracted snapshots the retired crawl → extract pipeline

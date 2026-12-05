@@ -78,7 +78,7 @@ class Scraper:
         streams, finalized to ``completed`` with the record count, or
         ``failed`` with the error (the exception is re-raised). Returns the
         run_id so the caller can pass it to :func:`iter_from_bucket` or the
-        ``process`` CLI command; pass ``run_id`` explicitly to know it up
+        ``load`` CLI command; pass ``run_id`` explicitly to know it up
         front (e.g. to report it before a background fetch finishes).
         """
         return write_documents(bucket, self.adapter.name, self.adapter.fetch(max_pages), run_id=run_id)

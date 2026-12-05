@@ -18,7 +18,7 @@ from composer_cli.ingest_cmds import (
     cmd_anchor_ensembles,
     cmd_derive_concerts,
     cmd_fetch,
-    cmd_process,
+    cmd_load,
     cmd_rebuild_silver,
 )
 from composer_cli.person_cmds import cmd_dedupe_persons, cmd_person_eval, cmd_person_review, cmd_person_train
@@ -733,11 +733,11 @@ def test_cmd_derive_concerts_builds_concert_tables(
 
 
 # ---------------------------------------------------------------------------
-# cmd_fetch / cmd_process
+# cmd_fetch / cmd_load
 # ---------------------------------------------------------------------------
 
 
-def test_cmd_fetch_then_process_round_trip(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+def test_cmd_fetch_then_load_round_trip(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     from composer_scrapers import REGISTRY
 
     db_url = f"sqlite:///{tmp_path}/test.db"
@@ -753,7 +753,7 @@ def test_cmd_fetch_then_process_round_trip(tmp_path: Path, monkeypatch: pytest.M
     assert manifest["status"] == "completed"
     assert manifest["record_count"] == 1
 
-    rc = cmd_process(_ns(database_url=db_url, source="fake", run_id=None, bucket_path=bucket_path))
+    rc = cmd_load(_ns(database_url=db_url, source="fake", run_id=None, bucket_path=bucket_path))
     assert rc == 0
     factory = init_db(get_engine(db_url))
     with factory() as session:
@@ -777,7 +777,7 @@ def test_cmd_fetch_returns_1_on_source_failure(tmp_path: Path, monkeypatch: pyte
     assert "source exploded" in manifest["error"]
 
 
-def test_cmd_process_default_unions_all_loadable_runs_including_failed(
+def test_cmd_load_default_unions_all_loadable_runs_including_failed(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     from composer_scrapers import REGISTRY
@@ -795,7 +795,7 @@ def test_cmd_process_default_unions_all_loadable_runs_including_failed(
     assert cmd_fetch(_ns(source="fake", max_pages=None, bucket_path=bucket_path)) == 1
     monkeypatch.setitem(REGISTRY, "fake", good)
 
-    rc = cmd_process(_ns(database_url=db_url, source="fake", run_id=None, bucket_path=bucket_path))
+    rc = cmd_load(_ns(database_url=db_url, source="fake", run_id=None, bucket_path=bucket_path))
     assert rc == 0
     factory = init_db(get_engine(db_url))
     with factory() as session:
@@ -804,7 +804,7 @@ def test_cmd_process_default_unions_all_loadable_runs_including_failed(
         assert set(labels) == {"Bach, Johann Sebastian", "Mozart"}
 
 
-def test_cmd_process_default_unions_unique_records_across_completed_runs(
+def test_cmd_load_default_unions_unique_records_across_completed_runs(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """A record that only ever appears in an older run must still land in the
@@ -843,7 +843,7 @@ def test_cmd_process_default_unions_unique_records_across_completed_runs(
     )
     assert cmd_fetch(_ns(source="fake", max_pages=None, bucket_path=bucket_path)) == 0
 
-    rc = cmd_process(_ns(database_url=db_url, source="fake", run_id=None, bucket_path=bucket_path))
+    rc = cmd_load(_ns(database_url=db_url, source="fake", run_id=None, bucket_path=bucket_path))
     assert rc == 0
     factory = init_db(get_engine(db_url))
     with factory() as session:
@@ -854,11 +854,11 @@ def test_cmd_process_default_unions_unique_records_across_completed_runs(
         assert session.scalar(select(func.count()).select_from(EntityRecord)) == 3
 
 
-def test_cmd_process_returns_1_without_fetched_runs(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+def test_cmd_load_returns_1_without_fetched_runs(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     from composer_scrapers import REGISTRY
 
     monkeypatch.setitem(REGISTRY, "fake", FakeSource(records=(), name="fake"))
-    rc = cmd_process(
+    rc = cmd_load(
         _ns(
             database_url=f"sqlite:///{tmp_path}/test.db",
             source="fake",
@@ -1299,3 +1299,29 @@ def test_cmd_dedupe_persons_recluster_only_rebuilds_links_without_scoring(
             select(Entity).where(Entity.kind == "person", Entity.canonical_entity_id.is_not(None))
         ).all()
         assert [e.label for e in linked] == ["Bach, J.S."]
+
+
+@pytest.mark.parametrize("command", ["load", "process"])
+def test_main_routes_load_and_its_old_name(
+    command: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    from composer_scrapers import REGISTRY
+
+    monkeypatch.setitem(REGISTRY, "fake", FakeSource(records=(), name="fake"))
+    monkeypatch.setattr(
+        sys,
+        "argv",
+        [
+            "composer-ingest",
+            "--database-url",
+            f"sqlite:///{tmp_path}/test.db",
+            command,
+            "fake",
+            "--bucket-path",
+            str(tmp_path),
+        ],
+    )
+    with pytest.raises(SystemExit) as exc:
+        main()
+    assert exc.value.code == 1  # routed to load, which finds no runs to load
+    assert "no loadable snapshots found for source 'fake'" in capsys.readouterr().out

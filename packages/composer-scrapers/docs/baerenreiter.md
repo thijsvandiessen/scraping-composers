@@ -22,7 +22,7 @@ sitemap id, mirrored through the page cache (≈3 hours the first time, free aft
 
 ```bash
 uv run composer-ingest fetch baerenreiter --max-pages 50
-uv run composer-ingest process baerenreiter
+uv run composer-ingest load baerenreiter
 ```
 
 The API's field names are the publisher's German internals: `art` (*Artikel*, a

@@ -19,7 +19,7 @@ fetch endpoints run the scrapers, so the process also needs
 Each scraper declares a refresh cadence (see
 [`composer-scrapers`](../../packages/composer-scrapers/README.md#sources)), and the
 API surfaces which scrapers are _due_ so you can refresh by staleness. Fetch and
-load are separate endpoints, mirroring the CLI's `fetch` and `process`:
+load are separate endpoints, mirroring the CLI's `fetch` and `load`:
 
 - `GET  /admin/v1/scrapers` (+ `/{name}`) — every scraper with its cadence, last snapshot, `due` flag, and any snapshots still `running`
 - `POST /admin/v1/scrapers/{name}/fetch` — fetch one source to the bucket (background, returns the `snapshot_id`)
