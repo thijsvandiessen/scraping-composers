@@ -34,6 +34,7 @@ from .classicapedia import ClassicapediaAdapter
 from .classicfm import ClassicFmAdapter
 from .concertgebouw import ConcertgebouwAdapter
 from .decca import DeccaAdapter
+from .dg import DgAdapter
 from .harant import HarantAdapter
 from .harmoniamundi import HarmoniaMundiAdapter
 from .henle import HenleAdapter
@@ -101,6 +102,7 @@ REGISTRY: dict[str, SourceAdapter] = {
     "wienerphil": WienerPhilAdapter(),
     "laphil": LaPhilAdapter(),
     "decca": DeccaAdapter(),
+    "dg": DgAdapter(),
     "harmoniamundi": HarmoniaMundiAdapter(),
     "roh": RohAdapter(),
 }

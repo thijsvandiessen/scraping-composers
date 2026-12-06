@@ -1,6 +1,6 @@
-"""HTTP access to the catalogue behind deccaclassics.com.
+"""HTTP access to the catalogue behind Universal's label sites.
 
-The site is a Next.js front end over ``https://graphql.universal-music.de``, a
+Each site is a Next.js front end over ``https://graphql.universal-music.de``, a
 public unauthenticated GraphQL API that answers arbitrary queries. Reading it
 directly rather than the rendered pages is not an optimisation, it is a
 correctness requirement: a product page server-renders only the *first* disc of
@@ -21,7 +21,7 @@ Two details of the query are load-bearing:
 
 Requests are batched with GraphQL aliases, mirrored per family through the
 session's page mirror, and rate-limited between uncached calls. A full sweep is
-~715 requests over roughly an hour, so a run that dies partway must not have to
+~715 requests over roughly an hour for Decca, so a run that dies partway must not have to
 start over: the mirror is keyed per family, not per batch, so a resumed run only
 asks for what it is missing. Each entry is fingerprinted with the query that
 produced it — the selection and its field set — so editing
@@ -39,7 +39,7 @@ from typing import Any
 import httpx
 from composer_http import SourceSession, call_with_retries, request_fingerprint
 
-from .urls import SITEMAP_URL, locations
+from .urls import Site, locations
 
 log = logging.getLogger(__name__)
 
@@ -94,19 +94,19 @@ _ARTIST_FIELDS = """
 TIMEOUT_S = 120.0
 
 
-def fetch_sitemap(session: SourceSession) -> str:
+def fetch_sitemap(session: SourceSession, site: Site) -> str:
     """The sitemap urlset listing the catalogue.
 
     ``/robots.txt`` points at a sitemap *index* holding exactly one child, so
     this follows the indirection. An index that grows a second child is
     concatenated rather than silently truncated to the first.
     """
-    index = session.get_text(SITEMAP_URL, label="sitemap index")
-    children = [url for url in locations(index) if url != SITEMAP_URL]
+    index = session.get_text(site.sitemap_url, label=f"{site.name} sitemap index")
+    children = [url for url in locations(index) if url != site.sitemap_url]
     if not children:
         return index
-    log.info("decca: sitemap index lists %d urlset(s)", len(children))
-    return "".join(session.get_text(url, label=f"sitemap {n}") for n, url in enumerate(children))
+    log.info("%s: sitemap index lists %d urlset(s)", site.name, len(children))
+    return "".join(session.get_text(url, label=f"{site.name} sitemap {n}") for n, url in enumerate(children))
 
 
 def _post(session: SourceSession, query: str, *, label: str) -> dict[str, Any]:
@@ -155,11 +155,11 @@ def _fetch_batch(session: SourceSession, selections: dict[str, str], *, label: s
         return _nodes(_post(session, _query(list(selections.values())), label=label))
     except httpx.HTTPError as exc:
         if len(selections) == 1:
-            log.warning("decca: skipping %s: %s", label, exc)
+            log.warning("skipping %s: %s", label, exc)
             return {}
         aliases = list(selections)
         middle = len(aliases) // 2
-        log.info("decca: %s failed over %d items, halving: %s", label, len(aliases), exc)
+        log.info("%s failed over %d items, halving: %s", label, len(aliases), exc)
         merged: dict[str, Any] = {}
         for half in (aliases[:middle], aliases[middle:]):
             merged.update(_fetch_batch(session, {a: selections[a] for a in half}, label=label))
@@ -175,21 +175,25 @@ def _artist_selection(slug: str) -> str:
     return f"artist(urlAlias: {json.dumps(slug)}) {{ {_ARTIST_FIELDS} }}"
 
 
-def fetch_families(session: SourceSession, ids: Sequence[int]) -> Iterator[dict[str, Any]]:
+def fetch_families(session: SourceSession, site: Site, ids: Sequence[int]) -> Iterator[dict[str, Any]]:
     """Every product family in *ids*, mirrored, in the order given.
 
     Yields as each batch lands rather than accumulating: the caller writes
     documents per family, so a sweep cut short still leaves a usable snapshot.
     """
     yield from _fetch_mirrored(
-        session, [(_family_key(i), f"f{i}", _family_selection(i)) for i in ids], label="families"
+        session,
+        [(_family_key(site, i), f"f{i}", _family_selection(i)) for i in ids],
+        label=f"{site.name} families",
     )
 
 
-def fetch_artists(session: SourceSession, slugs: Sequence[str]) -> Iterator[dict[str, Any]]:
+def fetch_artists(session: SourceSession, site: Site, slugs: Sequence[str]) -> Iterator[dict[str, Any]]:
     """Every roster artist in *slugs*, mirrored, in the order given."""
     yield from _fetch_mirrored(
-        session, [(_artist_key(s), None, _artist_selection(s)) for s in slugs], label="artists"
+        session,
+        [(_artist_key(site, s), None, _artist_selection(s)) for s in slugs],
+        label=f"{site.name} artists",
     )
 
 
@@ -243,7 +247,7 @@ def _fetch_pending(session: SourceSession, pending: list[_Item], *, label: str) 
         yield node
 
 
-def _family_key(family_id: int) -> str:
+def _family_key(site: Site, family_id: int) -> str:
     """The mirror key for a family.
 
     A synthetic URL, because the mirror is keyed by one and these are POSTs.
@@ -251,11 +255,11 @@ def _family_key(family_id: int) -> str:
     sweep, or with a different :data:`BATCH_SIZE`, still hits everything already
     fetched.
     """
-    return f"graphql://decca/family/{family_id}"
+    return f"graphql://{site.name}/family/{family_id}"
 
 
-def _artist_key(slug: str) -> str:
-    return f"graphql://decca/artist/{slug}"
+def _artist_key(site: Site, slug: str) -> str:
+    return f"graphql://{site.name}/artist/{slug}"
 
 
 def _fingerprint(selection: str) -> str:

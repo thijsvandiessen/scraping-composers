@@ -111,19 +111,19 @@ ROSTER: dict[str, dict[str, Any]] = {
 
 @pytest.fixture(autouse=True)
 def fake_site(monkeypatch: pytest.MonkeyPatch) -> None:
-    def fetch_families(_session: Any, ids: Sequence[int]) -> Iterator[dict[str, Any]]:
+    def fetch_families(_session: Any, _site: Any, ids: Sequence[int]) -> Iterator[dict[str, Any]]:
         for family_id in ids:
             if family_id in CATALOGUE:
                 yield CATALOGUE[family_id]
 
-    def fetch_artists(_session: Any, slugs: Sequence[str]) -> Iterator[dict[str, Any]]:
+    def fetch_artists(_session: Any, _site: Any, slugs: Sequence[str]) -> Iterator[dict[str, Any]]:
         for slug in slugs:
             if slug in ROSTER:
                 yield ROSTER[slug]
 
-    monkeypatch.setattr("composer_scrapers.decca.fetch_sitemap", lambda _client: _SITEMAP)
-    monkeypatch.setattr("composer_scrapers.decca.fetch_families", fetch_families)
-    monkeypatch.setattr("composer_scrapers.decca.fetch_artists", fetch_artists)
+    monkeypatch.setattr("composer_scrapers.universal.fetch_sitemap", lambda _client, _site: _SITEMAP)
+    monkeypatch.setattr("composer_scrapers.universal.fetch_families", fetch_families)
+    monkeypatch.setattr("composer_scrapers.universal.fetch_artists", fetch_artists)
 
 
 def _documents() -> list[EntityDocument | WorkMentionDocument]:

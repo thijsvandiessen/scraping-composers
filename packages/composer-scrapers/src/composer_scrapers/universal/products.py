@@ -47,7 +47,7 @@ from typing import Any, cast
 from composer_schema import resolve_entity_kind
 
 from .._parse import text as _text
-from .urls import product_url
+from .urls import Site
 
 #: Not people. The catalogue uses these where a composer is unknown, and they
 #: would otherwise become entities that every anonymous work in the corpus
@@ -175,6 +175,7 @@ class Recording:
     product_id: int
     family_id: int
     slug: str
+    site: Site
     title: str
     release_date: str | None = None
     label: str | None = None
@@ -191,7 +192,7 @@ class Recording:
 
     @property
     def url(self) -> str:
-        return product_url(self.slug)
+        return self.site.product_url(self.slug)
 
     @property
     def record_key(self) -> str:
@@ -399,7 +400,7 @@ def _level_one_work(track: dict[str, Any]) -> tuple[int, str] | None:
     return None
 
 
-def recordings(family: dict[str, Any], slug: str) -> Iterator[Recording]:
+def recordings(family: dict[str, Any], slug: str, site: Site) -> Iterator[Recording]:
     """Every product of *family* that has tracks, as a :class:`Recording`.
 
     A family with no products is skipped: the catalogue keeps entries whose
@@ -409,7 +410,6 @@ def recordings(family: dict[str, Any], slug: str) -> Iterator[Recording]:
     family_id = family.get("idRaw")
     if not isinstance(family_id, int):
         return
-    family_title = _text(family.get("headline"))
     products_obj: dict[str, Any] = family.get("products") or {}
     edges: list[Any] = products_obj.get("edges") or []
     for raw_edge in edges:
@@ -418,7 +418,7 @@ def recordings(family: dict[str, Any], slug: str) -> Iterator[Recording]:
         raw_node = cast(dict[str, Any], raw_edge).get("node")
         if not isinstance(raw_node, dict):
             continue
-        recording = _recording(cast(dict[str, Any], raw_node), family, family_id, slug, family_title)
+        recording = _recording(cast(dict[str, Any], raw_node), family, family_id, slug, site)
         if recording is not None:
             yield recording
 
@@ -495,7 +495,7 @@ def _recording(
     family: dict[str, Any],
     family_id: int,
     slug: str,
-    family_title: str | None,
+    site: Site,
 ) -> Recording | None:
     product_id = product.get("idRaw")
     if not isinstance(product_id, int):
@@ -519,7 +519,8 @@ def _recording(
         product_id=product_id,
         family_id=family_id,
         slug=slug,
-        title=_text(product.get("headline")) or family_title or slug,
+        site=site,
+        title=_text(product.get("headline")) or _text(family.get("headline")) or slug,
         release_date=_text(product.get("releaseDate")) or _text(family.get("releaseDate")),
         label=_text(product.get("label")),
         catalogue_number=_text(product.get("sku")),
