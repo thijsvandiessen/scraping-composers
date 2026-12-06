@@ -24,6 +24,7 @@ everything after that (bucket, ingest, matching) is shared.
 | `classicapedia` | Classicapedia biographies, teacher and pupil links, works, venues and orchestras | yearly | lower-trust; ~22.8k pages (about 6.5 hours); venues and orchestras pinned through their Wikipedia article; [classicapedia](docs/classicapedia.md) |
 | `classicfm` | composer and artist name lists from classicfm.com | yearly | |
 | `musiclineage` | Music Lineage API: ~2.6k musicians and their teacher links | yearly | lower-trust; ~165 requests (about 3 minutes); musicians pinned to Wikidata through the Wikipedia articles they link; [musiclineage](docs/musiclineage.md) |
+| `harant` | World Composers (harant.co.uk): ~50k composers, their dates, birth and death places and other names | yearly | lower-trust; 26 letter pages (about a minute); cp1252 decoded by hand; [harant](docs/harant.md) |
 | `pianist_genealogy` | Pianist Genealogy: ~5.5k pianists, their dates, teachers and teaching posts | yearly | a walk over `SelectedPianist.aspx?ID=` (about 1.5 hours); teacher links matched on the teacher's own name fields; [pianist_genealogy](docs/pianist_genealogy.md) |
 | `concertgebouw_archive` | Concertgebouworkest concert archive | static | |
 | `rco` | Royal Concertgebouw Orchestra live calendar | yearly | |
@@ -214,6 +215,7 @@ Most sources are tested in three layers, one file each:
 | `classicfm` | ✓ | ✓ | ✓ |
 | `concertgebouw_archive` | `test_concertgebouw.py` | — | `test_concertgebouw_fetch.py` |
 | `decca` | ✓ | ✓ | ✓ |
+| `harant` | ✓ (pages built by `harant_pages.py`, dates also as properties) | ✓ | ✓ |
 | `harmoniamundi` | ✓ | ✓ | ✓ |
 | `henle` | ✓ | ✓ | ✓ |
 | `imslp` | `test_imslp.py` covers the paging fetch and records | | |
