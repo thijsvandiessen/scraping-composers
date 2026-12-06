@@ -42,6 +42,12 @@ batches for the ~200 artists with a page on the site. Families are mirrored
 under `graphql://dg/family/<id>`, apart from Decca's `graphql://decca/...`
 keys, so an interrupted run resumes where it stopped.
 
+The first full run (2026-12-06) made 1,306 requests in about 3 hours 40
+minutes. That is more than the batch count, because the API answered HTTP 500
+for some batches, and a failing batch is halved and retried. Nine families
+failed even on their own and were skipped; the next run asks for them again.
+The run produced 67,734 work mentions and 14,622 artists.
+
 The roster pages hold no composers, as on Decca: an artist's profession comes
 only from the credits they appear under.
 
@@ -50,4 +56,27 @@ only from the credits they appear under.
 An artist credited on both sites has the same Universal artist id in both. The
 two sources then name the same person from one database. Two such records
 agreeing on a name or a heading's life dates is one source repeating itself,
-not corroboration.
+not corroboration. The first full run (2026-12-06) gave 14,622 artists, and
+5,531 of them carry an artist id Decca's records carry too. Only 49 DG records
+state a birth or death year (the dates come only from track headings). The
+person model therefore treats `dg` and `decca` as separate sources, and at most
+those 49 records can be falsely corroborated. If DG ever brings dates of its
+own, revisit this.
+
+## What the first run added
+
+Measured on 2026-12-06 after `load`, `dedupe-persons` and `promote`:
+
+| | before | after |
+| --- | --- | --- |
+| gold recordings | 44,760 | 53,491 |
+| gold recording–work links | 204,234 | 271,851 |
+| gold works (resolved) | 464,580 | 469,226 |
+| gold persons | 65,160 | 68,889 |
+| gold ensembles | 3,338 | 3,729 |
+| person matches to review | 38,761 | 39,775 |
+
+Of DG's 67,617 work mentions, 69% matched a work automatically (Decca: 67%).
+7% created a new work (Decca: 12%), and 24% wait for review. The artists DG
+shares with Decca all merged into Decca's entity at load (4,949 persons, 576
+ensembles), so no person is split across the two sources.

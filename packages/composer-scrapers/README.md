@@ -34,7 +34,7 @@ everything after that (bucket, ingest, matching) is shared.
 | `laphil` | Los Angeles Philharmonic concert programmes | yearly | a walk over the event and person pages, seeded from the home page: robots.txt disallows the files `sitemap.xml` indexes |
 | `roh` | Royal Opera House Collections performance database | static | [roh](docs/roh.md) |
 | `decca` | Decca Classics recorded catalogue | yearly | reads Universal Music's GraphQL API (shared with `dg`, in `universal/`); [dg](docs/dg.md) |
-| `dg` | Deutsche Grammophon recorded catalogue: the ~5.4k product families Decca's sitemap does not list | yearly | same API and code as `decca`; ~1.1k requests; [dg](docs/dg.md) |
+| `dg` | Deutsche Grammophon recorded catalogue: the ~5.4k product families Decca's sitemap does not list | yearly | same API and code as `decca`; ~1.3k requests (about 3.5 hours); [dg](docs/dg.md) |
 | `harmoniamundi` | harmonia mundi label catalogue | yearly | [harmoniamundi](docs/harmoniamundi.md) |
 | `boosey` | Boosey & Hawkes work catalogue | yearly | [boosey](docs/boosey.md) |
 | `baerenreiter` | Bärenreiter editions and instrumentation | yearly | [baerenreiter](docs/baerenreiter.md) |
