@@ -19,7 +19,8 @@ know better. This pass reads them, and keeps the most trusted split (see
    Phil's ``family_name``, Open Opus's short ``name`` ("Vaughan Williams");
 5. the last-word guess;
 6. for a single name ("Brahms", as programmes print him), the name itself, when
-   some other person's name is split at that word by one of rules 1-4.
+   some other person's name is split at that word by rule 1, 3 or 4 (not 2:
+   Wikidata's family names include given names and mononyms, "Mary", "Pink").
 
 A record under the same name key (the dedup key without its QID) is the same
 name in another order or spelling, so where its comma falls is where the
@@ -47,9 +48,9 @@ from composer_models.normalize import wikidata_id
 from composer_models.person_names import (
     COMMA,
     HEURISTIC,
+    PARTICLES,
     RECORD,
     SOURCE_FIELDS,
-    WIKIDATA,
     NameParts,
     best,
     fold_surname,
@@ -190,25 +191,63 @@ def _ranked(surnames: Counter[str]) -> list[str]:
     return sorted(surnames, key=lambda s: (-surnames[s], -len(s.split()), s))
 
 
+def _extends(longer: str, shorter: str) -> bool:
+    """Whether surname ``longer`` is ``shorter`` with more words in front:
+    "Maxwell Davies" of "Davies"."""
+    long_words, short_words = fold_surname(longer).split(), fold_surname(shorter).split()
+    return len(long_words) > len(short_words) and long_words[-len(short_words) :] == short_words
+
+
+def _stated(surname: str, families: tuple[str, ...]) -> bool:
+    """Whether every word of ``surname`` is a word of the stated ``families``
+    (a particle aside)."""
+    stated = set(fold_surname(" ".join(families)).split())
+    return all(word in stated or word in PARTICLES for word in fold_surname(surname).split())
+
+
+def choose_both(
+    label: str, sort_name: str | None, name_source: str | None, evidence: NameEvidence | None = None
+) -> tuple[NameParts, NameParts]:
+    """The split a person labelled ``label`` gets, given the evidence, and the
+    split it would get without Wikidata's names."""
+    if name_source == COMMA and sort_name:
+        own = split_person_label(sort_name)
+        if own.source == COMMA:
+            return own, own
+    own = split_person_label(label)
+    if own.source == COMMA:
+        return own, own
+    evidence = evidence or NameEvidence()
+    candidates = [split_with_surname(own.label, s, RECORD) for s in _ranked(evidence.printed)]
+    candidates += [split_with_surname(own.label, s, SOURCE_FIELDS) for s in _ranked(evidence.fields)]
+    printed = best([c for c in candidates if c is not None] + [own]) or own
+    stated = evidence.stated
+    found = (
+        (split_with_family_names(own.label, *names), names[0])
+        for names in sorted(stated, key=lambda n: (-stated[n], n))
+    )
+    wikidata, families = next(((parts, f) for parts, f in found if parts is not None), (None, ()))
+    if wikidata is None or wikidata.surname is None:
+        return printed, printed
+    if printed.source in (RECORD, SOURCE_FIELDS) and (
+        # A source that marks more words as the surname than Wikidata states
+        # ("Maxwell Davies, Peter" where Wikidata has "Davies", a Spanish
+        # "Bernal Jiménez" with only "Jiménez" stated) is not contradicted,
+        # only told more.
+        _extends(printed.surname or "", wikidata.surname)
+        # Nor is one Wikidata's split extends past what it states: "Zwilich,
+        # Ellen Taaffe" where only the maiden name "Taaffe" is stated.
+        or not _stated(wikidata.surname, families)
+    ):
+        return printed, printed
+    return wikidata, printed
+
+
 def choose(
     label: str, sort_name: str | None, name_source: str | None, evidence: NameEvidence | None = None
 ) -> NameParts:
     """The split a person labelled ``label`` gets, given the evidence."""
-    if name_source == COMMA and sort_name:
-        own = split_person_label(sort_name)
-        if own.source == COMMA:
-            return own
-    own = split_person_label(label)
-    if own.source == COMMA:
-        return own
-    evidence = evidence or NameEvidence()
-    stated = evidence.stated
-    candidates = [
-        split_with_family_names(own.label, *names) for names in sorted(stated, key=lambda n: (-stated[n], n))
-    ]
-    candidates += [split_with_surname(own.label, s, RECORD) for s in _ranked(evidence.printed)]
-    candidates += [split_with_surname(own.label, s, SOURCE_FIELDS) for s in _ranked(evidence.fields)]
-    return best([c for c in candidates if c is not None] + [own]) or own
+    return choose_both(label, sort_name, name_source, evidence)[0]
 
 
 def _name_key(dedup_key: str) -> str:
@@ -243,15 +282,20 @@ def refresh_person_names(session: Session) -> PersonNameStats:
     keys = {row.id: _name_key(row.dedup_key) for row in rows}
     evidence = _pooled(_evidence(session), keys)
 
-    chosen = {
-        row.id: choose(row.label, row.sort_name, row.name_source, evidence.get(keys[row.id])) for row in rows
+    both = {
+        row.id: choose_both(row.label, row.sort_name, row.name_source, evidence.get(keys[row.id]))
+        for row in rows
     }
-    # A single name is a surname when somebody's name is split at it on the
-    # source's word, not on the last-word guess.
+    chosen = {entity_id: parts for entity_id, (parts, _) in both.items()}
+    # A single name is a surname when somebody's name is split at it on a
+    # source's word, not on the last-word guess. Not on Wikidata's: its family
+    # names include given names and mononyms ("Mary", "Pink") that would make
+    # every bare one a surname; a name Wikidata splits counts as it would
+    # without it.
     surnames = frozenset(
         fold_surname(parts.surname)
-        for parts in chosen.values()
-        if parts.surname and parts.source in (COMMA, WIKIDATA, RECORD, SOURCE_FIELDS)
+        for _, parts in both.values()
+        if parts.surname and parts.source in (COMMA, RECORD, SOURCE_FIELDS)
     )
     stats = PersonNameStats()
     changes: list[dict[str, object]] = []

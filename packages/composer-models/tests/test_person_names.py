@@ -195,6 +195,8 @@ def test_wikidata_ranks_below_the_labels_own_comma_and_above_another_records() -
         # family-name-first, with or without the given name stated
         ("Tan Dun", ["Tan"], [], ("Dun", "Tan", "Tan, Dun")),
         ("Bartók Béla", ["Bartók"], ["Béla"], ("Béla", "Bartók", "Bartók, Béla")),
+        # a capitalised particle before the stated name stays in the surname
+        ("Frank De Vol", ["Vol"], ["Frank"], ("Frank", "De Vol", "De Vol, Frank")),
     ],
 )
 def test_wikidata_family_names_split_the_label(
@@ -219,6 +221,10 @@ def test_wikidata_family_names_split_the_label(
         ("Beethoven, Ludwig van", ["van Beethoven"], ["Ludwig"]),  # the comma is the label's own split
         ("Johann and Josef Strauss", ["Strauss"], []),  # not one person's name
         ("Ludwig van Beethoven", [""], []),
+        ("Rouget de Lisle", ["Rouget", "de Lisle"], ["Claude"]),  # family names alone
+        # a stated family name that is also a given name does not start a double surname
+        ("Juan Bautista Comes", ["Bautista"], ["Juan Bautista"]),
+        ("Anthony Wong Yiu-ming", ["Wong"], ["Anthony", "Yiu-ming"]),  # nor is one followed by a given name
     ],
 )
 def test_wikidata_family_names_that_do_not_fit_the_label_split_nothing(

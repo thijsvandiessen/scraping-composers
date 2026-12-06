@@ -191,6 +191,61 @@ def test_wikidata_family_names_split_double_surnames_and_keep_the_labels_spellin
     }
 
 
+def test_a_record_that_tells_more_than_wikidata_keeps_its_split(session: Session) -> None:
+    """Wikidata states "Davies" where a library prints "Maxwell Davies, Peter",
+    and only the maiden name "Taaffe" where it prints "Zwilich, Ellen Taaffe":
+    neither contradicts the printing, which knows more."""
+    ingest_source(
+        session,
+        FakeSource(
+            records=(
+                _with_raw(person("Peter Maxwell Davies"), _wikidata_names(["Davies"], ["Peter", "Maxwell"])),
+                _with_raw(person("Ellen Taaffe Zwilich"), _wikidata_names(["Taaffe"], ["Ellen"])),
+            ),
+            name="wikidata",
+        ),
+    )
+    ingest_source(
+        session,
+        FakeSource(
+            records=(
+                mention("Worldes Blis", "Maxwell Davies, Peter", "m1"),
+                mention("Symphony No. 1", "Zwilich, Ellen Taaffe", "m2"),
+            ),
+            name="imslp",
+        ),
+    )
+    refresh_person_names(session)
+    assert _parts(session) == {
+        "Peter Maxwell Davies": ("Peter", "Maxwell Davies", "record"),
+        "Ellen Taaffe Zwilich": ("Ellen Taaffe", "Zwilich", "record"),
+    }
+
+
+def test_wikidata_family_names_make_no_bare_name_a_known_surname(session: Session) -> None:
+    """Wikidata's family names include given names ("Mary"); a bare "Mary" is
+    not made a surname by them, while "Brahms", printed "Brahms, Johannes"
+    elsewhere, still is when Wikidata splits him."""
+    ingest_source(
+        session,
+        FakeSource(
+            records=(
+                _with_raw(person("Anne Mary"), _wikidata_names(["Mary"], ["Anne"])),
+                _with_raw(person("Johannes Brahms"), _wikidata_names(["Brahms"], ["Johannes"])),
+                person("Mary", external_id="mary"),
+                person("Brahms", external_id="brahms"),
+            ),
+            name="wikidata",
+        ),
+    )
+    ingest_source(session, FakeSource(records=(mention("Symphony No. 4", "Brahms, Johannes"),), name="imslp"))
+    refresh_person_names(session)
+    parts = _parts(session)
+    assert parts["Johannes Brahms"] == ("Johannes", "Brahms", "wikidata")
+    assert parts["Brahms"] == (None, "Brahms", "known_surname")
+    assert parts["Mary"] == (None, None, None)
+
+
 def test_a_wikidata_split_leaves_what_the_person_model_reads(session: Session) -> None:
     ingest_source(session, FakeSource(records=(_with_raw(person("Tan Dun"), _wikidata_names(["Tan"])),)))
     before = [(r.label, r.name) for r in load_records(session)]

@@ -277,18 +277,21 @@ def split_with_family_names(
 
     1. Family names that end the label make the surname: "Ralph Vaughan
        Williams" with "Vaughan" and "Williams", "Ludwig van Beethoven" with
-       "van Beethoven" (the particle moves out, as everywhere).
+       "van Beethoven" (the particle moves out, as everywhere). A capitalised
+       particle just before them stays in ("Frank De Vol" with "Vol").
     2. Family names in the middle of a label whose words before them are all
-       ``given_names`` start the surname, and the words after them are part of
-       it: "Pedro Sanjuán Nortes" with only "Sanjuán" stated, a Spanish
-       double surname with its second half unstated.
+       ``given_names`` start the surname, and the words after them are part
+       of it, when neither they nor the words after them are given names: "Pedro Sanjuán Nortes" with only
+       "Sanjuán" stated, a Spanish double surname with its second half
+       unstated.
     3. Family names that start the label make the surname of a name written
        family-name-first, "Tan Dun": the words after them must be
        ``given_names`` when any are stated.
 
     A family name spelled differently from the label ("Rakhmaninov" for
     "Sergei Rachmaninoff") does not match: the label's own spelling is not
-    second-guessed, and the other rules split it.
+    second-guessed, and the other rules split it. Nor does a label made of
+    family names alone ("Rouget de Lisle").
     """
     if "," in label or _NOT_A_PLAIN_NAME.search(label):
         return None
@@ -300,7 +303,13 @@ def split_with_family_names(
         f for f in dict.fromkeys(tuple(_fold(w) for w in n.split()) for n in family_names) if f and all(f)
     ]
     given = frozenset(_fold(w) for name in given_names for w in name.split())
+    if _family_reach(folded, families, 0) == len(words):
+        return None  # family names alone ("Rouget de Lisle"): no given name to tell apart
     for start in _surname_starts(folded, families, given):
+        # a capitalised particle the label puts before the family name is part
+        # of the surname, as everywhere ("Frank De Vol" with "Vol" stated)
+        while start > 1 and not words[start - 1].islower() and _bare(words[start - 1]) in PARTICLES:
+            start -= 1
         if parts := _from_boundary(words, len(words) - start, suffixes):
             return NameParts(parts.label, parts.given_name, parts.surname, parts.sort_name, WIKIDATA)
     end = _family_reach(folded, families, 0)
@@ -328,12 +337,13 @@ def _only_given_names(words: list[str], given: frozenset[str]) -> bool:
 def _surname_starts(folded: list[str], families: list[tuple[str, ...]], given: frozenset[str]) -> list[int]:
     """Where the surname may start, the longest first: where family names run
     to the end of the name, then where they start after nothing but given
-    names (see :func:`split_with_family_names`)."""
-    starts = [s for s in range(1, len(folded)) if _family_reach(folded, families, s) == len(folded)]
+    names, and are followed by none (see :func:`split_with_family_names`)."""
+    reach = [_family_reach(folded, families, s) for s in range(len(folded))]
+    starts = [s for s in range(1, len(folded)) if reach[s] == len(folded)]
     return starts + [
         s
         for s in range(1, len(folded) - 1)
-        if _family_reach(folded, families, s) > s and _only_given_names(folded[:s], given)
+        if reach[s] > s and _only_given_names(folded[:s], given) and not given.intersection(folded[s:])
     ]
 
 

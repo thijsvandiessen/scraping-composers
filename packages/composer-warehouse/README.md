@@ -184,14 +184,20 @@ most trusted split, in this order:
    right. Family names that end the label make the surname ("Vaughan" +
    "Williams", in either order); family names that follow nothing but stated
    given names start it ("Pedro Sanjuán Nortes", only "Sanjuán" stated); family
-   names that start the label make a family-name-first split ("Tan Dun");
+   names that start the label make a family-name-first split ("Tan Dun").
+   A record or source field that marks more words as the surname than
+   Wikidata states keeps its split: "Maxwell Davies, Peter" where Wikidata
+   has "Davies", "Zwilich, Ellen Taaffe" where it has only the maiden name
+   "Taaffe";
 3. another record or work mention of the same name printed "Surname, Given"
    (IMSLP's "Vaughan Williams, Ralph");
 4. a source's own name fields: `last_name` (pianist_genealogy), `family_name`
    (the LA Phil), Open Opus's short `name` beside its `complete_name`;
 5. the last-word guess;
 6. for a single name ("Brahms", as programmes print him), the name itself, when
-   rules 1–4 split somebody else's name at it.
+   rules 1, 3 or 4 split somebody else's name at it. Wikidata's family names
+   do not count here: they include given names and mononyms ("Mary", "Pink")
+   that would make every bare one a surname.
 
 Evidence for rules 2–4 is pooled by name key, the dedup key without its QID,
 so the QID twin and the plain entity share it. It must be words of the label
@@ -508,7 +514,7 @@ factories) come from `composer_warehouse.testing`.
 
 | File | Covers |
 | --- | --- |
-| `test_person_names.py` | Names split at ingest (comma, last word, unsplit), then refined by `refresh_person_names`: a record or work mention printed surname-first (pooled across a QID twin), a source's name fields (and one that is not how the label ends ignored), the label's comma outranking every other source, Wikidata's family names outranking another record's comma (Tan Dun, pooled across a QID twin) and splitting double surnames in the label's spelling while a differently transliterated one is passed over, a Wikidata split leaving the person model's input as it was, `stated_names` reading a wikidata record's names, a single name taken as a known surname, splitting and turning round persons minted before the columns existed and settling on a second run, `refresh_derived` running the pass, a renamed record cleaned and split like a new one, and the person model reading the printed name. |
+| `test_person_names.py` | Names split at ingest (comma, last word, unsplit), then refined by `refresh_person_names`: a record or work mention printed surname-first (pooled across a QID twin), a source's name fields (and one that is not how the label ends ignored), the label's comma outranking every other source, Wikidata's family names outranking another record's comma (Tan Dun, pooled across a QID twin) and splitting double surnames in the label's spelling while a differently transliterated one is passed over, a record that marks more of the surname than Wikidata states keeping its split, Wikidata's family names making no bare name a known surname, a Wikidata split leaving the person model's input as it was, `stated_names` reading a wikidata record's names, a single name taken as a known surname, splitting and turning round persons minted before the columns existed and settling on a second run, `refresh_derived` running the pass, a renamed record cleaned and split like a new one, and the person model reading the printed name. |
 | `test_person_extract.py` | Parsing name labels: comma and plain forms, initials, particles. |
 | `test_person_readings.py` | Alternate readings (#201): surname-first and run-together surnames, none for a comma form or a generational suffix; blocking and scoring a reversed pair (`Ye Xiaogang` / `Xiaogang Ye`) and a run-together one (`Adrian Le Roy` / `Adrian Leroy`) that were gated out before; no pairing on a shared first name, on an initial, through an alias read backwards, or for a name of three words; every pair blocked before still blocked; the Strauss family gaining no auto-link; the dedupe pass proposing a reversed pair. |
 | `test_person_compare.py` | Reducing a pair to comparison levels; the regression suite for #173 (initials vs spelled-out names), and one vs both sides surname-only (#202). |
