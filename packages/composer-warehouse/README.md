@@ -254,7 +254,11 @@ the gap **non-destructively**:
   that keeps the surname where it was written and has the same first given
   name: two surname-first readings agreeing means a shared first name, and on
   the surname alone "Thomas Mann" would be crossed with everyone surnamed
-  Thomas;
+  Thomas. It also decides which years a record carries: the year most of its
+  sources give, except that a low-trust source (`LOW_TRUST_SOURCES`: `harant`,
+  one compiler's list with no identifiers or citations) is read only when no
+  other source dates the record, and even then backs nothing, so it never
+  outvotes, contradicts or corroborates another source;
 - `compare` reduces a pair blocked on surname to comparison levels (given
   names, birth year, death year). The scorer tries every pairing of readings
   (and aliases) that agree on a surname and keeps the strongest;
@@ -519,6 +523,7 @@ factories) come from `composer_warehouse.testing`.
 | `test_person_readings.py` | Alternate readings (#201): surname-first and run-together surnames, none for a comma form or a generational suffix; blocking and scoring a reversed pair (`Ye Xiaogang` / `Xiaogang Ye`) and a run-together one (`Adrian Le Roy` / `Adrian Leroy`) that were gated out before; no pairing on a shared first name, on an initial, through an alias read backwards, or for a name of three words; every pair blocked before still blocked; the Strauss family gaining no auto-link; the dedupe pass proposing a reversed pair. |
 | `test_person_compare.py` | Reducing a pair to comparison levels; the regression suite for #173 (initials vs spelled-out names), and one vs both sides surname-only (#202). |
 | `test_fellegi_sunter.py` | The linkage engine: weights as log2 Bayes factors, term frequency, the prior estimate, supervised fitting, JSON round-trip. |
+| `test_person_low_trust.py` | A low-trust source (`harant`) in the person model: its year dropped beside another source's, read alone but backing nothing, not counted as a source when choosing a canonical record, and never making dates corroborated. |
 | `test_person_matching.py` | Scoring and classifying a pair with the shipped model: dates, generations, rare surnames, aliases, cut-points, and a bare surname scoring as evidence but never auto-linking (#202). |
 | `test_person_authority.py` | Anchoring on Wikidata (#205): index keys ignoring word order and particles but not initials, no lookup on a bare surname, an item found by alias and by a reversed reading, a name two items hold finding both; a spelling anchored to its one item, an anchor the model scores as distinct left unlinked, a name held by two items (John Williams) staying unlinked when its date is only near one of them, dates from another lifetime ruling an item out (Alexander Varlamov 1801 vs 1904) and a record every item is ruled out of naming none, and the authority / pairwise / unresolved report. |
 | `test_person_constraints.py` | Cannot-links from distinct QIDs and MusicBrainz ids, and when corroboration discharges them. |

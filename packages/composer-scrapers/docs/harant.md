@@ -13,8 +13,11 @@ and Oxford Music Online needs a subscription.
 
 ## How far to trust it
 
-There are no outside identifiers and no citations: the `Ref` column is empty on every row. Treat it as lower-trust,
-like `classicapedia` and `musiclineage`. Its value is breadth. In a rough name and birth-year match against gold,
+There are no outside identifiers and no citations: the `Ref` column is empty on every row, so the person model
+treats it as low-trust (`LOW_TRUST_SOURCES` in `composer_warehouse.persons.corpus`). Its years are read only for a
+record no other source dates: beside another source's year it is dropped, so it never outvotes or contradicts one,
+and it never counts towards dates two sources corroborate. Its dates are good: where Wikidata dates the same linked
+person, Harant's year agrees for 97.5% of births and 98.5% of deaths (December 2026). Its value is breadth. In a rough name and birth-year match against gold,
 about 27% of rows matched a known person on surname and birth year, 4% on name only, and about 69% matched nobody.
 Most of those are minor figures, many of them British.
 

@@ -13,7 +13,7 @@ from collections import Counter, defaultdict
 from collections.abc import Iterator, Sequence
 from dataclasses import dataclass, field
 
-from composer_models import Claim, Entity
+from composer_models import Claim, Entity, Source
 from composer_models.normalize import wikidata_id
 from composer_models.person_names import COMMA
 from sqlalchemy import select
@@ -24,6 +24,13 @@ from .fellegi_sunter import TermFrequencyTable
 from .match import Corpus, PersonProfile, profile_readings
 
 _YEAR = re.compile(r"\d{4}")
+
+#: Sources the person model reads only where nothing better speaks: one
+#: compiler's list with no identifiers or citations. Their years fill a gap
+#: (a record no other source dates) but never outvote, contradict or corroborate
+#: another source's, and they don't count as evidence when choosing a cluster's
+#: canonical record.
+LOW_TRUST_SOURCES = frozenset({"harant"})
 
 # Blocks above this size are dominated by a handful of very common surnames and
 # contribute O(n^2) pairs of almost entirely non-matches. They are still scored
@@ -163,6 +170,19 @@ def _consensus(by_source: dict[int, int]) -> int | None:
     return min(year for year, count in counts.items() if count == best)
 
 
+def _trusted_years(by_source: dict[int, int], low_trust: set[int]) -> tuple[dict[int, int], frozenset[int]]:
+    """The years to read and the sources that back them.
+
+    A low-trust source's year is dropped when any other source dates the
+    record. When it is the only one, it is read, but backed by no source, so it
+    corroborates nothing.
+    """
+    trusted = {source: year for source, year in by_source.items() if source not in low_trust}
+    if trusted:
+        return trusted, frozenset(trusted)
+    return by_source, frozenset()
+
+
 def printed_name(entity: Entity) -> str:
     """The name the model reads for ``entity``: its label as the source printed it.
 
@@ -182,6 +202,7 @@ def load_records(session: Session, entities: Sequence[Entity] | None = None) -> 
     if entities is None:
         entities = list(session.scalars(select(Entity).where(Entity.kind == "person")))
     index = _load_claims(session)
+    low_trust = set(session.scalars(select(Source.id).where(Source.name.in_(LOW_TRUST_SOURCES))))
     entity_sources: dict[uuid.UUID, set[int]] = defaultdict(set)
     for entity_id, source_id in session.execute(
         select(Entity.id, Claim.source_id).join(Claim, Claim.subject_id == Entity.id)
@@ -190,8 +211,8 @@ def load_records(session: Session, entities: Sequence[Entity] | None = None) -> 
 
     records: list[PersonRecord] = []
     for entity in entities:
-        born = index.years["born_on"].get(entity.id, {})
-        died = index.years["died_on"].get(entity.id, {})
+        born, birth_sources = _trusted_years(index.years["born_on"].get(entity.id, {}), low_trust)
+        died, death_sources = _trusted_years(index.years["died_on"].get(entity.id, {}), low_trust)
         qid = wikidata_id(entity.dedup_key)
         records.append(
             PersonRecord(
@@ -201,13 +222,13 @@ def load_records(session: Session, entities: Sequence[Entity] | None = None) -> 
                 aliases=tuple(index.aliases.get(entity.id, ())),
                 birth_year=_consensus(born),
                 death_year=_consensus(died),
-                birth_sources=frozenset(born),
-                death_sources=frozenset(died),
+                birth_sources=birth_sources,
+                death_sources=death_sources,
                 birth_years=frozenset(born.values()),
                 death_years=frozenset(died.values()),
                 musicbrainz_ids=frozenset(index.musicbrainz.get(entity.id, ())),
                 wikidata_ids=frozenset({qid} if qid else ()),
-                sources=frozenset(entity_sources.get(entity.id, ())),
+                sources=frozenset(entity_sources.get(entity.id, set()) - low_trust),
             )
         )
     return records
