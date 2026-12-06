@@ -12,7 +12,7 @@ everything after that (bucket, ingest, matching) is shared.
 | `imslp` | IMSLP people API | yearly | [imslp](docs/imslp.md) |
 | `imslp_works` | IMSLP work catalogue — all of it | yearly | [imslp](docs/imslp.md) |
 | `imslp_recordings` | IMSLP's commercial recordings of the catalogue | yearly | [imslp](docs/imslp.md) |
-| `wikidata` | every Wikidata item with occupation composer or conductor (Wikidata SPARQL; `query.OCCUPATIONS`, #453) | yearly | genres (P136) and movements (P135) are claimed with their QID, which their entities are keyed on; each record claims the professions it was enumerated by; composers are paged first, so adding an occupation appends batches and keeps the composer batches' mirrored answers |
+| `wikidata` | every Wikidata item with occupation composer or conductor (Wikidata SPARQL; `query.OCCUPATIONS`, #453) | yearly | genres (P136) and movements (P135) are claimed with their QID, which their entities are keyed on; each record lists the person's family and given names (P734/P735, best rank, numbered by P1545 where Wikidata numbers them) in `raw["family_names"]`/`raw["given_names"]`, which the warehouse splits the surname with ([People names](../composer-warehouse/README.md#people-names)), fetched by two queries of their own per page so the other mirrored answers stay valid; each record claims the professions it was enumerated by; composers are paged first, so adding an occupation appends batches and keeps the composer batches' mirrored answers |
 | `wikidata_places` | every place a Wikidata composer was born, died or held citizenship in, then the places containing those | yearly | place records with `place_type`, `located_in`, `in_country`, coordinates, GeoNames id and ISO 3166 code; see [`composer-warehouse`](../composer-warehouse/README.md#places) |
 | `wikidata_works` | every Wikidata work with a date of first performance (P1191) and a composer, with its premiere place (P4647) | yearly | work mentions carrying `raw["premiere"]`, which fills `Work.premiere_date` |
 | `wikidata_genres` | every genre and movement the composers are tagged with, and their `subclass of` (P279) ancestors | yearly | `subclass_of` claims make the hierarchy; parents outside music genre / art or cultural movement are dropped, and the walk stops after 15 levels; a seed left with no parent climbs through its same-named `different from` (P1889) music item instead (the dance "waltz" → the genre "waltz"), and a musical form (P31 musical form / type of composition) gets a `genre_type` claim |
@@ -229,7 +229,7 @@ Most sources are tested in three layers, one file each:
 | `rco` | ✓ | — | `test_rco_fetch.py` (calendar slugs only) |
 | `roh` | ✓ | ✓ | ✓ |
 | `wienerphil` | `test_wienerphil.py`, `test_wienerphil_details.py` | ✓ | ✓ |
-| `wikidata` | `test_wikidata.py` covers all three, including the SPARQL mirror, QID-pinned place claims, and the composer + conductor population (composers paged first, one id query per occupation, an empty occupation failing the run, professions claimed per record) | | |
+| `wikidata` | `test_wikidata.py` covers all three, including the SPARQL mirror, QID-pinned place claims, the family and given names (ordered, unlabelled and unknown-value names left out, no label query for a page without names, in the raw record and not as claims, carried through a fetch), and the composer + conductor population (composers paged first, one id query per occupation, an empty occupation failing the run, professions claimed per record) | | |
 | `wikidata_places` | `test_wikidata_places.py` covers all three: type precedence, parent rounds, coordinates | | |
 | `wikidata_works` | `test_wikidata_works.py` covers all three | | |
 | `wikidata_genres` | `test_wikidata_genres.py` covers all three: seeds, paging, cycles, the class filter, the depth cap, `max_pages`, the mirror, counterparts for stranded seeds (same name or name + "music", of the kind, already kept or fetched, a classless kept parent still stranding a seed, asked only for stranded seeds), the musical-form claim, the label's language | | |
@@ -252,6 +252,9 @@ language of the label it kept, and an ensemble named from another language
 adapter, which the fake WDQS above never runs: no id query walks
 `?item wdt:P31/wdt:P279* ?class` with `?item` unbound (it times out live), and
 no `UNION` branch holds a `|` property path (Blazegraph fails it with a 500).
+`test_wikidata.py` adds one for the names query: it reads best-rank statements
+and leaves the label service to a query of its own (joined to the statement
+rows it took 44s on a 500-item page and 504'd as a subquery, live).
 
 A — marks a layer with no test file. For `berlinphil`, `nyphil` and `rco` that
 means nothing exercises `scrape()` end to end, nor `rco`'s concert-detail

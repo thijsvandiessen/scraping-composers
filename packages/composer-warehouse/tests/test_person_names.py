@@ -8,7 +8,7 @@ from composer_models import Entity
 from composer_schema import EntityDocument
 from composer_warehouse.derived import refresh_derived
 from composer_warehouse.persons.corpus import load_records, printed_name
-from composer_warehouse.persons.names import refresh_person_names, surname_field
+from composer_warehouse.persons.names import refresh_person_names, stated_names, surname_field
 from composer_warehouse.testing import FakeSource, ingest_source, mention, person
 from sqlalchemy import select, update
 from sqlalchemy.orm import Session
@@ -121,11 +121,148 @@ def test_the_labels_own_comma_outranks_every_other_source(session: Session) -> N
             records=(
                 person("Maxwell Davies, Peter"),
                 _with_raw(person("Peter Maxwell Davies", external_id="pf"), {"last_name": "Davies"}),
+                _with_raw(person("Peter Maxwell Davies", external_id="wd"), _wikidata_names(["Davies"])),
             )
         ),
     )
     refresh_person_names(session)
     assert _parts(session) == {"Peter Maxwell Davies": ("Peter", "Maxwell Davies", "comma")}
+
+
+def _wikidata_names(family: list[str], given: list[str] | None = None) -> dict[str, Any]:
+    """A wikidata record's raw names, as ``fetch_names`` lists them."""
+    raw: dict[str, Any] = {
+        "family_names": [{"item": f"Q{i}", "label": name} for i, name in enumerate(family)]
+    }
+    if given:
+        raw["given_names"] = [
+            {"item": f"Q{100 + i}", "label": name, "ordinal": i + 1} for i, name in enumerate(given)
+        ]
+    return raw
+
+
+def test_wikidata_family_names_outrank_another_records_comma(session: Session) -> None:
+    """A library prints Tan Dun "Dun, Tan", turning round a name that is
+    already family-name-first. Wikidata's family name "Tan" (P734) is about
+    the person, and wins over that printing for him and his plain-keyed twin."""
+    tan_dun = person("Tan Dun", url="https://www.wikidata.org/wiki/Q314176")
+    ingest_source(
+        session,
+        FakeSource(
+            records=(
+                _with_raw(tan_dun, _wikidata_names(["Tan"])),
+                person("Tan Dun", external_id="programme"),
+            ),
+            name="wikidata",
+        ),
+    )
+    ingest_source(session, FakeSource(records=(mention("Water Passion", "Dun, Tan"),), name="imslp"))
+
+    stats = refresh_person_names(session)
+
+    assert set(_parts(session).values()) == {("Dun", "Tan", "wikidata")}
+    assert stats.by_source["wikidata"] == 2
+    assert refresh_person_names(session).changed == 0
+
+
+def test_wikidata_family_names_split_double_surnames_and_keep_the_labels_spelling(
+    session: Session,
+) -> None:
+    ingest_source(
+        session,
+        FakeSource(
+            records=(
+                _with_raw(person("Pedro Sanjuán Nortes"), _wikidata_names(["Sanjuán"], ["Pedro"])),
+                _with_raw(
+                    person("Ralph Vaughan Williams"), _wikidata_names(["Williams", "Vaughan"], ["Ralph"])
+                ),
+                _with_raw(person("Antonín Dvořák"), _wikidata_names(["Dvorak"], ["Antonin"])),
+                # transliterated otherwise: the other rules split it
+                _with_raw(person("Sergei Rachmaninoff"), _wikidata_names(["Rakhmaninov"], ["Sergey"])),
+            )
+        ),
+    )
+    refresh_person_names(session)
+    assert _parts(session) == {
+        "Pedro Sanjuán Nortes": ("Pedro", "Sanjuán Nortes", "wikidata"),
+        "Ralph Vaughan Williams": ("Ralph", "Vaughan Williams", "wikidata"),
+        "Antonín Dvořák": ("Antonín", "Dvořák", "wikidata"),
+        "Sergei Rachmaninoff": ("Sergei", "Rachmaninoff", "heuristic"),
+    }
+
+
+def test_a_record_that_tells_more_than_wikidata_keeps_its_split(session: Session) -> None:
+    """Wikidata states "Davies" where a library prints "Maxwell Davies, Peter",
+    and only the maiden name "Taaffe" where it prints "Zwilich, Ellen Taaffe":
+    neither contradicts the printing, which knows more."""
+    ingest_source(
+        session,
+        FakeSource(
+            records=(
+                _with_raw(person("Peter Maxwell Davies"), _wikidata_names(["Davies"], ["Peter", "Maxwell"])),
+                _with_raw(person("Ellen Taaffe Zwilich"), _wikidata_names(["Taaffe"], ["Ellen"])),
+            ),
+            name="wikidata",
+        ),
+    )
+    ingest_source(
+        session,
+        FakeSource(
+            records=(
+                mention("Worldes Blis", "Maxwell Davies, Peter", "m1"),
+                mention("Symphony No. 1", "Zwilich, Ellen Taaffe", "m2"),
+            ),
+            name="imslp",
+        ),
+    )
+    refresh_person_names(session)
+    assert _parts(session) == {
+        "Peter Maxwell Davies": ("Peter", "Maxwell Davies", "record"),
+        "Ellen Taaffe Zwilich": ("Ellen Taaffe", "Zwilich", "record"),
+    }
+
+
+def test_wikidata_family_names_make_no_bare_name_a_known_surname(session: Session) -> None:
+    """Wikidata's family names include given names ("Mary"); a bare "Mary" is
+    not made a surname by them, while "Brahms", printed "Brahms, Johannes"
+    elsewhere, still is when Wikidata splits him."""
+    ingest_source(
+        session,
+        FakeSource(
+            records=(
+                _with_raw(person("Anne Mary"), _wikidata_names(["Mary"], ["Anne"])),
+                _with_raw(person("Johannes Brahms"), _wikidata_names(["Brahms"], ["Johannes"])),
+                person("Mary", external_id="mary"),
+                person("Brahms", external_id="brahms"),
+            ),
+            name="wikidata",
+        ),
+    )
+    ingest_source(session, FakeSource(records=(mention("Symphony No. 4", "Brahms, Johannes"),), name="imslp"))
+    refresh_person_names(session)
+    parts = _parts(session)
+    assert parts["Johannes Brahms"] == ("Johannes", "Brahms", "wikidata")
+    assert parts["Brahms"] == (None, "Brahms", "known_surname")
+    assert parts["Mary"] == (None, None, None)
+
+
+def test_a_wikidata_split_leaves_what_the_person_model_reads(session: Session) -> None:
+    ingest_source(session, FakeSource(records=(_with_raw(person("Tan Dun"), _wikidata_names(["Tan"])),)))
+    before = [(r.label, r.name) for r in load_records(session)]
+    refresh_person_names(session)
+    assert _parts(session) == {"Tan Dun": ("Dun", "Tan", "wikidata")}
+    assert [(r.label, r.name) for r in load_records(session)] == before
+
+
+def test_stated_names_reads_a_wikidata_records_names_in_order() -> None:
+    assert stated_names(_wikidata_names(["Vaughan", "Williams"], ["Ralph"])) == (
+        ("Vaughan", "Williams"),
+        ("Ralph",),
+    )
+    assert stated_names({"family_names": [{"label": " Tan "}, {"label": ""}, "Tan", {}]}) == (("Tan",), ())
+    assert stated_names({"given_names": [{"label": "Ralph"}]}) is None  # no family name, no evidence
+    assert stated_names({"family_names": "Tan"}) is None
+    assert stated_names(["Tan"]) is None
 
 
 def test_a_single_name_others_are_split_at_is_a_surname(session: Session) -> None:
