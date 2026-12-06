@@ -26,7 +26,8 @@ class Entity(Base):
     # A person's name in parts (see composer_models.person_names): the given
     # name and the surname people say ("Ludwig", "Beethoven"), the name in
     # filing order ("Beethoven, Ludwig van") and how the surname was found
-    # (comma | record | source_fields | heuristic). All None for other kinds
+    # (comma | wikidata | record | source_fields | heuristic | known_surname,
+    # see person_names.PRECEDENCE). All None for other kinds
     # and for a name with no safe split ("Josquin").
     given_name: Mapped[str | None] = mapped_column(Text)
     surname: Mapped[str | None] = mapped_column(Text)

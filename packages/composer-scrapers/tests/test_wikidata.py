@@ -17,10 +17,13 @@ from composer_scrapers.wikidata.query import (
     ID_QUERY,
     LABEL_LANGUAGES,
     MULTI_QUERY,
+    NAME_LABELS_QUERY,
+    NAMES_QUERY,
     OCCUPATIONS,
     QUERY,
     RELATIONS_QUERY,
     _fetch_metrics,
+    _fetch_names,
     _fetch_page,
     _fetch_population,
     _fetch_qids,
@@ -520,6 +523,103 @@ def test_relations_query_asks_every_relation_and_only_of_humans() -> None:
     assert "OPTIONAL" not in rendered
 
 
+def name_row(qid: str, part: str, name: str, ordinal: str | None = None) -> dict[str, Any]:
+    """A NAMES_QUERY row: ``qid`` has the family or given name item ``name``."""
+    bindings = row(qid, part=part)
+    bindings["name"] = {"type": "uri", "value": entity(name)}
+    if ordinal is not None:
+        bindings["ordinal"] = {"type": "literal", "value": ordinal}
+    return bindings
+
+
+def _names_wdqs(
+    statements: list[dict[str, Any]], labels: dict[str, str]
+) -> tuple[list[str], Callable[[httpx.Request], httpx.Response]]:
+    """WDQS answering NAMES_QUERY with ``statements`` and NAME_LABELS_QUERY
+    from ``labels`` (an item it has none for is echoed as its QID)."""
+    asked: list[str] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        query = urllib.parse.parse_qs(request.read().decode())["query"][0]
+        asked.append(query)
+        if "?part" in query:
+            return httpx.Response(200, json={"results": {"bindings": statements}})
+        items = re.findall(r"wd:(Q\d+)", query)
+        return httpx.Response(200, json={"results": {"bindings": [row(q, labels.get(q, q)) for q in items]}})
+
+    return asked, handler
+
+
+def test_fetch_names_lists_family_and_given_names_in_their_order() -> None:
+    """J.S. Bach's given names come numbered (P1545); Vaughan Williams's two
+    family names do not, and are listed by label. A name item without a label,
+    and a statement whose value is "unknown value", are left out."""
+    statements = [
+        name_row("Q1339", "given", "Q4844560", "2"),
+        name_row("Q1339", "given", "Q11122389", "1"),
+        name_row("Q1339", "family", "Q1409748"),
+        name_row("Q207947", "family", "Q1688722"),
+        name_row("Q207947", "family", "Q12805306"),
+        name_row("Q207947", "given", "Q9"),  # no label
+        row("Q207947", part="given", name="http://www.wikidata.org/.well-known/genid/abc"),
+    ]
+    labels = {
+        "Q4844560": "Sebastian",
+        "Q11122389": "Johann",
+        "Q1409748": "Bach",
+        "Q1688722": "Williams",
+        "Q12805306": "Vaughan",
+    }
+    asked, handler = _names_wdqs(statements, labels)
+
+    with mock_session(handler) as session:
+        names = _fetch_names(session, ["Q1339", "Q207947", "Q5"])
+
+    assert names == {
+        "Q1339": {
+            "family_names": [{"item": "Q1409748", "label": "Bach"}],
+            "given_names": [
+                {"item": "Q11122389", "label": "Johann", "ordinal": 1},
+                {"item": "Q4844560", "label": "Sebastian", "ordinal": 2},
+            ],
+        },
+        "Q207947": {
+            "family_names": [
+                {"item": "Q12805306", "label": "Vaughan"},
+                {"item": "Q1688722", "label": "Williams"},
+            ],
+        },
+    }
+    assert len(asked) == 2 and "wd:Q1339 wd:Q207947 wd:Q5" in asked[0]
+    assert f'"{LABEL_LANGUAGES}"' in asked[1]
+
+
+def test_fetch_names_asks_no_labels_for_a_page_without_names() -> None:
+    asked, handler = _names_wdqs([], {})
+    with mock_session(handler) as session:
+        assert _fetch_names(session, ["Q5"]) == {}
+    assert len(asked) == 1
+
+
+def test_names_land_in_the_raw_record_not_in_claims() -> None:
+    names = {"Q314176": {"family_names": [{"item": "Q2354177", "label": "Tan"}]}}
+    (record,) = _records_from_rows([row("Q314176", "Tan Dun")], names=names)
+    assert record.raw["family_names"] == [{"item": "Q2354177", "label": "Tan"}]
+    assert "given_names" not in record.raw
+    assert record.claims == (SourceClaim("has_profession", "profession", "composer"),)
+
+
+def test_the_names_query_reads_best_rank_statements_without_the_label_service() -> None:
+    """Joined to the statement rows, the label service took 44s on a 500-item
+    page and 504'd as a subquery (live, 2026-12); the labels are a second query."""
+    assert "SERVICE wikibase:label" not in NAMES_QUERY
+    assert NAMES_QUERY.count("wikibase:BestRank") == 2
+    for prop in ("P734", "P735"):
+        assert f"p:{prop} ?statement" in NAMES_QUERY and f"ps:{prop} ?name" in NAMES_QUERY
+    assert "OPTIONAL {{ ?statement pq:P1545 ?ordinal . }}" in NAMES_QUERY
+    assert "SERVICE wikibase:label" in NAME_LABELS_QUERY
+
+
 def test_records_without_metrics_get_no_metric_claims() -> None:
     (record,) = _records_from_rows([row("Q9", "Uncounted Composer")], {"Q999": {"sitelinks": "5"}})
     assert record.claims == (SourceClaim("has_profession", "profession", "composer"),)
@@ -620,6 +720,28 @@ def test_fetch_orders_pages_so_a_capped_run_gets_the_famous_ones(
     fetched = [doc.id for doc in WikidataAdapter().fetch(max_pages=1)]
 
     assert fetched == ["Q254", "Q255", "Q1339"]
+
+
+def test_fetch_carries_each_persons_names(monkeypatch: pytest.MonkeyPatch) -> None:
+    def handler(request: httpx.Request) -> httpx.Response:
+        query = urllib.parse.parse_qs(request.read().decode())["query"][0]
+        if "VALUES" not in query:  # the id query of each occupation
+            rows = [row("Q314176")]
+        elif "?part" in query:
+            rows = [name_row("Q314176", "family", "Q2354177")]
+        elif "?sitelinks" in query or "?relation" in query or "?alias" in query:
+            rows = []
+        elif "wd:Q2354177" in query:
+            rows = [row("Q2354177", "Tan")]
+        else:
+            rows = [row("Q314176", "Tan Dun")]
+        return httpx.Response(200, json={"results": {"bindings": rows}})
+
+    monkeypatch.setattr(WikidataAdapter, "open_session", lambda self: mock_session(handler))
+
+    (doc,) = WikidataAdapter().fetch()
+
+    assert doc.raw["family_names"] == [{"item": "Q2354177", "label": "Tan"}]
 
 
 def test_fetch_refuses_an_empty_population(monkeypatch: pytest.MonkeyPatch) -> None:

@@ -20,15 +20,18 @@ come back, and ``_fetch_page`` fails the run if one does not.
 Each page's detail is three queries -- single-valued fields, multi-valued
 fields, person-to-person relations -- followed by a cheap VALUES query for
 per-item popularity metrics (sitelink/statement/identifier counts and the P86
-backlink count). All
+backlink count), and two for the family and given names (P734/P735, see
+``NAMES_QUERY``). All
 queries go via POST (responses bypass the WDQS edge cache, and large VALUES
 blocks would exceed URL length limits as GET parameters).
 
 The id list is the enumerator and always runs live. Each batch's detail,
-multi-valued and metrics answers are mirrored under a digest of the query
-text, so a batch is only re-asked once the cadence has passed — or once the
-query itself is edited, which changes the digest. A detail answer missing any
-bound item is never mirrored (see :func:`_fetch_page`).
+multi-valued, relations, metrics and names answers are mirrored under a digest
+of the query text, so a batch is only re-asked once the cadence has passed — or
+once the query itself is edited, which changes the digest. That is why a new
+field gets a query of its own rather than a line in an existing one: editing
+QUERY re-asks every page of a fetch that takes half a day. A detail answer
+missing any bound item is never mirrored (see :func:`_fetch_page`).
 """
 
 from __future__ import annotations
@@ -40,7 +43,7 @@ from typing import Any
 import httpx
 from composer_http import SourceSession, call_with_retries, request_fingerprint
 
-from .parse import METRICS, RELATIONS, literal
+from .parse import METRICS, RELATIONS, entity_qid, label, literal
 
 SPARQL_URL = "https://query.wikidata.org/sparql"
 PAGE_SIZE = 500
@@ -167,6 +170,34 @@ WHERE {{
   OPTIONAL {{ ?work wdt:P86 ?item . }}
 }}
 GROUP BY ?item ?sitelinks ?statements ?identifiers
+"""
+
+# Family names (P734) and given names (P735), one row per statement via UNION,
+# with the series ordinal (P1545) that numbers several of them ("Johann" 1,
+# "Sebastian" 2). Statements rather than wdt:, to reach the qualifier;
+# ``wikibase:BestRank`` keeps the truthy ones, as wdt: would. No label service:
+# joined to these statement rows it took 44s on the first page and 504'd as a
+# subquery (live, 2026-12), against 3s without it. The labels come from
+# NAME_LABELS_QUERY instead, over the page's distinct name items.
+NAMES_QUERY = """\
+SELECT ?item ?part ?name ?ordinal
+WHERE {{
+  VALUES ?item {{ {values} }}
+  {{ ?item p:P734 ?statement . ?statement ps:P734 ?name ; a wikibase:BestRank . BIND("family" AS ?part) }}
+  UNION
+  {{ ?item p:P735 ?statement . ?statement ps:P735 ?name ; a wikibase:BestRank . BIND("given" AS ?part) }}
+  OPTIONAL {{ ?statement pq:P1545 ?ordinal . }}
+}}
+"""
+
+# The labels of a page's family and given name items ("van Beethoven", "Tan"),
+# one row per item: about 3s for the ~900 name items of the first page.
+NAME_LABELS_QUERY = """\
+SELECT ?item ?itemLabel
+WHERE {{
+  VALUES ?item {{ {values} }}
+  SERVICE wikibase:label {{ bd:serviceParam wikibase:language "{languages}" . }}
+}}
 """
 
 
@@ -321,6 +352,46 @@ def fetch_metrics(session: SourceSession, qids: list[str]) -> dict[str, dict[str
     return metrics
 
 
+#: NAMES_QUERY's ``?part`` -> the raw record key its names are listed under.
+NAME_PARTS: dict[str, str] = {"family": "family_names", "given": "given_names"}
+
+
+def _ordinal(value: str | None) -> int | None:
+    """A series ordinal as a number, or None when absent or not one ("1a")."""
+    return int(value) if value is not None and value.isdigit() else None
+
+
+def fetch_names(session: SourceSession, qids: list[str]) -> dict[str, dict[str, list[dict[str, Any]]]]:
+    """Family and given names keyed by QID, then by raw key (``NAME_PARTS``).
+
+    Each name is ``{"item", "label"}``, plus ``"ordinal"`` where Wikidata
+    numbers them, listed by ordinal and then label. A name the label service
+    cannot name (no English or ``mul`` label) is left out."""
+    query = NAMES_QUERY.format(values=values(qids))
+    found = {
+        (qid(row), part, name, _ordinal(literal(row, "ordinal")))
+        for row in run_query(session, query, f"names for {len(qids)} items", mirror=True)
+        if (part := literal(row, "part")) in NAME_PARTS and (name := entity_qid(row, "name"))
+    }
+    items = numeric_qids({name for _, _, name, _ in found})
+    labels: dict[str, str] = {}
+    if items:
+        query = NAME_LABELS_QUERY.format(values=values(items), languages=LABEL_LANGUAGES)
+        for row in run_query(session, query, f"labels of {len(items)} names", mirror=True):
+            if (name_label := label(row, "itemLabel")) is not None:
+                labels[qid(row)] = name_label
+    names: dict[str, dict[str, list[dict[str, Any]]]] = {}
+    for item_qid, part, name, ordinal in sorted(
+        found, key=lambda f: (f[0], f[1], f[3] is None, f[3] or 0, labels.get(f[2], ""), f[2])
+    ):
+        if name in labels:
+            entry: dict[str, Any] = {"item": name, "label": labels[name]}
+            if ordinal is not None:
+                entry["ordinal"] = ordinal
+            names.setdefault(item_qid, {}).setdefault(NAME_PARTS[part], []).append(entry)
+    return names
+
+
 _run_query = run_query
 _qid = qid
 _values = values
@@ -329,3 +400,4 @@ _fetch_population = fetch_population
 _fetch_qids = fetch_qids
 _fetch_page = fetch_page
 _fetch_metrics = fetch_metrics
+_fetch_names = fetch_names

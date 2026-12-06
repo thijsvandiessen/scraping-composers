@@ -2,7 +2,7 @@
 
 Fetches every item with occupation "composer" (Q36834) or "conductor" (Q158852)
 from the Wikidata Query Service (``query.OCCUPATIONS``). ``query`` holds the
-SPARQL access (id-list queries + per-batch detail and metrics queries);
+SPARQL access (id-list queries + per-batch detail, metrics and name queries);
 ``parse`` folds the result rows into one SourceRecord per person and formats
 birth/death dates to their recorded precision. ``works``
 is a second adapter over the same service: works with a recorded premiere.
@@ -31,7 +31,15 @@ from .genres import WikidataGenresAdapter
 from .instrumentation import WikidataInstrumentationAdapter
 from .parse import BASE_URL, records_from_rows
 from .places import WikidataPlacesAdapter
-from .query import PAGE_SIZE, REQUEST_DELAY_S, TIMEOUT_S, fetch_metrics, fetch_page, fetch_population
+from .query import (
+    PAGE_SIZE,
+    REQUEST_DELAY_S,
+    TIMEOUT_S,
+    fetch_metrics,
+    fetch_names,
+    fetch_page,
+    fetch_population,
+)
 from .works import WikidataWorksAdapter
 
 log = logging.getLogger(__name__)
@@ -75,7 +83,8 @@ class WikidataAdapter(HttpSourceAdapter[EntityDocument]):
         for page, batch in enumerate(batches, start=1):
             rows = fetch_page(session, batch)
             metrics = fetch_metrics(session, batch)
-            records = records_from_rows(rows, metrics, population)
+            names = fetch_names(session, batch)
+            records = records_from_rows(rows, metrics, population, names)
             ingested_at = datetime.now(UTC)
             log.info("wikidata page %d/%d: %d persons", page, len(batches), len(records))
             for record in records:

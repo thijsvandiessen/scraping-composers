@@ -5,12 +5,15 @@ from composer_models.person_names import (
     HEURISTIC,
     KNOWN_SURNAME,
     PARTICLES,
+    PRECEDENCE,
     RECORD,
     SUFFIXES,
+    WIKIDATA,
     NameParts,
     best,
     fold_surname,
     split_person_label,
+    split_with_family_names,
     split_with_surname,
     surname_alone,
 )
@@ -146,6 +149,84 @@ def test_the_most_trusted_split_wins() -> None:
     assert best([NameParts("Josquin")]) is None
 
 
+def test_wikidata_ranks_below_the_labels_own_comma_and_above_another_records() -> None:
+    assert PRECEDENCE.index(COMMA) < PRECEDENCE.index(WIKIDATA) < PRECEDENCE.index(RECORD)
+    stated = split_with_family_names("Tan Dun", ["Tan"])
+    printed = split_with_surname("Tan Dun", "Dun", RECORD)
+    assert stated is not None and printed is not None
+    assert best([printed, stated]) == stated
+
+
+# The spot checks of #519, with the names Wikidata states for them (live, 2026-12).
+@pytest.mark.parametrize(
+    ("label", "family", "given", "expected"),
+    [
+        # family names that end the label
+        ("Johannes Brahms", ["Brahms"], ["Johannes"], ("Johannes", "Brahms", "Brahms, Johannes")),
+        (
+            "Johann Sebastian Bach",
+            ["Bach"],
+            ["Johann", "Sebastian"],
+            ("Johann Sebastian", "Bach", "Bach, Johann Sebastian"),
+        ),
+        (
+            "Ludwig van Beethoven",
+            ["van Beethoven"],
+            ["Ludwig"],
+            ("Ludwig", "Beethoven", "Beethoven, Ludwig van"),
+        ),
+        ("Manuel de Falla", ["Falla"], ["Manuel"], ("Manuel", "Falla", "Falla, Manuel de")),
+        # two family names, unordered: whichever order the label has
+        (
+            "Ralph Vaughan Williams",
+            ["Williams", "Vaughan"],
+            ["Ralph"],
+            ("Ralph", "Vaughan Williams", "Vaughan Williams, Ralph"),
+        ),
+        ("Antonín Dvořák", ["Dvorak"], [], ("Antonín", "Dvořák", "Dvořák, Antonín")),  # the label's spelling
+        ("Johann Strauss II", ["Strauss"], ["Johann"], ("Johann", "Strauss", "Strauss, Johann II")),
+        # a Spanish double surname with only its first half stated
+        (
+            "Pedro Sanjuán Nortes",
+            ["Sanjuán"],
+            ["Pedro"],
+            ("Pedro", "Sanjuán Nortes", "Sanjuán Nortes, Pedro"),
+        ),
+        # family-name-first, with or without the given name stated
+        ("Tan Dun", ["Tan"], [], ("Dun", "Tan", "Tan, Dun")),
+        ("Bartók Béla", ["Bartók"], ["Béla"], ("Béla", "Bartók", "Bartók, Béla")),
+    ],
+)
+def test_wikidata_family_names_split_the_label(
+    label: str, family: list[str], given: list[str], expected: tuple[str, str, str]
+) -> None:
+    parts = split_with_family_names(label, family, given)
+    assert parts is not None and parts.label == label and parts.source == WIKIDATA
+    assert (parts.given_name, parts.surname, parts.sort_name) == expected
+
+
+@pytest.mark.parametrize(
+    ("label", "family", "given"),
+    [
+        (
+            "Sergei Rachmaninoff",
+            ["Rakhmaninov"],
+            ["Sergey"],
+        ),  # transliterated otherwise: left to the other rules
+        ("Pedro Sanjuán Nortes", ["Sanjuán"], []),  # a middle name with no given names to vouch for the start
+        ("Tan Dun", ["Tan"], ["Wei"]),  # the rest is not the stated given name
+        ("Brahms", ["Brahms"], []),  # the whole label
+        ("Beethoven, Ludwig van", ["van Beethoven"], ["Ludwig"]),  # the comma is the label's own split
+        ("Johann and Josef Strauss", ["Strauss"], []),  # not one person's name
+        ("Ludwig van Beethoven", [""], []),
+    ],
+)
+def test_wikidata_family_names_that_do_not_fit_the_label_split_nothing(
+    label: str, family: list[str], given: list[str]
+) -> None:
+    assert split_with_family_names(label, family, given) is None
+
+
 #: Words a name is made of: names, particles, styles, suffixes and the odd
 #: initial, so the properties meet the shapes the rules are about.
 _WORDS = st.sampled_from(
@@ -203,3 +284,22 @@ def test_a_comma_yields_the_comma_surname(before: str, after: str) -> None:
     while words and words[0].islower() and words[0] in PARTICLES:
         words.pop(0)
     assert parts.surname == " ".join(words)
+
+
+@settings(deadline=None)
+@given(_NAMES, st.lists(_NAMES, max_size=3), st.lists(_NAMES, max_size=2))
+@example("Tan Dun", ["Tan"], [])
+@example("Ludwig van Beethoven", ["van Beethoven"], ["Ludwig"])
+def test_a_wikidata_split_keeps_the_label_and_its_words(
+    label: str, family: list[str], given: list[str]
+) -> None:
+    """Wikidata's names never change the label (so neither the key nor what the
+    person model reads), and the parts are words of the label."""
+    parts = split_with_family_names(label, family, given)
+    if parts is None:
+        return
+    assert parts.label == " ".join(label.split())
+    assert parts.surname is not None and parts.given_name is not None
+    words = parts.label.split()
+    assert all(w in words for w in [*parts.surname.split(), *parts.given_name.split()])
+    assert parts.sort_name is not None and parts.sort_name.startswith(parts.surname + ", ")

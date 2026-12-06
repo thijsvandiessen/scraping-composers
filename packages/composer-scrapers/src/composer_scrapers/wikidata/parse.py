@@ -234,12 +234,18 @@ def records_from_rows(
     rows: list[dict[str, Any]],
     metrics: dict[str, dict[str, str]] | None = None,
     professions: Mapping[str, frozenset[str]] | None = None,
+    names: Mapping[str, Mapping[str, list[dict[str, Any]]]] | None = None,
 ) -> list[SourceRecord]:
     """Fold SPARQL result rows (several per person when properties have
     multiple values) into one SourceRecord per person, attaching the person's
     popularity ``metrics`` (from ``fetch_metrics``) as claims and the
     ``professions`` the population query found them under (composer when not
-    given)."""
+    given).
+
+    The person's family and given names (from ``fetch_names``) go into the
+    raw record as ``family_names`` and ``given_names``, where the warehouse
+    reads the surname from (``composer_warehouse.persons.names``). They are not
+    claims: nothing else in silver is about a name's parts."""
     records: list[SourceRecord] = []
     for qid, item in _fold_rows(rows).items():
         name: str = item["label"]
@@ -261,6 +267,7 @@ def records_from_rows(
                 for predicate, other, other_label in sorted(item["relations"])
             ]
         raw.update(item_metrics)
+        raw.update((names or {}).get(qid, {}))
         records.append(
             SourceRecord(
                 external_id=qid,

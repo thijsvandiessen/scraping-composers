@@ -34,18 +34,23 @@ Jr."), a title ("Robert, Graf von Gallenberg"), or two people ("Johann Strauß
 II., Josef Strauß"). The heuristic for a natural-order name takes the last
 word as the surname, which is wrong for a compound surname printed without a
 hyphen ("Ralph Vaughan Williams") and for a name written surname-first
-without a comma ("Tan Dun"); a comma-printed record or a source's own name
-fields override it where any source has them.
+without a comma ("Tan Dun"); Wikidata's family names, a comma-printed record or
+a source's own name fields override it where any source has them.
 """
 
 from __future__ import annotations
 
 import re
 import unicodedata
+from collections.abc import Sequence
 from dataclasses import dataclass
 
 COMMA = "comma"
 """The label itself was printed "Surname, Given"."""
+
+WIKIDATA = "wikidata"
+"""Wikidata's family name (P734) and given name (P735) statements for the
+person's QID: structured data about the person, not about one printing."""
 
 RECORD = "record"
 """Another record of the same entity printed the name "Surname, Given"."""
@@ -62,8 +67,12 @@ with no given name."""
 
 #: How much each way of finding the surname is trusted, most first. The comma
 #: on the label itself comes first: it is the source saying where the surname
-#: ends, about exactly this spelling of the name.
-PRECEDENCE: tuple[str, ...] = (COMMA, RECORD, SOURCE_FIELDS, HEURISTIC, KNOWN_SURNAME)
+#: ends, about exactly this spelling of the name, and the person model reads
+#: that printed form (``sort_name``), so it must stay. Wikidata's family name
+#: comes next: it is about the person, where another record's comma is about a
+#: printing, and a library printing "Dun, Tan" turns round a name that is
+#: already family-name-first.
+PRECEDENCE: tuple[str, ...] = (COMMA, WIKIDATA, RECORD, SOURCE_FIELDS, HEURISTIC, KNOWN_SURNAME)
 
 #: Words that bind to a surname rather than count as a name of their own,
 #: when written in lower case.
@@ -255,6 +264,89 @@ def split_with_surname(label: str, surname: str, source: str) -> NameParts | Non
     if parts is None:
         return None
     return NameParts(parts.label, parts.given_name, parts.surname, parts.sort_name, source)
+
+
+def split_with_family_names(
+    label: str, family_names: Sequence[str], given_names: Sequence[str] = ()
+) -> NameParts | None:
+    """``label`` split where a person's stated family names (Wikidata's P734)
+    fall in it, or ``None`` when they do not.
+
+    The family names are matched loosely (accents, case and punctuation aside),
+    in any order, and the parts keep ``label``'s spelling. In order:
+
+    1. Family names that end the label make the surname: "Ralph Vaughan
+       Williams" with "Vaughan" and "Williams", "Ludwig van Beethoven" with
+       "van Beethoven" (the particle moves out, as everywhere).
+    2. Family names in the middle of a label whose words before them are all
+       ``given_names`` start the surname, and the words after them are part of
+       it: "Pedro Sanjuán Nortes" with only "Sanjuán" stated, a Spanish
+       double surname with its second half unstated.
+    3. Family names that start the label make the surname of a name written
+       family-name-first, "Tan Dun": the words after them must be
+       ``given_names`` when any are stated.
+
+    A family name spelled differently from the label ("Rakhmaninov" for
+    "Sergei Rachmaninoff") does not match: the label's own spelling is not
+    second-guessed, and the other rules split it.
+    """
+    if "," in label or _NOT_A_PLAIN_NAME.search(label):
+        return None
+    words, suffixes = _without_suffixes(label.split())
+    if len(words) < 2 or not all(_is_particle(w) or _capitalised(w) for w in words):
+        return None
+    folded = [_fold(w) for w in words]
+    families = [
+        f for f in dict.fromkeys(tuple(_fold(w) for w in n.split()) for n in family_names) if f and all(f)
+    ]
+    given = frozenset(_fold(w) for name in given_names for w in name.split())
+    for start in _surname_starts(folded, families, given):
+        if parts := _from_boundary(words, len(words) - start, suffixes):
+            return NameParts(parts.label, parts.given_name, parts.surname, parts.sort_name, WIKIDATA)
+    end = _family_reach(folded, families, 0)
+    if 0 < end < len(words) and (not given or _only_given_names(words[end:], given)):
+        return _family_first(words, end, suffixes)
+    return None
+
+
+def _family_reach(folded: list[str], families: list[tuple[str, ...]], start: int, used: int = 0) -> int:
+    """How far a run of distinct ``families`` (``used`` a bit set of those
+    taken) reaches in the ``folded`` words from ``start``."""
+    reach = start
+    for i, family in enumerate(families):
+        if not used & 1 << i and tuple(folded[start : start + len(family)]) == family:
+            reach = max(reach, _family_reach(folded, families, start + len(family), used | 1 << i))
+    return reach
+
+
+def _only_given_names(words: list[str], given: frozenset[str]) -> bool:
+    """Whether ``words`` are all ``given`` names, particles and styles aside."""
+    names = [_fold(w) for w in words if _bare(w) not in PARTICLES | HONORIFICS]
+    return bool(names) and all(name in given for name in names)
+
+
+def _surname_starts(folded: list[str], families: list[tuple[str, ...]], given: frozenset[str]) -> list[int]:
+    """Where the surname may start, the longest first: where family names run
+    to the end of the name, then where they start after nothing but given
+    names (see :func:`split_with_family_names`)."""
+    starts = [s for s in range(1, len(folded)) if _family_reach(folded, families, s) == len(folded)]
+    return starts + [
+        s
+        for s in range(1, len(folded) - 1)
+        if _family_reach(folded, families, s) > s and _only_given_names(folded[:s], given)
+    ]
+
+
+def _family_first(words: list[str], end: int, suffixes: list[str]) -> NameParts | None:
+    """``words`` split after their first ``end``, the family name of a name
+    written family-name-first ("Tan Dun"); the label stays as it is."""
+    rest = words[end:]
+    given_name = " ".join(w for w in rest if _bare(w) not in HONORIFICS)
+    if not given_name or all(_is_particle(w) for w in rest):
+        return None
+    surname = " ".join(words[:end])
+    sort_name = ", ".join((surname, " ".join((given_name, *suffixes))))
+    return NameParts(" ".join(words + suffixes), given_name, surname, sort_name, WIKIDATA)
 
 
 def split_person_label(label: str) -> NameParts:

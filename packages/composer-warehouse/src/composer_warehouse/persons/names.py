@@ -8,19 +8,25 @@ know better. This pass reads them, and keeps the most trusted split (see
 :data:`~composer_models.person_names.PRECEDENCE`):
 
 1. the label's own comma, which nothing overrides;
-2. another record or work mention of the same entity printed surname-first:
+2. Wikidata's family names (P734) and given names (P735), from the wikidata
+   record's ``family_names`` and ``given_names``: "Tan" makes Tan Dun's
+   surname "Tan", where a library's "Dun, Tan" would make it "Dun"; see
+   :func:`~composer_models.person_names.split_with_family_names`;
+3. another record or work mention of the same entity printed surname-first:
    IMSLP's "Vaughan Williams, Ralph" splits the "Ralph Vaughan Williams" the
    entity is labelled, where the last word would make him "Williams";
-3. a source's own name fields: pianist_genealogy's ``last_name``, the LA
+4. a source's own name fields: pianist_genealogy's ``last_name``, the LA
    Phil's ``family_name``, Open Opus's short ``name`` ("Vaughan Williams");
-4. the last-word guess;
-5. for a single name ("Brahms", as programmes print him), the name itself, when
-   some other person's name is split at that word by one of rules 1-3.
+5. the last-word guess;
+6. for a single name ("Brahms", as programmes print him), the name itself, when
+   some other person's name is split at that word by one of rules 1-4.
 
-A record printed under the same name key (the dedup key without its QID) is
-the same name in another order or spelling, so where its comma falls is where
-the label's surname starts. Its surname must still be how the label ends, word
-for word (accents and case aside), or it is not used.
+A record under the same name key (the dedup key without its QID) is the same
+name in another order or spelling, so where its comma falls is where the
+label's surname starts. Its surname must still be how the label ends, word for
+word (accents and case aside), or it is not used. Wikidata's family names
+must likewise be words of the label: one transliterated differently
+("Rakhmaninov" for "Rachmaninoff") is passed over for the other rules.
 
 The pass also splits any person minted before the name columns existed, so
 it doubles as the backfill for a silver built earlier: such a person's
@@ -43,10 +49,12 @@ from composer_models.person_names import (
     HEURISTIC,
     RECORD,
     SOURCE_FIELDS,
+    WIKIDATA,
     NameParts,
     best,
     fold_surname,
     split_person_label,
+    split_with_family_names,
     split_with_surname,
     surname_alone,
 )
@@ -61,6 +69,9 @@ log = logging.getLogger(__name__)
 #: ``name`` ("Vaughan Williams", "Bach, J.C.") counts only beside its
 #: ``complete_name``, where it is the name the composer is known by.
 _SURNAME_KEYS = ("family_name", "last_name")
+
+type StatedNames = tuple[tuple[str, ...], tuple[str, ...]]
+"""A person's family names and given names as Wikidata states them."""
 
 
 @dataclass
@@ -86,6 +97,28 @@ def surname_field(raw: object) -> str | None:
     return None
 
 
+def _labels(value: object) -> tuple[str, ...]:
+    """The labels of a list of ``{"item", "label"}`` names, in its order."""
+    if not isinstance(value, list):
+        return ()
+    found: list[str] = []
+    for name in cast(list[object], value):
+        text = cast(dict[object, object], name).get("label") if isinstance(name, dict) else None
+        if isinstance(text, str) and text.strip():
+            found.append(text.strip())
+    return tuple(found)
+
+
+def stated_names(raw: object) -> StatedNames | None:
+    """The family and given names a wikidata record lists (``family_names``,
+    ``given_names``), or ``None`` when it lists no family name."""
+    if not isinstance(raw, dict):
+        return None
+    payload = cast(dict[object, object], raw)
+    families = _labels(payload.get("family_names"))
+    return (families, _labels(payload.get("given_names"))) if families else None
+
+
 def _printed_surname(name: str) -> str | None:
     """The surname ``name`` states by printing it "Surname, Given"."""
     parts = split_person_label(clean_person_label(name))
@@ -94,31 +127,48 @@ def _printed_surname(name: str) -> str | None:
     return parts.sort_name.partition(",")[0]
 
 
-def _evidence(session: Session) -> tuple[dict[uuid.UUID, Counter[str]], dict[uuid.UUID, Counter[str]]]:
-    """(surnames printed before a comma, surnames in a source's fields), per person."""
-    printed: dict[uuid.UUID, Counter[str]] = defaultdict(Counter)
-    fields: dict[uuid.UUID, Counter[str]] = defaultdict(Counter)
+@dataclass
+class NameEvidence:
+    """What silver says about where one name's surname is."""
+
+    printed: Counter[str] = field(default_factory=Counter[str])
+    """Surnames printed before a comma, by how many records printed them."""
+    fields: Counter[str] = field(default_factory=Counter[str])
+    """Surnames in a source's own fields."""
+    stated: Counter[StatedNames] = field(default_factory=Counter[StatedNames])
+    """Family and given names Wikidata states."""
+
+    def update(self, other: NameEvidence) -> None:
+        self.printed.update(other.printed)
+        self.fields.update(other.fields)
+        self.stated.update(other.stated)
+
+
+def _evidence(session: Session) -> dict[uuid.UUID, NameEvidence]:
+    """Everything silver says about where each person's surname is."""
+    evidence: defaultdict[uuid.UUID, NameEvidence] = defaultdict(NameEvidence)
     person = select(Entity.id).where(Entity.kind == "person")
     names: list[tuple[uuid.UUID | None, str | None]] = []
     names += session.execute(
         select(EntityRecord.entity_id, EntityRecord.name).where(
             EntityRecord.entity_id.in_(person), EntityRecord.name.contains(",")
         )
-    ).tuples()
+    ).all()
     names += session.execute(
         select(RawWorkMention.composer_entity_id, RawWorkMention.raw_composer)
         .where(RawWorkMention.composer_entity_id.in_(person), RawWorkMention.raw_composer.contains(","))
         .distinct()
-    ).tuples()
+    ).all()
     for entity_id, name in names:
         if entity_id is not None and name and (surname := _printed_surname(name)):
-            printed[entity_id][surname] += 1
+            evidence[entity_id].printed[surname] += 1
     raws = session.execute(
         select(EntityRecord.entity_id, EntityRecord.raw).where(
             EntityRecord.entity_id.in_(person),
             EntityRecord.raw.contains('"family_name"')
             | EntityRecord.raw.contains('"last_name"')
-            | EntityRecord.raw.contains('"complete_name"'),
+            | EntityRecord.raw.contains('"complete_name"')
+            | EntityRecord.raw.contains('"family_names"'),
         )
     )
     for entity_id, raw in raws:
@@ -126,9 +176,13 @@ def _evidence(session: Session) -> tuple[dict[uuid.UUID, Counter[str]], dict[uui
             payload: object = json.loads(raw)
         except ValueError:
             continue
-        if entity_id is not None and (surname := surname_field(payload)):
-            fields[entity_id][surname] += 1
-    return printed, fields
+        if entity_id is None:
+            continue
+        if surname := surname_field(payload):
+            evidence[entity_id].fields[surname] += 1
+        if stated := stated_names(payload):
+            evidence[entity_id].stated[stated] += 1
+    return evidence
 
 
 def _ranked(surnames: Counter[str]) -> list[str]:
@@ -137,11 +191,7 @@ def _ranked(surnames: Counter[str]) -> list[str]:
 
 
 def choose(
-    label: str,
-    sort_name: str | None,
-    name_source: str | None,
-    printed: Counter[str] | None = None,
-    fields: Counter[str] | None = None,
+    label: str, sort_name: str | None, name_source: str | None, evidence: NameEvidence | None = None
 ) -> NameParts:
     """The split a person labelled ``label`` gets, given the evidence."""
     if name_source == COMMA and sort_name:
@@ -151,8 +201,13 @@ def choose(
     own = split_person_label(label)
     if own.source == COMMA:
         return own
-    candidates = [split_with_surname(own.label, s, RECORD) for s in _ranked(printed or Counter())]
-    candidates += [split_with_surname(own.label, s, SOURCE_FIELDS) for s in _ranked(fields or Counter())]
+    evidence = evidence or NameEvidence()
+    stated = evidence.stated
+    candidates = [
+        split_with_family_names(own.label, *names) for names in sorted(stated, key=lambda n: (-stated[n], n))
+    ]
+    candidates += [split_with_surname(own.label, s, RECORD) for s in _ranked(evidence.printed)]
+    candidates += [split_with_surname(own.label, s, SOURCE_FIELDS) for s in _ranked(evidence.fields)]
     return best([c for c in candidates if c is not None] + [own]) or own
 
 
@@ -161,14 +216,14 @@ def _name_key(dedup_key: str) -> str:
     return dedup_key.rsplit("|", 1)[0] if wikidata_id(dedup_key) else dedup_key
 
 
-def _pooled(evidence: dict[uuid.UUID, Counter[str]], keys: dict[uuid.UUID, str]) -> dict[str, Counter[str]]:
+def _pooled(evidence: dict[uuid.UUID, NameEvidence], keys: dict[uuid.UUID, str]) -> dict[str, NameEvidence]:
     """``evidence`` summed over the persons sharing a name key: "Ralph Vaughan
     Williams" keyed with his QID and without it are one name, whichever of the
     two entities IMSLP's "Vaughan Williams, Ralph" landed on."""
-    pooled: dict[str, Counter[str]] = defaultdict(Counter)
-    for entity_id, surnames in evidence.items():
+    pooled: defaultdict[str, NameEvidence] = defaultdict(NameEvidence)
+    for entity_id, found in evidence.items():
         if (key := keys.get(entity_id)) is not None:
-            pooled[key].update(surnames)
+            pooled[key].update(found)
     return pooled
 
 
@@ -186,20 +241,17 @@ def refresh_person_names(session: Session) -> PersonNameStats:
         ).where(Entity.kind == "person")
     ).all()
     keys = {row.id: _name_key(row.dedup_key) for row in rows}
-    printed, fields = (_pooled(found, keys) for found in _evidence(session))
+    evidence = _pooled(_evidence(session), keys)
 
     chosen = {
-        row.id: choose(
-            row.label, row.sort_name, row.name_source, printed.get(keys[row.id]), fields.get(keys[row.id])
-        )
-        for row in rows
+        row.id: choose(row.label, row.sort_name, row.name_source, evidence.get(keys[row.id])) for row in rows
     }
     # A single name is a surname when somebody's name is split at it on the
     # source's word, not on the last-word guess.
     surnames = frozenset(
         fold_surname(parts.surname)
         for parts in chosen.values()
-        if parts.surname and parts.source in (COMMA, RECORD, SOURCE_FIELDS)
+        if parts.surname and parts.source in (COMMA, WIKIDATA, RECORD, SOURCE_FIELDS)
     )
     stats = PersonNameStats()
     changes: list[dict[str, object]] = []

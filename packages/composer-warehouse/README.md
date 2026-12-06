@@ -176,18 +176,29 @@ be "Williams"). `refresh_person_names` (`persons/names.py`, the first pass of
 most trusted split, in this order:
 
 1. the label's own comma, which nothing overrides;
-2. another record or work mention of the same name printed "Surname, Given"
-   (IMSLP's "Vaughan Williams, Ralph"). Records are pooled by name key, the
-   dedup key without its QID, so the QID twin and the plain entity share
-   them;
-3. a source's own name fields: `last_name` (pianist_genealogy), `family_name`
+2. Wikidata's family names (P734) and given names (P735), which the wikidata
+   record lists as `family_names` and `given_names` (`name_source`
+   `wikidata`). They are statements about the person, where another record's
+   comma is about one printing of the name: a library's "Dun, Tan" turns round
+   a name that is already family-name-first, and Wikidata's "Tan" puts it
+   right. Family names that end the label make the surname ("Vaughan" +
+   "Williams", in either order); family names that follow nothing but stated
+   given names start it ("Pedro Sanjuán Nortes", only "Sanjuán" stated); family
+   names that start the label make a family-name-first split ("Tan Dun");
+3. another record or work mention of the same name printed "Surname, Given"
+   (IMSLP's "Vaughan Williams, Ralph");
+4. a source's own name fields: `last_name` (pianist_genealogy), `family_name`
    (the LA Phil), Open Opus's short `name` beside its `complete_name`;
-4. the last-word guess;
-5. for a single name ("Brahms", as programmes print him), the name itself, when
-   rules 1–3 split somebody else's name at it.
+5. the last-word guess;
+6. for a single name ("Brahms", as programmes print him), the name itself, when
+   rules 1–4 split somebody else's name at it.
 
-A surname from rules 2 and 3 must be how the label ends, word for word
-(accents and case aside), or it is not used. The pass also splits persons a
+Evidence for rules 2–4 is pooled by name key, the dedup key without its QID,
+so the QID twin and the plain entity share it. It must be words of the label
+(accents and case aside), or it is not used: a surname from rules 3 and 4 must
+be how the label ends, word for word, and a Wikidata family name transliterated
+differently from the label ("Rakhmaninov" for "Sergei Rachmaninoff") is passed
+over, the label's spelling kept, for the rules below it. The pass also splits persons a
 silver built before these columns still has, turning their surname-first
 labels round, so it doubles as the backfill; a second run changes nothing.
 
@@ -196,7 +207,9 @@ which for a label turned round at its comma is the printed form kept in
 `sort_name`, and the label otherwise, so `parse_name` sees exactly the string
 it saw before names were split (the comma is where it ends the surname, and a
 comma-less name gets its alternate readings). Measured on the live silver
-(265,776 persons), no person's parse changes.
+(265,776 persons), no person's parse changes. Wikidata's names never outrank
+the label's own comma and never change a label, so they leave the model's
+input as it was too.
 
 ## People deduplication
 
@@ -495,7 +508,7 @@ factories) come from `composer_warehouse.testing`.
 
 | File | Covers |
 | --- | --- |
-| `test_person_names.py` | Names split at ingest (comma, last word, unsplit), then refined by `refresh_person_names`: a record or work mention printed surname-first (pooled across a QID twin), a source's name fields (and one that is not how the label ends ignored), the label's comma outranking every other source, a single name taken as a known surname, splitting and turning round persons minted before the columns existed and settling on a second run, `refresh_derived` running the pass, a renamed record cleaned and split like a new one, and the person model reading the printed name. |
+| `test_person_names.py` | Names split at ingest (comma, last word, unsplit), then refined by `refresh_person_names`: a record or work mention printed surname-first (pooled across a QID twin), a source's name fields (and one that is not how the label ends ignored), the label's comma outranking every other source, Wikidata's family names outranking another record's comma (Tan Dun, pooled across a QID twin) and splitting double surnames in the label's spelling while a differently transliterated one is passed over, a Wikidata split leaving the person model's input as it was, `stated_names` reading a wikidata record's names, a single name taken as a known surname, splitting and turning round persons minted before the columns existed and settling on a second run, `refresh_derived` running the pass, a renamed record cleaned and split like a new one, and the person model reading the printed name. |
 | `test_person_extract.py` | Parsing name labels: comma and plain forms, initials, particles. |
 | `test_person_readings.py` | Alternate readings (#201): surname-first and run-together surnames, none for a comma form or a generational suffix; blocking and scoring a reversed pair (`Ye Xiaogang` / `Xiaogang Ye`) and a run-together one (`Adrian Le Roy` / `Adrian Leroy`) that were gated out before; no pairing on a shared first name, on an initial, through an alias read backwards, or for a name of three words; every pair blocked before still blocked; the Strauss family gaining no auto-link; the dedupe pass proposing a reversed pair. |
 | `test_person_compare.py` | Reducing a pair to comparison levels; the regression suite for #173 (initials vs spelled-out names), and one vs both sides surname-only (#202). |
