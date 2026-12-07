@@ -5,7 +5,16 @@ import uuid
 from collections.abc import Iterator
 from datetime import datetime
 
-from composer_models import Claim, Entity, EntityRecord, IngestRun, RawWorkMention, Source, utcnow
+from composer_models import (
+    Claim,
+    Entity,
+    EntityRecord,
+    IngestRun,
+    RawWorkMention,
+    RejectedClaim,
+    Source,
+    utcnow,
+)
 from composer_models.person_names import split_person_label
 from composer_schema import EntityDocument, WorkMentionDocument, encode_qualifiers, resolve_entity_kind
 from sqlalchemy import update
@@ -26,6 +35,7 @@ from .mentions import (
     resolve_mention,
 )
 from .state import IngestState, content_hash, load_state
+from .validate import check_claims
 
 log = logging.getLogger(__name__)
 
@@ -101,7 +111,11 @@ def _add_record_claims(
     skipping any already present for this source. Called for brand-new records
     and re-sighted ones alike: the ``existing_claims`` membership check makes
     it a no-op (no write) for any claim already stored, so it's safe to call
-    unconditionally on re-sighted records."""
+    unconditionally on re-sighted records.
+
+    A claim :func:`~.validate.check_claims` refuses (a death before the
+    record's own birth date, a date in the future) is stored in
+    ``rejected_claims`` with its reason instead, once per source."""
     mention_url = record.url or state.source.base_url
     mention_key = (entity_id, "mentioned_in", None, mention_url, None)
     if mention_key not in state.existing_claims:
@@ -117,7 +131,7 @@ def _add_record_claims(
         state.existing_claims.add(mention_key)
         state.edited_entity_ids.add(entity_id)
 
-    for claim in record.claims:
+    for claim, reason in zip(record.claims, check_claims(record.claims), strict=True):
         if claim.object_kind == "person" and claim.object_label and is_placeholder_person(claim.object_label):
             continue  # "composed by Anonymous" states no composer: there is no one to point at
         object_id = (
@@ -133,6 +147,22 @@ def _add_record_claims(
         )
         qualifiers = encode_qualifiers(claim.qualifiers)
         claim_key = (entity_id, claim.predicate, object_id, claim.value, qualifiers)
+        if reason is not None:
+            if claim_key not in state.existing_rejections:
+                state.session.add(
+                    RejectedClaim(
+                        subject_id=entity_id,
+                        predicate=claim.predicate,
+                        object_id=object_id,
+                        value=claim.value,
+                        qualifiers=qualifiers,
+                        reason=reason,
+                        source_id=state.source.id,
+                        record_id=record_id,
+                    )
+                )
+                state.existing_rejections.add(claim_key)
+            continue
         if claim_key not in state.existing_claims:
             state.session.add(
                 Claim(

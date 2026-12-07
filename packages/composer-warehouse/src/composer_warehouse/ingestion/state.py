@@ -14,6 +14,7 @@ from composer_models import (
     EntityRecord,
     IngestRun,
     RawWorkMention,
+    RejectedClaim,
     Source,
     Work,
     WorkIdentifier,
@@ -56,6 +57,12 @@ class IngestState:
     # composer is filed under. Refreshed as works are created, or gain an
     # identifier, during the run.
     work_candidates: WorkCandidates
+    # (subject, predicate, object, value, qualifiers) claims of this source
+    # already refused (see .validate), so a re-sighted record's refusal is
+    # stored once
+    existing_rejections: set[tuple[uuid.UUID, str, uuid.UUID | None, str | None, str | None]] = field(
+        default_factory=set[tuple[uuid.UUID, str, uuid.UUID | None, str | None, str | None]]
+    )
     # (work id, scheme, value) identifiers already stored for this source
     existing_work_identifiers: set[tuple[uuid.UUID, str, str]] = field(
         default_factory=set[tuple[uuid.UUID, str, str]]
@@ -95,6 +102,18 @@ def load_state(session: Session, source: Source, run: IngestRun) -> IngestState:
             select(Claim.subject_id, Claim.predicate, Claim.object_id, Claim.value, Claim.qualifiers).where(
                 Claim.source_id == source.id
             )
+        )
+    }
+    existing_rejections = {
+        (subject, predicate, obj, value, qualifiers)
+        for subject, predicate, obj, value, qualifiers in session.execute(
+            select(
+                RejectedClaim.subject_id,
+                RejectedClaim.predicate,
+                RejectedClaim.object_id,
+                RejectedClaim.value,
+                RejectedClaim.qualifiers,
+            ).where(RejectedClaim.source_id == source.id)
         )
     }
     existing_mentions = {
@@ -139,6 +158,7 @@ def load_state(session: Session, source: Source, run: IngestRun) -> IngestState:
         existing_mentions=existing_mentions,
         existing_work_titles=existing_work_titles,
         work_candidates=load_candidates(session),
+        existing_rejections=existing_rejections,
         existing_work_identifiers=existing_work_identifiers,
         work_premieres=work_premieres,
     )

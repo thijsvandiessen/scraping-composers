@@ -35,6 +35,7 @@ from .person_cmds import (
     cmd_person_review,
     cmd_person_train,
 )
+from .quality_cmds import cmd_quality
 from .query_cmds import cmd_claims, cmd_ensembles, cmd_runs, cmd_stats
 from .work_cmds import cmd_rematch, cmd_review, cmd_work_identity, cmd_works
 
@@ -64,6 +65,15 @@ def _add_query_parsers(sub: _SubParsers) -> None:
     )
     p_ensembles.add_argument("--limit", type=int, default=50)
     p_ensembles.set_defaults(func=cmd_ensembles)
+
+    p_quality = sub.add_parser(
+        "quality",
+        help="count known defects in silver; fail if any got worse since the last passing run",
+    )
+    p_quality.add_argument(
+        "--accept", action="store_true", help="pass whatever it finds, making this run the new baseline"
+    )
+    p_quality.set_defaults(func=cmd_quality)
 
     p_runs = sub.add_parser("runs", help="show the ingest run log")
     p_runs.add_argument("--limit", type=int, default=20)

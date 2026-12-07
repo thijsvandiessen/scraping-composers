@@ -46,6 +46,7 @@ from composer_models import (
     Recording,
     RecordingParticipant,
     RecordingWork,
+    RejectedClaim,
     Source,
     Work,
     WorkEntity,
@@ -117,7 +118,9 @@ def _person(draw: st.DrawFn) -> EntityDocument:
     if draw(st.integers(0, 3)):
         claims.append(SourceClaim("born_on", value=_BIRTHS[key]))
     if key in _DEATHS and draw(st.integers(0, 3)):
-        claims.append(SourceClaim("died_on", value=_DEATHS[key]))
+        # now and then a source swaps the years, and ingest refuses them
+        died = draw(st.sampled_from([_DEATHS[key], _DEATHS[key], _DEATHS[key], str(int(_BIRTHS[key]) - 1)]))
+        claims.append(SourceClaim("died_on", value=died))
     if draw(st.booleans()):
         claims.append(
             SourceClaim("has_profession", "profession", draw(st.sampled_from(["composer", "conductor"])))
@@ -272,6 +275,19 @@ def snapshot(session: Session, *, arrival: bool = True) -> dict[str, list[Row]]:
                 c.object_id,
                 c.value,
                 c.qualifiers,
+                source[c.source_id],
+                record[c.record_id],
+            ),
+        ),
+        "rejected_claims": rows(
+            RejectedClaim,
+            lambda c: (
+                c.subject_id,
+                c.predicate,
+                c.object_id,
+                c.value,
+                c.qualifiers,
+                c.reason,
                 source[c.source_id],
                 record[c.record_id],
             ),
