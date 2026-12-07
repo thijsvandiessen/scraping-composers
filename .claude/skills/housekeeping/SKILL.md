@@ -18,7 +18,12 @@ Use `--jq` to keep only the fields you need, so listings stay small.
 For each open PR, check CI on the head commit, mergeable state and reviews.
 `mergeable` comes back `null` (state `unknown`) until GitHub has computed it,
 usually on the first read after `main` moves; query that PR again before
-bucketing it. Put it in one bucket:
+bucketing it. A conflict is `mergeable: false`; `mergeable_state: blocked`
+only means required checks or reviews are missing. No check runs on the head
+commit is not green: list `actions/runs?head_sha=<sha>`, and runs that
+concluded `action_required` mean a fork PR from a first-time contributor
+whose workflows wait for the owner's approval, so CI has not run at all.
+Put it in one bucket:
 
 - **Stuck bump**: a Dependabot PR open for more than a day. Minor and patch
   bumps auto-merge (`.github/workflows/dependabot-auto-merge.yml`), so say
@@ -71,7 +76,10 @@ Dependabot handles updates (`.github/dependabot.yml`).
 - For each advisory or alert: package, advisory id, severity, fixed version,
   the lockfile, and whether an open Dependabot PR already bumps it.
 - List any bump PR closed without merging in the past week. One Dependabot
-  closed with "Superseded by #<n>" goes in #<n>'s line, not its own.
+  closed with "Superseded by #<n>" goes in #<n>'s line, not its own. One it
+  closed as "no longer updatable" leaves the manifest on the old version
+  with no PR to come back: say which version the manifest still pins, so the
+  owner can decide whether to do that upgrade by hand.
 
 ## 3. Open issues
 
@@ -118,7 +126,9 @@ Otherwise open a draft PR with them:
 - First look for an open PR that already edits this file. If one exists,
   don't open a second: report its link and add only suggestions it doesn't
   already make to the report, not to that PR.
-- Branch from the latest `main`. Use the branch the session names, if it
+- Branch from the latest `main` (`git fetch origin main && git checkout -B
+  main origin/main`; cloud sessions refuse `git reset --hard`, and the
+  checkout may start on a detached HEAD). Use the branch the session names, if it
   names one, else `housekeeping/self-review-<YYYY-MM-DD>`.
 - Edit only this file. Commit and title the PR as
   `docs(housekeeping): <what changes>` (commitlint checks both). Push with
