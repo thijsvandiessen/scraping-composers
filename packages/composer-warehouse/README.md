@@ -105,6 +105,38 @@ was ingested first). High scores auto-match, middling scores are flagged for
 creation, not derived from the title. The tables are described in
 [`composer-models`](../composer-models/README.md#data-model).
 
+**Title details** settle what an identifier cannot (#184). Besides the number
+and key, `extract.py` reads a place in a series given without "No." (a Roman
+numeral, an ordinal word, "2nd", a number straight after the first word:
+"Sonate VI", "Il secondo libro", "Madrigals, Book 3", "Psalm 23"), a voice count ("6vv", "a 4"), a
+year stated at the end ("(1838)", ", 1604"; it is no longer part of the text
+`difflib` compares), a count of pieces ("7 Songs"), a key's note when no mode
+is given ("in F"), whether a numbered set ("Concertos, BWV 1046-1051") meets
+one piece ("Concerto No. 1"; never the same work, linked `part_of` instead)
+and the instruments named (keyboards as one, a range such
+as "alto recorder" as its own). In the fuzzy score each of these that
+differs, and a differing work type, halves the title ratio (a key 0.7), as a
+differing number always has; instruments conflict only when neither title's
+set holds the other's, so "Violin Sonata" is no conflict with "Sonata for
+violin and piano". A title that says which work of its kind it is (a number,
+sequence, key, or catalogue or opus number) against one that does not
+("Overture in G minor" / "Overture", "Symphony No. 75" / "Symphony in D
+major", "Magnificat, H. 74" / "Magnificat") is capped at 0.89: review at
+best, unless the same-title rule below finds the composer has only the one. Each rule was measured on corpus-labelled pairs: the review
+cases one catalogue lists as two works, and title pairs an identifier ties
+together.
+
+**Same title, one number.** "PLANETS, THE, OP. 32" and "[The Planets]": one
+side carries a catalogue or opus number and the other none, so no identifier
+decides. When their words agree (order, number spelling and a stated year
+aside), no detail differs, neither is a part, arrangement or version, and the
+composer has no other work of those words, `match.same_title` matches them
+(`match_method = same_title`). A generic title ("String Quartet") is shared
+by several works of a prolific composer and never qualifies. The matched
+work then keeps the mention's opus (`remember_opus`: its `opus_number`
+column, read back by `candidate_rows`), so "6 Romances, Op. 57" taking "Six
+Romances (1893)" leaves "6 Romances, Op. 38" to conflict with it.
+
 **Catalogue numbers** are normalised per composer by
 [`composer_schema.catalogues`](../composer-schema/README.md): `K. 550`, `KV 550`
 and `K.550` are all Köchel `KV 550` for Mozart (lettered sixth-edition numbers
@@ -508,6 +540,7 @@ factories) come from `composer_warehouse.testing`.
 | File | Covers |
 | --- | --- |
 | `test_work_extract.py` | Extracting catalogue numbers (BWV, K., Op.), key, type and number from titles, including German titles and their keys (`Es-Dur`, `fis-Moll`, `B` as B flat and `H` as B natural); titles in languages the parser doesn't read giving no key or number rather than a wrong one (`piano 4 hands` is not No. 4); numbers read for the composer (a bare `K` only for Mozart or Scarlatti), structured catalogue fields and pairs a source already normalised (`stated`), and the part/arrangement/version cues that make a parent's number the parent's, a range as one identifier, a set dropped when the title also gives its own number, and a shared letter stored per composer (`H:Holst`) but shown bare (`H 125`, #456). |
+| `test_work_heuristics.py` | The title details of #184: a sequence (Roman numeral, ordinal word, numeric ordinal, a book number, a number after the first word; a lone "I" a word, a "No." not a sequence, a count not one), voices, a year only at the end (not `BWV 1041`), a count of pieces, a key's note without a mode, instruments (keyboards as one, ranges apart), and the words two wordings share; each differing detail making a new work, a stated year and a left-out instrument no conflict, a bare key on another note never auto-matching, a title that says less, or lacks the other's catalogue number, capped at review; the same-title rule taking the one work of those words, needing a number on one side only, leaving a shared generic title, a conflict and a part; and a work keeping the opus it gains, also across a reload. |
 | `test_work_matching.py` | Scoring candidates and deciding auto-match, review or create; K and KV as one Köchel number, catalogue and Wikidata conflicts, old and new Köchel kept apart, derived works never matching their parent, a range or list conflicting with a piece inside it (#358), and the pruned candidate search giving exactly what scoring every candidate gives, with a fraction of the title comparisons (#366). |
 | `test_work_matching_properties.py` | Property-based (Hypothesis) over generated titles: the title ratio and the score the same whichever side is the mention, so ingest order can't decide a match (difflib's own ratio is not symmetric); scores in [0, 1]; every work auto-matching itself; the pruned search equal to a full scan, first of equal best scores winning; and `resolve` following the best score. |
 | `test_work_identity.py` | Identity end to end (#351): the four Mozart No. 40 titles resolving to one work plus a version linked to it, a Brandenburg movement and arrangement linked to BWV 1048 without merging, an ambiguous parent left unlinked, IMSLP's structured catalogue field and a shared Wikidata item as strong keys (a `wikidata_instrumentation` mention matching on its item too), stored identifiers matching in the next run, Wikidata ids normalised, Wikidata codes read by their catalogue item (Terry's `238/3`, a `wd:<QID>` fallback two items match on, #361), P361 links, `link_works` rebuilding rather than accumulating, and catalogue ranges (#358): pieces linked `part_of` their range rather than merged into it, IMSLP's structured range kept apart from its first piece, a number inside nested sets linked to the smallest, one inside overlapping sets left unlinked, and only known catalogue schemes with bounded ranges expanded (#378). |
@@ -550,7 +583,7 @@ factories) come from `composer_warehouse.testing`.
 | `test_recording_cluster_properties.py` | Property-based (Hypothesis) over generated pages: every row in exactly one cluster, never two catalogue numbers in one release, clusters unchanged when page keys are respelled (and so re-sorted), a page with another title changing nothing, and plain connected components of the performer links wherever no block has two catalogue numbers. |
 | `test_build.py` | The SQLite atomic swap: the manifest, and a failed or interrupted build leaving the old database in place; phase timing (a repeated name adding up, a phase that raises timed too, none without a timer), the build's phases and the swap in the manifest, a failed build keeping the phases it got through, and a manifest written before phases reading back. |
 | `test_rebuild.py` | `rebuild-silver`: replaying every bucket source and run (each load, the dedupe, the derive passes and the swap timed in the manifest), preserving human decisions, skipping raw-page snapshots, failure keeping the old database, refusing a missing or pages-only bucket with the database and manifest untouched while one loadable source still rebuilds (#192), work links recreated on every rebuild, works split across a composer's duplicate entities folded after the dedupe (#362), and the same genre entities and links as a live ingest when old label-only runs are replayed. Two cases also run on Postgres, one checking the rebuilt concert keeps its derived id. |
-| `test_pipeline_properties.py` | Property-based (Hypothesis) over generated sources (persons, plain, concert and recording mentions from a small shared vocabulary), comparing every silver table by content rather than by id: re-ingesting the same documents changing nothing, before and after the dedupe and derivation passes; the same silver for any source order, apart from what is first-come by design (entity labels, a work's canonical title, each mention's match status); and two `rebuild-silver` runs from one bucket building identical silver. A guard fails when a new table isn't in the comparison. |
+| `test_pipeline_properties.py` | Property-based (Hypothesis) over generated sources (persons, plain, concert and recording mentions from a small shared vocabulary), comparing every silver table by content rather than by id: re-ingesting the same documents changing nothing, before and after the dedupe and derivation passes; the same silver for any source order, apart from what is first-come by design (entity labels, a work's canonical title, each mention's match status, a waiting mention's title and catalogue number counted with the work it waits on); and two `rebuild-silver` runs from one bucket building identical silver. A guard fails when a new table isn't in the comparison. |
 | `test_genres.py` | Genres and movements keyed on their QID across label changes, the record and claim paths meeting on one entity, label keys without a QID, linking label-only genres by label or alias (and not when ambiguous), relinking from scratch, the same genre set for any ingest order, and the orphan report's counts and ranking, musical forms counted apart from the orphans, and the share of person tags reached. |
 | `test_postgres_target.py` | Postgres only: the schema swap, readers across it, the manifest table (also created safely by builds starting together) and its phases round-tripping, and the locks that keep a rebuild and a reader apart. |
 

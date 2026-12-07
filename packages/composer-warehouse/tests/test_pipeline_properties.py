@@ -22,6 +22,7 @@ examples.
 
 from __future__ import annotations
 
+import json
 import tempfile
 import uuid
 from collections.abc import Callable, Generator, Sequence
@@ -59,6 +60,7 @@ from composer_warehouse.derived import refresh_derived
 from composer_warehouse.persons import dedupe_persons
 from composer_warehouse.rebuild import rebuild_silver, replayable_sources
 from composer_warehouse.testing import FakeSource, ingest_source, person
+from composer_warehouse.works import mention_features
 from hypothesis import example, given, settings
 from hypothesis import strategies as st
 from sqlalchemy import select
@@ -255,6 +257,17 @@ def snapshot(session: Session, *, arrival: bool = True) -> dict[str, list[Row]]:
         (work[m.candidate_work_id], m.raw_title, source[m.source_id])
         for m in session.scalars(select(RawWorkMention).where(RawWorkMention.match_status == "needs_review"))
     ]
+    # So does a waiting mention's catalogue or opus number: the work it waits on
+    # holds it only when that mention came first and created the work.
+    identifiers: dict[tuple[uuid.UUID | None, str, str], str] = {
+        (i.work_id, i.scheme, i.value): source[i.source_id] for i in session.scalars(select(WorkIdentifier))
+    }
+    if not arrival:
+        waiting = session.scalars(select(RawWorkMention).where(RawWorkMention.match_status == "needs_review"))
+        for m in waiting:
+            features = mention_features(source[m.source_id], m.raw_title, m.raw_composer, json.loads(m.raw))
+            for scheme, value in features.identifiers:
+                identifiers.setdefault((m.candidate_work_id, scheme, value), source[m.source_id])
 
     return {
         "sources": rows(Source, lambda s: (s.name, s.base_url)),
@@ -314,8 +327,8 @@ def snapshot(session: Session, *, arrival: bool = True) -> dict[str, list[Row]]:
                 *named(m.match_status, m.match_score, m.match_method, work[m.candidate_work_id]),
             ),
         ),
-        "work_identifiers": rows(
-            WorkIdentifier, lambda i: (work[i.work_id], i.scheme, i.value, source[i.source_id])
+        "work_identifiers": sorted(
+            ((work[w], scheme, value, *named(by)) for (w, scheme, value), by in identifiers.items()), key=repr
         ),
         "work_links": rows(
             WorkLink, lambda link: (work[link.work_id], link.relation, work[link.target_work_id], link.method)
@@ -382,9 +395,9 @@ def test_snapshot_covers_every_silver_table() -> None:
 # --- properties -------------------------------------------------------------
 
 
-def _mention_doc(title: str) -> WorkMentionDocument:
+def _mention_doc(title: str, external_id: str = "plain:k1#0") -> WorkMentionDocument:
     return WorkMentionDocument(
-        id="plain:k1#0",
+        id=external_id,
         url=None,
         source_name="fake",
         ingested_at=_INGESTED_AT,
@@ -490,6 +503,28 @@ def test_reingest_is_a_no_op(specs: list[Spec]) -> None:
     [("beta", (_mention_doc("Songs of a Wayfarer"),)), ("gamma", (_mention_doc("Songs of a Traveller"),))],
     (1, 0, 2),
 )
+# - a waiting title's catalogue number counts with the work it waits on;
+@example(
+    [
+        ("alpha", (_mention_doc("Brandenburg Concerto No. 1"),)),
+        ("beta", (_mention_doc("Brandenburg Concertos, BWV 1046-1051"),)),
+    ],
+    (1, 0, 2),
+)
+# - (no arrival effect: a set and one piece of it never wait on each other)
+@example(
+    [
+        ("beta", (_mention_doc("Brandenburg Concerto No. 1, BWV 1046"),)),
+        (
+            "gamma",
+            (
+                _mention_doc("Brandenburg Concerto No. 1", external_id="plain:k1#1"),
+                _mention_doc("Brandenburg Concertos, BWV 1046-1051"),
+            ),
+        ),
+    ],
+    (0, 2, 1),
+)
 def test_source_order_does_not_matter(specs: list[Spec], order: tuple[int, ...]) -> None:
     """Replaying the same sources in another order builds the same silver,
     apart from what records the arrival order itself (``arrival=False``).
@@ -507,8 +542,8 @@ def test_source_order_does_not_matter(specs: list[Spec], order: tuple[int, ...])
       it was resolved when it arrived: the first copy of a work is "created",
       the next "auto_matched". Of two titles in the review band, the first
       creates the work and the second waits for review against it (its title
-      no alias yet), so here a waiting mention and its title count with the
-      work it waits on.
+      no alias yet), so here a waiting mention, its title and its catalogue
+      or opus number count with the work it waits on.
 
     What the order must not change, and this checks, is the substance: which
     entities there are and how they are linked, which mentions share a work,
