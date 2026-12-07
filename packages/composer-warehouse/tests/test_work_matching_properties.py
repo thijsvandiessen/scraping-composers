@@ -17,6 +17,7 @@ from composer_warehouse.works.match import (
     best_match,
     classify,
     resolve,
+    same_title,
     score,
     title_ratio,
 )
@@ -92,6 +93,12 @@ def test_resolve_follows_the_best_score(query: WorkFeatures, pool: list[WorkFeat
     candidates = [Candidate(uuid.uuid4(), f) for f in pool]
     best_score, _, best_id = best_match(query, candidates)
     result = resolve(query, candidates)
+    if result.method == "same_title":
+        # two wordings of the one title the composer has of those words
+        # override the fuzzy score (see match.same_title)
+        assert result.status == "auto_matched"
+        assert result.work_id == result.candidate_work_id == same_title(query, candidates)
+        return
     assert result.status == classify(best_score)
     if result.status == "auto_matched":
         assert result.work_id == result.candidate_work_id == best_id

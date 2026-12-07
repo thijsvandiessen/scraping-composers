@@ -22,7 +22,7 @@ from difflib import SequenceMatcher
 
 from composer_schema.catalogues import is_catalogue_set
 
-from .extract import WorkFeatures
+from .extract import WorkFeatures, names_a_work
 
 AUTO_THRESHOLD = 0.90
 REVIEW_THRESHOLD = 0.60
@@ -348,18 +348,26 @@ def _agrees(a: WorkFeatures, b: WorkFeatures) -> bool:
 
 
 def same_title(features: WorkFeatures, candidates: list[Candidate]) -> uuid.UUID | None:
-    """The one work a numbered title and an unnumbered one both name, if any.
+    """The one work two wordings of a title both name, if any.
 
     "Kreisleriana, Op. 16" and "`Kreisleriana` (1838)", "PLANETS, THE, OP. 32"
-    and "[The Planets]": one side carries the composer's catalogue or opus
-    number, the other none, so no identifier can decide, and their wording
-    differs enough for the fuzzy score to send them to review. When their
-    words agree (order, number spelling and a stated year aside), nothing else
-    tells them apart, and the composer has no other work of those words, they
-    are one work. A generic title ("String Quartet") is shared by many works
-    of a prolific composer and so never qualifies. Parts, arrangements and
-    versions are left to the derivation rules. On corpus-labelled pairs (#184)
-    this fires for 0.03% of pairs one catalogue lists as two works.
+    and "[The Planets]", "TRISTAN UND ISOLDE, WWV 90" and "Opera `Tristan und
+    Isolde` (1854-59)", "BARTERED BRIDE, THE" and "The Bartered Bride": the
+    wording differs enough (an article moved to the end, brackets, a label
+    such as "Opera" or "for piano", a number on one side) for the fuzzy score
+    to send them to review. When their words agree (order, number spelling,
+    labels and a stated year aside), nothing tells them apart, and the
+    composer has no other work of those words, they are one work.
+
+    Two numbered titles are left to their numbers. A title with no number on
+    either side must name a work by more than its kind ("Impromptu for piano"
+    does not), and neither side may give a number, a place in a series or a
+    key the other lacks. A generic title ("String Quartet") is shared by many
+    works of a prolific composer and so never qualifies. Parts, arrangements
+    and versions are left to the derivation rules; "Overture" and "Suite"
+    count as words, so "[Candide]: Overture" stays apart from "CANDIDE". On
+    corpus-labelled pairs (#184) this fires for 0.1% of pairs one catalogue
+    lists as two works, most of them one work listed twice.
     """
     if not features.words or features.derivation is not None:
         return None
@@ -367,13 +375,21 @@ def same_title(features: WorkFeatures, candidates: list[Candidate]) -> uuid.UUID
     if len(alike) != 1:
         return None
     other = alike[0].features
-    if (
-        other.derivation is not None
-        or _numbered(other) == _numbered(features)
-        or not _agrees(features, other)
-    ):
+    if other.derivation is not None or not _agrees(features, other) or _says_more(features, other):
+        return None
+    if _numbered(other) and _numbered(features):
+        return None
+    if not _numbered(other) and not _numbered(features) and not names_a_work(features.words):
         return None
     return alike[0].work_id
+
+
+def _says_more(a: WorkFeatures, b: WorkFeatures) -> bool:
+    """A number, a place in a series or a key on one side only."""
+    return any(
+        (ours is None) != (theirs is None)
+        for ours, theirs in ((a.number, b.number), (a.sequence, b.sequence), (_key_note(a), _key_note(b)))
+    )
 
 
 def resolve(features: WorkFeatures, candidates: list[Candidate]) -> MatchResult:
