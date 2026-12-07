@@ -118,7 +118,8 @@ UNIVERSAL: tuple[CatalogueScheme, ...] = (
     CatalogueScheme("KV Anh", ("kv anh", "k anh")),
     CatalogueScheme("BWV", ("bwv",)),
     CatalogueScheme("HWV", ("hwv",)),
-    CatalogueScheme("TWV", ("twv",)),
+    # Telemann; "TVWV" is the vocal works' spelling of the same catalogue.
+    CatalogueScheme("TWV", ("twv", "tvwv")),
     CatalogueScheme("BuxWV", ("buxwv",)),
     CatalogueScheme("SWV", ("swv",)),
     CatalogueScheme("RV", ("rv",)),
@@ -144,6 +145,11 @@ COMPOSERS: tuple[ComposerCatalogues, ...] = (
         exclude_given=frozenset({"alessandro", "pietro", "giuseppe"}),
     ),
     ComposerCatalogues(
+        surname="scarlatti",
+        given=frozenset({"alessandro"}),
+        schemes=(CatalogueScheme("H:A Scarlatti", ("h",), label="H"),),  # Hanley
+    ),
+    ComposerCatalogues(
         surname="schubert",
         schemes=(CatalogueScheme("D", ("d",)),),
         exclude_given=frozenset({"anton", "ferdinand"}),
@@ -153,7 +159,11 @@ COMPOSERS: tuple[ComposerCatalogues, ...] = (
         schemes=(CatalogueScheme("S", ("s",)), CatalogueScheme("LW", ("lw",))),
     ),
     ComposerCatalogues(surname="dvorak", schemes=(CatalogueScheme("B:Dvorak", ("b",), label="B"),)),
-    ComposerCatalogues(surname="debussy", schemes=(CatalogueScheme("L:Debussy", ("l",), label="L"),)),
+    # Lesure's first catalogue (L) and his revised one (CD), numbered afresh.
+    ComposerCatalogues(
+        surname="debussy",
+        schemes=(CatalogueScheme("L:Debussy", ("l",), label="L"), CatalogueScheme("CD", ("cd",))),
+    ),
     ComposerCatalogues(
         surname="holst",
         schemes=(CatalogueScheme("H:Holst", ("h",), label="H"),),
@@ -238,6 +248,63 @@ COMPOSERS: tuple[ComposerCatalogues, ...] = (
     ),
     ComposerCatalogues(surname="poulenc", schemes=(CatalogueScheme("FP", ("fp",)),)),
     ComposerCatalogues(surname="janacek", schemes=(CatalogueScheme("JW", ("jw",)),)),
+    # Read from the review queue's titles (#184): each prints its composer's
+    # catalogue, which the matcher could not read before.
+    ComposerCatalogues(surname="ravel", schemes=(CatalogueScheme("M:Ravel", ("m",), label="M"),)),  # Marnat
+    ComposerCatalogues(surname="puccini", schemes=(CatalogueScheme("SC", ("sc",)),)),  # Schickling
+    ComposerCatalogues(surname="monteverdi", schemes=(CatalogueScheme("SV", ("sv",)),)),  # Stattkus
+    ComposerCatalogues(
+        surname="charpentier",
+        given=frozenset({"marc"}),
+        schemes=(CatalogueScheme("H:Charpentier", ("h",), label="H"),),  # Hitchcock
+    ),
+    ComposerCatalogues(surname="pachelbel", schemes=(CatalogueScheme("P:Pachelbel", ("p",), label="P"),)),
+    ComposerCatalogues(
+        surname="weber",
+        given=frozenset({"carl", "maria"}),
+        schemes=(CatalogueScheme("J:Weber", ("j",), label="J"),),  # Jähns
+    ),
+    ComposerCatalogues(
+        surname="stravinsky",
+        names=("strawinsky", "stravinskij"),
+        schemes=(CatalogueScheme("K:Stravinsky", ("k",), label="K"),),  # Kirchmeyer
+    ),
+    ComposerCatalogues(surname="gounod", schemes=(CatalogueScheme("CG", ("cg",)),)),
+    ComposerCatalogues(surname="rameau", schemes=(CatalogueScheme("RCT", ("rct",)),)),
+    ComposerCatalogues(surname="beethoven", schemes=(CatalogueScheme("Hess", ("hess",)),)),
+    ComposerCatalogues(surname="mahler", schemes=(CatalogueScheme("GMW", ("gmw",)),)),
+    ComposerCatalogues(
+        surname="berlioz", schemes=(CatalogueScheme("H:Berlioz", ("h",), label="H"),)
+    ),  # Holoman
+    ComposerCatalogues(surname="byrd", schemes=(CatalogueScheme("T:Byrd", ("t",), label="T"),)),
+    ComposerCatalogues(surname="smetana", schemes=(CatalogueScheme("JB", ("jb",)),)),
+    ComposerCatalogues(surname="paganini", schemes=(CatalogueScheme("MS", ("ms",)),)),  # Moretti-Sorrento
+    ComposerCatalogues(
+        surname="lobos",
+        given=frozenset({"villa"}),
+        schemes=(CatalogueScheme("W:Villa-Lobos", ("w",), label="W"),),
+    ),
+    ComposerCatalogues(
+        surname="frescobaldi",
+        # F 12.30 is a piece of its own in the volume, not a part of F 12
+        schemes=(CatalogueScheme("F:Frescobaldi", ("f",), dotted=True, label="F"),),
+    ),
+    ComposerCatalogues(surname="froberger", schemes=(CatalogueScheme("FbWV", ("fbwv",)),)),
+    ComposerCatalogues(
+        surname="gruber",
+        given=frozenset({"xaver"}),
+        schemes=(CatalogueScheme("H:Gruber", ("h",), label="H"),),
+    ),
+    ComposerCatalogues(
+        surname="boccherini", schemes=(CatalogueScheme("G:Boccherini", ("g",), label="G"),)
+    ),  # Gérard
+    ComposerCatalogues(surname="gluck", schemes=(CatalogueScheme("Wq:Gluck", ("wq",), label="Wq"),)),
+    ComposerCatalogues(surname="grieg", schemes=(CatalogueScheme("EG", ("eg",)),)),
+    ComposerCatalogues(
+        surname="josquin",
+        # New Josquin Edition: volume and number, each its own piece
+        schemes=(CatalogueScheme("NJE", ("nje",), dotted=True),),
+    ),
 )
 
 #: Every catalogue scheme :func:`normalize_catalogue` can produce: the
@@ -509,14 +576,16 @@ def _compact(scheme: CatalogueScheme, number: str) -> str:
 
 def _plain(scheme: CatalogueScheme, number: str) -> str | None:
     number = _compact(scheme, number)
-    if scheme.code == "TWV" and re.fullmatch(r"\d+:(?:[a-z]+\d*|\d+[a-z]?)", number, re.I):
-        # Telemann: genre, then key and number ("55:e1") or a number ("40:2").
+    if scheme.code in {"TWV", "JB"} and re.fullmatch(r"\d+:(?:[a-z]+\d*|\d+[a-z]?)", number, re.I):
+        # Telemann: genre, then key and number ("55:e1") or a number ("40:2");
+        # Smetana's Bartoš catalogue: section and number ("1:100").
         return number.lower()
     if scheme.code == "LW" and re.fullmatch(r"[a-z]\d+[a-z]?", number, re.I):
         # The Liszt-Werkverzeichnis numbers within lettered sections.
         return number.lower()
     if re.fullmatch(r"\d+[a-z]{0,3}(?:[/.]\d+[a-z]{0,3})?", number, re.I):
-        return number.lower()
+        # "K011" and "K 11" are one Kirchmeyer number
+        return re.sub(r"^0+(?=\d)", "", number).lower()
     return None
 
 
@@ -675,11 +744,22 @@ def normalize_catalogue(
 # "b", "kv" not as "k", "zwv" not as "z" with a section "wv". The lookbehind
 # makes a prefix start a word, so the "l" of "kl.t." (Dutch for minor) is
 # never Lesure.
+#: Every one-word prefix a scheme is spelt with, longest first so "bwv" is
+#: tried before "b". Built from the schemes, so a catalogue added to
+#: :data:`UNIVERSAL` or :data:`COMPOSERS` is read without a second list to keep
+#: in step (a hand-kept one had silently left Debussy's "CD" unread, #184).
+_SIMPLE_PREFIXES = sorted(
+    {
+        prefix
+        for scheme in (*UNIVERSAL, *(s for entry in COMPOSERS for s in entry.schemes))
+        for prefix in scheme.prefixes
+        if " " not in prefix
+    },
+    key=lambda prefix: (-len(prefix), prefix),
+)
 _PREFIXES = (
     r"bwv\.?\s*anh|kv\.?\s*anh|kk\.?\s*anh|lv\.?\s*anh|k\.?\s*anh"
-    r"|br[\s\-\u2010\u2011]?cpeb|br[\s\-\u2010\u2011]?wfb"
-    r"|buxwv|bwv|hwv|twv|swv|gwv|zwv|wwv|warb|wab|wq|trv|cnw|rv|hob|woo|anh|av|bb|sz|fk|fp|mh|jw|ty|kv|kk|lv|lw"
-    r"|k|d|s|b|l|h|f|z"
+    r"|br[\s\-\u2010\u2011]?cpeb|br[\s\-\u2010\u2011]?wfb|" + "|".join(map(re.escape, _SIMPLE_PREFIXES))
 )
 _NUMBER = (
     r"(?:(?:[a-z]{1,3}[\s.]?\d+[a-z]?\.\d+)"  # BR-CPEB C 48.1, before "C 48" reads as roman

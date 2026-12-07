@@ -88,6 +88,48 @@ def test_bare_letters_count_only_for_the_composer_who_uses_them(
     assert pairs(title, composer) == expected
 
 
+@pytest.mark.parametrize(
+    ("title", "composer", "expected"),
+    [
+        # titles from the work-review queue, whose numbers went unread (#184)
+        ("La mer, CD 111", "Claude Debussy", [("CD", "111")]),
+        ("Boléro, M. 81", "Maurice Ravel", [("M:Ravel", "81")]),
+        ("Madama Butterfly, SC 74", "Giacomo Puccini", [("SC", "74")]),
+        ("O quam pulchra es, SV 317", "Claudio Monteverdi", [("SV", "317")]),
+        ("Messe de Minuit pour Noël, H 9", "Marc-Antoine Charpentier", [("H:Charpentier", "9")]),
+        ("Canon & Gigue in D Major, P. 37", "Johann Pachelbel", [("P:Pachelbel", "37")]),
+        ("Peter Schmoll und seine Nachbarn, J.8", "Carl Maria von Weber", [("J:Weber", "8")]),
+        ("2 Poems by Paul Verlaine, K011", "Igor Stravinsky", [("K:Stravinsky", "11")]),
+        ("Repentir, CG 434", "Charles Gounod", [("CG", "434")]),
+        ("Les Fêtes d'Hébé RCT 41", "Jean-Philippe Rameau", [("RCT", "41")]),
+        ("Vestas Feuer, Hess 115", "Ludwig van Beethoven", [("Hess", "115")]),
+        ("Des Knaben Wunderhorn, GMW 21-29", "Gustav Mahler", [("GMW", "21-29")]),
+        ("Carnaval romain, H 95", "Hector Berlioz", [("H:Berlioz", "95")]),
+        ("Ah Silly Soul, T 312", "William Byrd", [("T:Byrd", "312")]),
+        ("The Bartered Bride, JB 1:100", "Bedrich Smetana", [("JB", "1:100")]),
+        ("Introduction and Variations, MS 44", "Niccolò Paganini", [("MS", "44")]),
+        ("New York Skyline, W407", "Heitor Villa-Lobos", [("W:Villa-Lobos", "407")]),
+        ("Altro Recercar, F 12.30", "Girolamo Frescobaldi", [("F:Frescobaldi", "12.30")]),
+        ("Partita in e FbWV 627", "Johann Jacob Froberger", [("FbWV", "627")]),
+        ("Stille Nacht, heilige Nacht, H.145", "Franz Xaver Gruber", [("H:Gruber", "145")]),
+        ("Cello Concerto No. 9, G 482", "Luigi Boccherini", [("G:Boccherini", "482")]),
+        ("Orfeo ed Euridice, Wq. 30", "Christoph Willibald Gluck", [("Wq:Gluck", "30")]),
+        ("Symphony, EG 119", "Edvard Grieg", [("EG", "119")]),
+        ("Adieu mes amours, NJE 28.3", "Josquin des Prez", [("NJE", "28.3")]),
+        ("Clori mia, Clori bella, H.129", "Alessandro Scarlatti", [("H:A Scarlatti", "129")]),
+        ("Sechs moralische Kantaten, TVWV 20:23", "Georg Philipp Telemann", [("TWV", "20:23")]),
+        # still scoped: Ravel's M is nothing for Debussy, Charpentier's H nothing for Gustave
+        ("Boléro, M. 81", "Claude Debussy", []),
+        ("Louise, H 12", "Gustave Charpentier", []),
+        ("Sonata, K. 380", "Domenico Scarlatti", [("Kk", "380")]),
+    ],
+)
+def test_the_catalogues_the_review_queue_prints(
+    title: str, composer: str, expected: list[tuple[str, str]]
+) -> None:
+    assert pairs(title, composer) == expected
+
+
 def test_liszts_searle_and_werkverzeichnis_numbers_stay_apart() -> None:
     assert pairs("Sonata in B minor, S. 178, LW A179", "Liszt, Franz") == [("S", "178"), ("LW", "a179")]
 
@@ -278,8 +320,8 @@ def test_composer_scoped_catalogues(title: str, composer: str, expected: list[tu
     ("title", "composer"),
     [
         ("Prelude, H. 88", BACH),  # Helm is C.P.E.'s, not his father's
-        ("Toccata, F 7.32", "Frescobaldi, Girolamo"),  # Falck is W.F. Bach's
-        ("Sonata, Wq.54", "Gluck, Christoph Willibald"),  # Wotquenne catalogued Gluck too
+        ("Toccata, F 7.32", "Muffat, Georg"),  # Falck is W.F. Bach's
+        ("Sonata, Wq.54", "Stamitz, Johann"),  # Wotquenne is C.P.E. Bach's and Gluck's
         ("Trio, Z 12", "Purcell, Daniel"),
         ("Cantata, LV 16", "Zachow, Friedrich Wilhelm"),
         ("Symphony, MH 12", "Haydn, Joseph"),
