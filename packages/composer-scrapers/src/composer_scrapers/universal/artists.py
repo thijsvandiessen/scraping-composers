@@ -25,7 +25,6 @@ from composer_schema import resolve_entity_kind
 
 from .._parse import text as _text
 from .products import Credit
-from .urls import artist_url
 
 #: Functions that say *what someone is* rather than what they played. Everything
 #: else a performer is credited under is an instrument or a voice, and becomes a
@@ -79,11 +78,6 @@ class Person:
                 if function.casefold() not in _NOT_A_DISCIPLINE and "composer" not in function.casefold()
             }
         )
-
-    @property
-    def url(self) -> str | None:
-        """The artist's own page, when the site publishes one for them."""
-        return artist_url(self.url_alias) if self.url_alias else None
 
     @property
     def external_id(self) -> str:

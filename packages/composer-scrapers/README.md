@@ -33,7 +33,8 @@ everything after that (bucket, ingest, matching) is shared.
 | `wienerphil` | Vienna Philharmonic concert archive | static | |
 | `laphil` | Los Angeles Philharmonic concert programmes | yearly | a walk over the event and person pages, seeded from the home page: robots.txt disallows the files `sitemap.xml` indexes |
 | `roh` | Royal Opera House Collections performance database | static | [roh](docs/roh.md) |
-| `decca` | Decca Classics recorded catalogue | yearly | |
+| `decca` | Decca Classics recorded catalogue | yearly | reads Universal Music's GraphQL API (shared with `dg`, in `universal/`); [dg](docs/dg.md) |
+| `dg` | Deutsche Grammophon recorded catalogue: the ~5.4k product families Decca's sitemap does not list | yearly | same API and code as `decca`; ~1.3k requests (about 3.5 hours); [dg](docs/dg.md) |
 | `harmoniamundi` | harmonia mundi label catalogue | yearly | [harmoniamundi](docs/harmoniamundi.md) |
 | `boosey` | Boosey & Hawkes work catalogue | yearly | [boosey](docs/boosey.md) |
 | `baerenreiter` | Bärenreiter editions and instrumentation | yearly | [baerenreiter](docs/baerenreiter.md) |
@@ -214,7 +215,8 @@ Most sources are tested in three layers, one file each:
 | `classicapedia` | ✓ | ✓ | ✓ |
 | `classicfm` | ✓ | ✓ | ✓ |
 | `concertgebouw_archive` | `test_concertgebouw.py` | — | `test_concertgebouw_fetch.py` |
-| `decca` | ✓ | ✓ | ✓ |
+| `decca` | ✓ (the shared `universal/` reading) | ✓ | ✓ (the shared GraphQL layer) |
+| `dg` | `test_dg.py` (the DG host's URLs and sitemap) | ✓ (Decca's families left out) | ✓ (its own sitemap and mirror keys) |
 | `harant` | ✓ (pages built by `harant_pages.py`, dates also as properties) | ✓ | ✓ |
 | `harmoniamundi` | ✓ | ✓ | ✓ |
 | `henle` | ✓ | ✓ | ✓ |

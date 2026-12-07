@@ -10,8 +10,8 @@ from __future__ import annotations
 
 from typing import Any
 
-from composer_scrapers.decca.products import recordings, split_heading
-from composer_scrapers.decca.urls import artist_slugs, families
+from composer_scrapers.universal.products import recordings, split_heading
+from composer_scrapers.universal.urls import DECCA, artist_slugs, families
 
 # --------------------------------------------------------------------------- #
 # payload builders
@@ -77,7 +77,7 @@ def _family(
 
 
 def _only(family: dict[str, Any]) -> Any:
-    return next(iter(recordings(family, "a-slug-7")))
+    return next(iter(recordings(family, "a-slug-7", DECCA)))
 
 
 # --------------------------------------------------------------------------- #
@@ -314,11 +314,11 @@ def test_a_product_is_one_recording_keyed_by_its_own_id() -> None:
 
 def test_a_family_whose_editions_were_all_withdrawn_yields_nothing() -> None:
     family = {"idRaw": 4612, "headline": "Gone", "products": {"edges": []}}
-    assert list(recordings(family, "gone-4612")) == []
+    assert list(recordings(family, "gone-4612", DECCA)) == []
 
 
 def test_a_track_naming_no_work_is_skipped() -> None:
-    assert list(recordings(_family([_track("Untitled", works=[])]), "s-7")) == []
+    assert list(recordings(_family([_track("Untitled", works=[])]), "s-7", DECCA)) == []
 
 
 # --------------------------------------------------------------------------- #
@@ -477,11 +477,11 @@ _SITEMAP = """<?xml version="1.0" encoding="UTF-8"?>
 
 
 def test_the_sitemap_yields_family_ids_with_their_slugs() -> None:
-    assert families(_SITEMAP) == {
+    assert families(_SITEMAP, DECCA) == {
         7: "verdi-un-ballo-in-maschera-karajan-7",
         1488: "chopin-etudes-ashkenazy-1488",
     }
 
 
 def test_the_german_and_english_spellings_of_one_artist_collapse() -> None:
-    assert artist_slugs(_SITEMAP) == ["von-karajan", "alfredbrendel"]
+    assert artist_slugs(_SITEMAP, DECCA) == ["von-karajan", "alfredbrendel"]
