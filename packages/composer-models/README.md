@@ -63,6 +63,10 @@ passes over it; curation happens when it is promoted into gold.
   asserting conflicting facts coexist as two claims.
   A claim may also carry `qualifiers` (the subject taught on a `student_of`
   edge), stored as canonical JSON text; see `composer_schema.SourceClaim`.
+- **`rejected_claims`** — claims a source made that ingest refused to store
+  (a death before birth, a date in the future), in the shape they would have
+  had, with the `reason`; see `composer_warehouse.ingestion.validate`. Silver
+  only: promote does not copy it.
 - **`raw_work_mentions`** — one row per `(composer, title)` a source reported,
   with the full performance context kept in `raw`, idempotent on
   `(source, external_id)`. Each carries the matcher's decision: `match_status`

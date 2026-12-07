@@ -11,6 +11,7 @@ to override `LOG_LEVEL`.
 | `compact <source>`, `compact --all` | merge a source's bucket runs into one snapshot of the newest version of every record and delete the runs it replaces, plus finished runs with no records (`--dry-run` to see what it would do) | [composer-bronze](../../packages/composer-bronze/README.md#compaction) |
 | `stats`, `runs` | dataset counts, and the ingest run log with how long each load took (plus, per source, rows only failed runs have seen) | |
 | `history` | how long each pipeline command took, newest last, with each build's slowest phases (`--step`, `--source`, `--limit`, `--phases N`) | [Pipeline history](#pipeline-history) |
+| `quality` | count known defects in silver and fail if any got worse since the last passing run (`--accept` to pass anyway) | [Quality report](#quality-report) |
 | `claims <name>` | an entity's claims and which source asserts each (`--kind`, `--predicate`) | |
 | `works <query>` | resolved works by composer or title, with the titles they were seen under | |
 | `review`, `rematch` | the work mentions the matcher was unsure about (`--accept`, `--new`), and re-running matching | [composer-warehouse](../../packages/composer-warehouse/README.md#works) |
@@ -31,7 +32,8 @@ Every pipeline command (`fetch`, `load`, `compact`, `rebuild-silver`,
 exports; not the queries) appends one line to `PIPELINE_LOG_PATH` (default
 `./pipeline-runs.ndjson`): its source, start and finish, seconds, exit code and
 status (`completed`, `failed` or `interrupted`). A `rebuild-silver` or `promote`
-line also carries its build manifest's stats and per-phase seconds. The file is
+line also carries its build manifest's stats and per-phase seconds, and a
+`quality` line its measurements. The file is
 only ever appended to and sits outside every database, so the history survives
 the rebuilds that replace silver and gold, and the manifests that each build
 overwrites. A history that cannot be written is logged and never fails the
@@ -43,6 +45,22 @@ uv run composer-ingest history --step promote       # how promote's time has mov
 uv run composer-ingest history --step load --source imslp_works --phases 0
 ```
 
+## Quality report
+
+`quality` runs the silver checks
+([composer-warehouse](../../packages/composer-warehouse/README.md#quality-report))
+and prints each count beside the one from the last passing `quality` run in
+the pipeline history. A gated check that got worse fails the command (exit 1),
+so running it after `load` stops a load that let new mess in. A passing run
+becomes the next baseline, so a fix tightens the gate by itself; a failing run
+never does. When a change is meant to move a number (a new source brings more
+unmatched mentions), `--accept` records the run as passing. The first run has
+nothing to compare with and becomes the baseline.
+
+```sh
+uv run composer-ingest load rco && uv run composer-ingest quality
+```
+
 ## Tests
 
 ```sh
@@ -52,6 +70,8 @@ uv run --directory apps/cli pytest --rootdir . --cov=composer_cli
 `test_cli.py` calls each command function with an `argparse.Namespace` against a
 `tmp_path` SQLite database and bucket. No network: sources are `FakeSource`s.
 An autouse fixture (`conftest.py`) points the pipeline history at a temp file.
+
+`test_quality_cmds.py` covers `quality` end to end: the first run becoming the baseline, a run finding more markup failing and naming the check, a failed run never becoming the baseline, `--accept` passing and becoming it.
 
 `test_history.py` covers the pipeline history: a line per pipeline command and none for a query, the old `process` name recorded as `load`, a failing, raising or interrupted command, a build line carrying its manifest's stats and phases (promote and `rebuild-silver`), switching it off, a history that cannot be written never failing the command, skipping a line that is not JSON, and `history` listing entries with their slowest phases, filtering by step and source, and saying when there is none.
 

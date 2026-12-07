@@ -104,3 +104,29 @@ class Claim(Base):
     object: Mapped[Entity | None] = relationship(foreign_keys=[object_id])
     source: Mapped[Source] = relationship()
     record: Mapped[EntityRecord | None] = relationship()
+
+
+class RejectedClaim(Base):
+    """A claim a source made that ingest refused to store, and why.
+
+    The ingest checks each record's claims before storing them
+    (``composer_warehouse.ingestion.validate``): a ``born_on`` in the future, a
+    record whose own death date comes before its birth date. Bronze keeps the
+    verbatim record either way; this table keeps the refused claim in the shape
+    it would have had, so the refusals can be counted per source and reason and
+    a rule that rejects too much shows up. Silver only: gold never copies it.
+    """
+
+    __tablename__ = "rejected_claims"
+    __table_args__ = (Index("ix_rejected_claims_source_reason", "source_id", "reason"),)
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    subject_id: Mapped[uuid.UUID] = mapped_column(Uuid, ForeignKey("entities.id"))
+    predicate: Mapped[str] = mapped_column(String(100))
+    object_id: Mapped[uuid.UUID | None] = mapped_column(Uuid, ForeignKey("entities.id"))
+    value: Mapped[str | None] = mapped_column(Text)
+    qualifiers: Mapped[str | None] = mapped_column(Text)
+    reason: Mapped[str] = mapped_column(String(50))
+    source_id: Mapped[int] = mapped_column(ForeignKey("sources.id"))
+    record_id: Mapped[int | None] = mapped_column(ForeignKey("entity_records.id"))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)

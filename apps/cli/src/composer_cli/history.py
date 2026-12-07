@@ -11,7 +11,8 @@ only ever appended to.
 Each line records the command, its source where it has one, when it started
 and finished, how many seconds it took, its exit code and status. A
 ``rebuild-silver`` or ``promote`` line also carries its build manifest's stats
-and per-phase seconds. Recording never fails a command: a history that cannot
+and per-phase seconds, and a ``quality`` line its measurements, which the next
+``quality`` run compares itself with. Recording never fails a command: a history that cannot
 be written is logged and skipped. An empty ``PIPELINE_LOG_PATH`` switches it off.
 """
 
@@ -47,6 +48,7 @@ PIPELINE_COMMANDS = frozenset(
         "link-genres",
         "promote",
         "export-neo4j",
+        "quality",
         "snapshot-connections",
     }
 )
@@ -78,6 +80,8 @@ def _details(command: str, args: argparse.Namespace) -> dict[str, Any]:
     if manifest is not None:
         details["stats"] = manifest.stats
         details["phases"] = manifest.phases
+    # A command can leave more to record on its arguments (quality its counts).
+    details.update(getattr(args, "history_details", None) or {})
     return details
 
 

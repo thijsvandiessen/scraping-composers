@@ -13,7 +13,7 @@ from .base import Base, utcnow
 from .concerts import Concert, ConcertParticipant, ConcertWork
 from .connections import CLAIMS, POOL_SIZE, ConnectionEdge, ConnectionsPayload, EntityConnections
 from .core import IngestRun, Source
-from .entities import Claim, Entity, EntityRecord
+from .entities import Claim, Entity, EntityRecord, RejectedClaim
 from .persons import PersonMatch
 from .programmes import ComposerProgramme, refresh_composer_programmes
 from .recordings import Recording, RecordingParticipant, RecordingWork
@@ -39,6 +39,7 @@ __all__ = [
     "Recording",
     "RecordingParticipant",
     "RecordingWork",
+    "RejectedClaim",
     "Source",
     "Work",
     "WorkEntity",

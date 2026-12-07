@@ -58,6 +58,17 @@ source's protocol.
      that shared no key with the plain name. Bronze and `raw_composer` keep the
      verbatim string. A new person whose label still carries `[`, `](http` or a
      URL is logged (not dropped), so a new source's shape gets noticed.
+   - A record's **life dates are checked** before its claims are stored
+     (`ingestion/validate.py`): a `born_on` or `died_on` naming no year or a
+     year after this one, a death before the record's own birth date, or a
+     lifespan over 122 years is kept out of `claims` and stored once in
+     `rejected_claims` with its reason. A record may give alternatives
+     (Wikidata's "born 1000 or 1113, died 1148"), so a year is refused only
+     when it fits none of the dates at the other end. Years are never guessed:
+     `classicalmusiconline`'s "551-479" (Confucius, BC without the sign) and
+     its "2024-1935" (swapped) have the same shape, so both are refused. Only
+     what one record says about itself is checked; sources that disagree are
+     left to the [quality report](#quality-report).
    - A person's **name is split** into given name and surname when the entity
      is minted (`composer_models.person_names`): a "Surname, Given" label at
      its comma, which is the source saying where the surname ends, and is then
@@ -479,6 +490,22 @@ only holds the latest build. `composer-ingest history` keeps them all (see the
 silver's size on disk: the demoted schema is dropped just after the rename, not
 before it.
 
+## Quality report
+
+`quality.py` measures known defects in silver as it stands, each a fixed
+check: people with no plausible lifespan once every source's dates are pooled
+(`dates.*`: namesakes merged into one entity, sources that disagree), person
+labels still carrying markup, too short or a placeholder, labels over 200
+characters (`labels.*`), a claim stored twice by the same source
+(`claims.duplicate`), the share of work mentions still `needs_review`, overall
+and per source (`mentions.*`), and what the ingest checks refused, per reason
+(`rejected.*`). `regressions` compares a measurement with an earlier one and
+names the checks that got worse: a count by any amount, a share by more than
+one percentage point. `rejected.*` is reported but never gated, since it grows
+whenever the ingest checks do their job. `composer-ingest quality` runs it
+against the last passing run (see the [cli](../../apps/cli/README.md#quality-report));
+on the full silver it takes about 30 seconds.
+
 ## Tests
 
 ```sh
@@ -497,6 +524,7 @@ factories) come from `composer_warehouse.testing`.
 | `test_ingest.py` | Entities, records and claims from a fake source, the surname-first person labelled in natural order with its name split under the printed label's key; a second source attaching to the same entity; claim objects as deduplicated entities; QID-pinned claims; a claim's qualifiers stored with it, and one edge with two sets of qualifiers stored as two claims, neither twice on re-ingest; a venue keyed on its QID; `mentioned_in` URLs; 1000-record batch commits; a failing source marking the run failed; ensemble-named credits landing as ensembles. |
 | `test_ingest_confirm.py` | `last_run_id` advancing only on completion: a run failing partway leaves re-sighted rows on the last completed run and flags the rows it created, a later completed run confirms them, a row no completed run sees again stays flagged, confirmation stays within its source, and the same on Postgres. |
 | `test_ingest_reingest.py` | Re-sighted entity records: idempotency, content changes, label updates, and the `last_*` timestamps. |
+| `test_ingest_validate.py` | The life-date checks: reading a year from each shape sources write (a partial date, three digits, a negative year, "c."), a death before birth (BC without a sign, swapped years), a lifespan over 122 years, a future or unreadable date, only the alternative that fits nothing refused, a lone date passing; and ingest storing a refused claim in `rejected_claims` instead of `claims`, once across re-sightings. |
 | `test_ingest_premieres.py` | A mention's world premiere carried onto its work: a new work, a later source backfilling a NULL, an earlier date winning across sources and within one run, a later one not, a full date refining a year, a corrected mention, the winning source recorded, and house premieres ignored. |
 | `test_ingest_language.py` | The language a source states stored with entity records and work mentions, and filled in on a re-sighting of a record stored without one, without re-matching the mention. |
 | `test_ingest_mentions.py` | Work mentions: creating a work and alias, matching an existing work, the same title under two composers, re-ingesting with a corrected title or composer, and mentions kept when a source fails. |
@@ -552,6 +580,7 @@ factories) come from `composer_warehouse.testing`.
 | `test_rebuild.py` | `rebuild-silver`: replaying every bucket source and run (each load, the dedupe, the derive passes and the swap timed in the manifest), preserving human decisions, skipping raw-page snapshots, failure keeping the old database, refusing a missing or pages-only bucket with the database and manifest untouched while one loadable source still rebuilds (#192), work links recreated on every rebuild, works split across a composer's duplicate entities folded after the dedupe (#362), and the same genre entities and links as a live ingest when old label-only runs are replayed. Two cases also run on Postgres, one checking the rebuilt concert keeps its derived id. |
 | `test_pipeline_properties.py` | Property-based (Hypothesis) over generated sources (persons, plain, concert and recording mentions from a small shared vocabulary), comparing every silver table by content rather than by id: re-ingesting the same documents changing nothing, before and after the dedupe and derivation passes; the same silver for any source order, apart from what is first-come by design (entity labels, a work's canonical title, each mention's match status); and two `rebuild-silver` runs from one bucket building identical silver. A guard fails when a new table isn't in the comparison. |
 | `test_genres.py` | Genres and movements keyed on their QID across label changes, the record and claim paths meeting on one entity, label keys without a QID, linking label-only genres by label or alias (and not when ambiguous), relinking from scratch, the same genre set for any ingest order, and the orphan report's counts and ranking, musical forms counted apart from the orphans, and the share of person tags reached. |
+| `test_quality.py` | The quality report: each check's count on a small silver (dates conflicting only once two sources are pooled, label markup, too short and too long, refused claims by reason, the mention share per source), an empty silver measuring zero, and `regressions` naming only gated checks that got worse beyond their tolerance and passing checks the baseline lacks. |
 | `test_postgres_target.py` | Postgres only: the schema swap, readers across it, the manifest table (also created safely by builds starting together) and its phases round-tripping, and the locks that keep a rebuild and a reader apart. |
 
 `ingestion/runner.py`'s `create_run` has no test here; the admin API, its only
