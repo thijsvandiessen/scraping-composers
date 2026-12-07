@@ -11,7 +11,7 @@ import sys
 from pathlib import Path
 
 import pytest
-from composer_cli import _log_level, main
+from composer_cli import _log_level, _quiet_noisy_loggers, main
 from composer_cli.export_cmds import cmd_export_kumu
 from composer_cli.genre_cmds import cmd_genres, cmd_link_genres
 from composer_cli.ingest_cmds import (
@@ -1061,6 +1061,18 @@ def test_verbose_means_debug_everywhere() -> None:
     """``-v`` turns the root logger up rather than only our packages, so
     third-party output is there when a fetch misbehaves."""
     assert _log_level(_ns(verbose=True, log_level=None)) == logging.DEBUG
+
+
+def test_the_neo4j_driver_stays_at_warning_unless_verbose(monkeypatch: pytest.MonkeyPatch) -> None:
+    """At ``LOG_LEVEL=DEBUG`` the driver's pool chatter filled 1.3 GB per
+    ``export-neo4j``; ``-v`` still lets it through."""
+    neo4j_logger = logging.getLogger("neo4j")
+    monkeypatch.setattr(neo4j_logger, "level", logging.NOTSET)
+    _quiet_noisy_loggers(_ns(verbose=False, log_level="debug"))
+    assert neo4j_logger.level == logging.WARNING
+    monkeypatch.setattr(neo4j_logger, "level", logging.NOTSET)
+    _quiet_noisy_loggers(_ns(verbose=True, log_level=None))
+    assert neo4j_logger.level == logging.NOTSET
 
 
 def test_log_level_flag_overrides_the_configured_default(monkeypatch: pytest.MonkeyPatch) -> None:
