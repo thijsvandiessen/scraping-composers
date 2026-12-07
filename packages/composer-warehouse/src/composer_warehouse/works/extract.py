@@ -61,6 +61,23 @@ class WorkFeatures:
     derivation: str | None = None
     # The parent work's catalogue numbers, for a derived work.
     parent_identifiers: frozenset[tuple[str, str]] = frozenset()
+    # A place in a series the title gives without "No.": a Roman numeral
+    # ("Sonate VI"), an ordinal word ("Il secondo libro"), or a number right
+    # after the first word ("Psalm 23").
+    sequence: int | None = None
+    # The voices a piece is set for ("6vv", "a 4").
+    voices: int | None = None
+    # How many pieces a collection holds ("7 Songs", "Three Romances").
+    count: int | None = None
+    # The key's letter when the title gives no mode ("Symphony in F").
+    key_letter: str | None = None
+    # The instruments the title names, keyboards as one ("violin", "keyboard").
+    instruments: frozenset[str] = frozenset()
+    # The year a title states at its end ("(1838)", ", 1604").
+    year: int | None = None
+    # The core title's words, order and number spelling aside ("two" is "2"),
+    # without articles and prepositions: what two wordings of one title share.
+    words: frozenset[str] = frozenset()
 
 
 # A part names its parent in a parenthesis: "(from ...)", "(aus ...)".
@@ -83,6 +100,89 @@ _DERIVATION_CUES: tuple[tuple[str, re.Pattern[str]], ...] = (
 _OPUS = re.compile(r"\bop(?:us|\.)?\s*(\d+)\s*(?:(?:no|nr|n°|n)\.?\s*(\d+))?", re.I)
 # The word boundary keeps "piano 4 hands" and "casino 3" from reading as No. 4 / No. 3.
 _NUMBER = re.compile(r"\b(?:no|nr|n°)\.?\s*(\d+)", re.I)
+# Measured on corpus-labelled pairs (#184): each conflicts for 1-16% of the
+# pairs one catalogue lists as two works and for at most 0.02% of those an
+# identifier ties together.
+_ROMAN_NUMERAL = re.compile(r"(?<![\w'`])(x{0,2}(?:ix|iv|v?i{0,3}))(?![\w'`])")
+# A lone "i" is a numeral only after a word that numbers ("Book I") or at the end.
+_ROMAN_I = re.compile(
+    r"\b(?:no|book|libro|livre|part|teil|vol|heft|sonate|sonata|suite|symphony|psalm|op)\.?\s+i\b|\bi$"
+)
+_ORDINALS: dict[str, int] = {
+    **dict.fromkeys(("primo", "prima", "premier", "premiere", "first", "erste", "erstes", "primero"), 1),
+    **dict.fromkeys(("secondo", "seconda", "second", "deuxieme", "zweite", "zweites", "segundo"), 2),
+    **dict.fromkeys(("terzo", "terza", "third", "troisieme", "dritte", "drittes", "tercero"), 3),
+    **dict.fromkeys(("quarto", "quarta", "fourth", "vierte", "quatrieme"), 4),
+    **dict.fromkeys(("quinto", "quinta", "fifth", "funfte"), 5),
+    **dict.fromkeys(("sesto", "sesta", "sixth", "sechste"), 6),
+    **dict.fromkeys(("settimo", "settima", "seventh"), 7),
+    **dict.fromkeys(("ottavo", "ottava", "eighth"), 8),
+    **dict.fromkeys(("nono", "nona", "ninth"), 9),
+    **dict.fromkeys(("decimo", "decima", "tenth"), 10),
+    "undecimo": 11,
+    "duodecimo": 12,
+}
+# "Archipel 3", "Psalm 23"; not a count ("Fantasie 24 pieces", "Etudes 12 studies").
+_LEADING_NUMBER = re.compile(
+    r"^\s*([^\W\d]+)\s+(\d{1,3})\b(?!\s*(?:pieces|songs|stucke|etudes|preludes|[a-z]+s\b))"
+)
+# "Madrigals, Book 3", "Heft 2", "Libro 4": the volume of a series.
+_VOLUME = re.compile(r"\b(?:book|libro|livre|heft|vol|volume|teil|part)\.?\s+(\d{1,2})\b")
+# "of the 2nd tone", "3rd Suite": a sequence written as a numeric ordinal.
+_NUMERIC_ORDINAL = re.compile(r"\b(\d{1,2})(?:st|nd|rd|th)\b")
+# "Symphony in F", "Sonata in B flat": a key with no mode.
+_KEY_LETTER = re.compile(r"\bin\s+([a-g])(?:[-\s]+(sharp|flat))?(?![\w-])(?!\s+(?:major|minor))")
+_INSTRUMENTS: dict[str, str] = {
+    **dict.fromkeys(("violin", "violine", "violon", "violino", "geige"), "violin"),
+    **dict.fromkeys(("viola", "bratsche"), "viola"),
+    **dict.fromkeys(("cello", "violoncello", "violoncelle"), "cello"),
+    **dict.fromkeys(("flute", "flote", "flauto"), "flute"),
+    **dict.fromkeys(("oboe", "hautbois"), "oboe"),
+    **dict.fromkeys(("clarinet", "klarinette", "clarinette", "clarinetto"), "clarinet"),
+    **dict.fromkeys(("bassoon", "fagott", "basson", "fagotto"), "bassoon"),
+    **dict.fromkeys(("trumpet", "trompete", "trompette", "tromba"), "trumpet"),
+    **dict.fromkeys(("trombone", "posaune"), "trombone"),
+    **dict.fromkeys(("guitar", "gitarre", "guitare", "chitarra"), "guitar"),
+    **dict.fromkeys(("harp", "harfe", "harpe", "arpa"), "harp"),
+    **dict.fromkeys(("organ", "orgel", "orgue", "organo"), "organ"),
+    # One keyboard: "Clavier" and "Harpsichord" name one Bach suite.
+    **dict.fromkeys(
+        ("piano", "pianoforte", "klavier", "clavier", "harpsichord", "cembalo", "clavecin", "keyboard"),
+        "keyboard",
+    ),
+    **dict.fromkeys(("saxophone", "saxofon"), "saxophone"),
+    "recorder": "recorder",
+    "crumhorn": "crumhorn",
+    "cornet": "cornet",
+    "lute": "lute",
+    "mandolin": "mandolin",
+    "horn": "horn",
+    "tuba": "tuba",
+}
+# A count of pieces opens the title: "7 Songs", "Three Romances", "6 Sonate".
+_COUNT = re.compile(r"^\s*\(?(\d{1,3}|[a-z]+)\)?\s+[^\W\d]")
+_VOICES = re.compile(r"\b(\d+)\s*vv\b|\ba\s+(\d)\b|\bfor\s+(\d+)\s+voices\b")
+# Only a year at the end, in brackets or after a comma: a catalogue number
+# ("BWV 1041") is no year.
+_YEAR = re.compile(r"(?:\(|,\s*)(1[0-9]{3}|20[0-2][0-9])(?:[-/\u2013]\d{2,4})?\??\s*\)?\s*$")
+_NUMBER_WORDS: dict[str, str] = {
+    "one": "1", "two": "2", "three": "3", "four": "4", "five": "5", "six": "6",
+    "seven": "7", "eight": "8", "nine": "9", "ten": "10", "eleven": "11", "twelve": "12",
+    "deux": "2", "trois": "3", "quatre": "4", "cinq": "5", "sept": "7", "huit": "8",
+    "zwei": "2", "drei": "3", "vier": "4", "funf": "5", "sechs": "6", "sieben": "7",
+    "due": "2", "tre": "3", "quattro": "4", "cinque": "5", "sei": "6",
+    "dos": "2", "tres": "3", "cuatro": "4", "seis": "6", "twee": "2", "drie": "3",
+}  # fmt: skip
+_STOPWORDS = frozenset(
+    {
+        "the", "a", "an", "of", "for", "and", "in", "on", "with", "from", "to",
+        "de", "la", "le", "les", "l", "d", "du", "des", "et",
+        "der", "die", "das", "den", "dem", "und", "fur", "aus", "von", "zu", "im",
+        "il", "lo", "gli", "e", "di", "del", "della", "per", "en", "y", "el", "los", "las",
+        "op", "no", "nr",
+    }
+)  # fmt: skip
+
 _KEY_EN = re.compile(r"\bin\s+([a-g])(?:[-\s]+(sharp|flat))?[-\s]+(major|minor)\b", re.I)
 _KEY_DE = re.compile(r"\b([a-h](?:is|es|s)?)-(dur|moll)\b", re.I)
 
@@ -212,6 +312,71 @@ def _find_key(text: str, spans: list[tuple[int, int]]) -> str | None:
     return None
 
 
+def _roman(numeral: str) -> int:
+    values = {"i": 1, "v": 5, "x": 10}
+    total = 0
+    for i, char in enumerate(numeral):
+        value = values[char]
+        total += -value if i + 1 < len(numeral) and values[numeral[i + 1]] > value else value
+    return total
+
+
+def _sequence(text: str) -> int | None:
+    """The place in a series ``text`` states without "No.", if any."""
+    for match in _ROMAN_NUMERAL.finditer(text):
+        numeral = match.group(1)
+        if numeral and (numeral != "i" or _ROMAN_I.search(text)):
+            return _roman(numeral)
+    for word in re.findall(r"[a-z]+", text):
+        if word in _ORDINALS:
+            return _ORDINALS[word]
+    if volume := _VOLUME.search(text):
+        return int(volume.group(1))
+    if numeric := _NUMERIC_ORDINAL.search(text):
+        return int(numeric.group(1))
+    if leading := _LEADING_NUMBER.match(text):
+        return int(leading.group(2))
+    return None
+
+
+#: A range that makes an instrument of its own: an alto recorder is no bass recorder.
+_RANGES = frozenset({"soprano", "alto", "tenor", "bass", "contrabass", "piccolo"})
+
+
+def _instruments(text: str) -> frozenset[str]:
+    words = re.findall(r"[a-z]+", text)
+    found: set[str] = set()
+    for i, word in enumerate(words):
+        if (instrument := _INSTRUMENTS.get(word)) is not None:
+            found.add(f"{words[i - 1]} {instrument}" if i and words[i - 1] in _RANGES else instrument)
+    return frozenset(found)
+
+
+def _key_letter(text: str) -> str | None:
+    match = _KEY_LETTER.search(text)
+    return " ".join(part for part in match.groups() if part) if match else None
+
+
+def _count(text: str) -> int | None:
+    match = _COUNT.match(text)
+    if match is None:
+        return None
+    word = _NUMBER_WORDS.get(match.group(1), match.group(1))
+    return int(word) if word.isdigit() and int(word) > 1 else None
+
+
+def _voices(text: str) -> int | None:
+    match = _VOICES.search(text)
+    return int(next(group for group in match.groups() if group)) if match else None
+
+
+def title_words(core_title: str) -> frozenset[str]:
+    """The words two wordings of one title share: ``core_title``'s, with
+    number words as digits and articles and prepositions dropped."""
+    words = (_NUMBER_WORDS.get(word, word) for word in core_title.split())
+    return frozenset(w for w in words if w not in _STOPWORDS and (len(w) > 1 or w.isdigit()))
+
+
 def extract_features(
     raw_title: str,
     *,
@@ -241,6 +406,10 @@ def extract_features(
             catalogues.append((scheme, value))
     catalogues = _without_enclosing_sets(catalogues)
     musical_key = _find_key(text, spans)
+    year = None
+    if (year_m := _YEAR.search(text.rstrip())) is not None:
+        year = int(year_m.group(1))
+        spans.append(year_m.span())
     derivation = derivation_of(raw_title)
     if derivation == "part" and (parent := _PART.search(text)) is not None:
         # "Allegro (from Brandenburg Concerto No. 3, BWV 1048)": the clause
@@ -258,6 +427,7 @@ def extract_features(
             chars[i] = " "
     core_title = normalize_title("".join(chars))
 
+    sequence = _sequence(text) if number is None else None
     refs = frozenset(catalogues)
     catalogue_scheme, catalogue_number = catalogues[0] if catalogues else (None, None)
     catalogue_prefix = scheme_label(catalogue_scheme) if catalogue_scheme else None
@@ -273,4 +443,11 @@ def extract_features(
         identifiers=frozenset() if derivation else refs,
         derivation=derivation,
         parent_identifiers=refs if derivation else frozenset(),
+        sequence=sequence,
+        voices=_voices(text),
+        count=_count(text),
+        key_letter=_key_letter(text) if musical_key is None else None,
+        instruments=_instruments(text),
+        year=year,
+        words=title_words(core_title),
     )

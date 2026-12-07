@@ -20,10 +20,15 @@ from collections import Counter
 from dataclasses import dataclass
 from difflib import SequenceMatcher
 
+from composer_schema.catalogues import is_catalogue_set
+
 from .extract import WorkFeatures
 
 AUTO_THRESHOLD = 0.90
 REVIEW_THRESHOLD = 0.60
+#: The most a title comparison scores when only one side says which work of
+#: its kind it is (see ``_one_sided``): review at best.
+ONE_SIDED_CAP = 0.89
 
 
 #: Identifier schemes that name one work across sources, with the score a
@@ -110,14 +115,81 @@ def _identifier_score(a: WorkFeatures, b: WorkFeatures) -> tuple[float, str] | N
     return _strong_id_score(a, b) or _opus_score(a, b)
 
 
+def _conflict_factor(a: WorkFeatures, b: WorkFeatures) -> float:
+    """What the title ratio is multiplied by for the details that tell two
+    titles apart.
+
+    A differing number or key has always counted. The others were measured on
+    corpus-labelled pairs (#184): each tells apart pairs one catalogue lists
+    as two works and almost never pairs an identifier ties together -- a
+    place in a series ("Sonate VI" / "Sonate I"), a voice count ("6vv" /
+    "4vv"), a stated year ("(1904)" / "(1906)"), a count of pieces ("7 Songs"
+    / "3 Songs"), the kind of work ("String Quintet" / "String Quartet"), a
+    key's note where a mode is missing ("in F" / "in D"), a numbered set
+    against one piece of it ("Concertos, BWV 1046-1051" / "Concerto No. 1"),
+    and instruments
+    neither title's set of which holds the other's ("for violin and
+    orchestra" / "for piano and orchestra"; "Violin Sonata" leaves the piano
+    out of "Sonata for violin and piano" and is no conflict).
+    """
+    factor = 1.0
+    halving = (
+        (a.number, b.number),
+        (a.sequence, b.sequence),
+        (a.voices, b.voices),
+        (a.year, b.year),
+        (a.count, b.count),
+        (a.work_type, b.work_type),
+    )
+    for ours, theirs in halving:
+        if ours is not None and theirs is not None and ours != theirs:
+            factor *= 0.5
+    if _set_and_single(a, b) or _set_and_single(b, a):
+        factor *= 0.5
+    if (
+        a.instruments
+        and b.instruments
+        and not (a.instruments <= b.instruments or b.instruments <= a.instruments)
+    ):
+        factor *= 0.5
+    if a.musical_key and b.musical_key and a.musical_key != b.musical_key:
+        factor *= 0.7
+    if _key_notes_differ(a, b):
+        factor *= 0.7
+    return factor
+
+
+def _set_and_single(a: WorkFeatures, b: WorkFeatures) -> bool:
+    """``a`` is a numbered set ("Brandenburg Concertos, BWV 1046-1051") and
+    ``b`` names one piece ("Brandenburg Concerto No. 1"): the one is part of the
+    other, linked ``part_of`` once ``b``'s work carries its single number, but
+    never the same work."""
+    numbers_a_set = any(is_catalogue_set(value) for _, value in a.identifiers)
+    return numbers_a_set and (b.number is not None or b.sequence is not None)
+
+
+def _one_sided(a: WorkFeatures, b: WorkFeatures) -> bool:
+    """Whether one title says which work of its kind it is and the other does
+    not: a number, a place in a series or a key on one side only, or the
+    composer's catalogue or opus number. "Overture in G minor" and
+    "Overture", "Symphony No. 75" and "Symphony in D major", "Magnificat,
+    H. 74" and "Magnificat" (Charpentier wrote ten): the one names a work, the
+    other could be any of several. Whether the composer has only the one is
+    for :func:`same_title` to check."""
+    return _numbered(a) != _numbered(b) or any(
+        (ours is None) != (theirs is None)
+        for ours, theirs in (
+            (a.number, b.number),
+            (a.sequence, b.sequence),
+            (a.musical_key or a.key_letter, b.musical_key or b.key_letter),
+        )
+    )
+
+
 def _title_score(a: WorkFeatures, b: WorkFeatures, ratio: float) -> float:
     """The fuzzy score for a title ``ratio``, sharpened by number, key and type.
     Never decreases as ``ratio`` grows, so an upper bound on the ratio bounds it."""
-    # A differing explicit number/key is strong evidence of a different work.
-    if a.number is not None and b.number is not None and a.number != b.number:
-        ratio *= 0.5
-    if a.musical_key and b.musical_key and a.musical_key != b.musical_key:
-        ratio *= 0.7
+    ratio *= _conflict_factor(a, b)
     bonus = 0.0
     if a.work_type and a.work_type == b.work_type:
         bonus += 0.05
@@ -125,7 +197,29 @@ def _title_score(a: WorkFeatures, b: WorkFeatures, ratio: float) -> float:
         bonus += 0.05
     if a.musical_key and a.musical_key == b.musical_key:
         bonus += 0.05
-    return min(1.0, ratio + bonus)
+    value = min(1.0, ratio + bonus)
+    if _one_sided(a, b):
+        # the title alone never auto-matches what it does not pin down
+        value = min(value, ONE_SIDED_CAP)
+    return value
+
+
+def _key_note(features: WorkFeatures) -> str | None:
+    """The key's note, mode aside: "f" for "in F", "b flat" for "B flat minor"."""
+    if features.key_letter is not None:
+        return features.key_letter
+    if features.musical_key is not None:
+        return features.musical_key.rsplit(" ", 1)[0]
+    return None
+
+
+def _key_notes_differ(a: WorkFeatures, b: WorkFeatures) -> bool:
+    """Two keys on different notes where at least one gives no mode ("in F");
+    two full keys are compared, mode and all, above."""
+    if a.key_letter is None and b.key_letter is None:
+        return False
+    ours, theirs = _key_note(a), _key_note(b)
+    return ours is not None and theirs is not None and ours != theirs
 
 
 def title_ratio(a: str, b: str) -> float:
@@ -236,12 +330,60 @@ def classify(score_value: float) -> str:
     return "created"
 
 
+def _numbered(features: WorkFeatures) -> bool:
+    return bool(features.identifiers) or features.opus_number is not None
+
+
+def _agrees(a: WorkFeatures, b: WorkFeatures) -> bool:
+    """No key, number, place in a series, voice count or year tells them apart."""
+    pairs = (
+        (a.musical_key, b.musical_key),
+        (_key_note(a), _key_note(b)),
+        (a.number, b.number),
+        (a.sequence, b.sequence),
+        (a.voices, b.voices),
+        (a.year, b.year),
+    )
+    return all(ours is None or theirs is None or ours == theirs for ours, theirs in pairs)
+
+
+def same_title(features: WorkFeatures, candidates: list[Candidate]) -> uuid.UUID | None:
+    """The one work a numbered title and an unnumbered one both name, if any.
+
+    "Kreisleriana, Op. 16" and "`Kreisleriana` (1838)", "PLANETS, THE, OP. 32"
+    and "[The Planets]": one side carries the composer's catalogue or opus
+    number, the other none, so no identifier can decide, and their wording
+    differs enough for the fuzzy score to send them to review. When their
+    words agree (order, number spelling and a stated year aside), nothing else
+    tells them apart, and the composer has no other work of those words, they
+    are one work. A generic title ("String Quartet") is shared by many works
+    of a prolific composer and so never qualifies. Parts, arrangements and
+    versions are left to the derivation rules. On corpus-labelled pairs (#184)
+    this fires for 0.03% of pairs one catalogue lists as two works.
+    """
+    if not features.words or features.derivation is not None:
+        return None
+    alike = [c for c in candidates if c.features.words == features.words]
+    if len(alike) != 1:
+        return None
+    other = alike[0].features
+    if (
+        other.derivation is not None
+        or _numbered(other) == _numbered(features)
+        or not _agrees(features, other)
+    ):
+        return None
+    return alike[0].work_id
+
+
 def resolve(features: WorkFeatures, candidates: list[Candidate]) -> MatchResult:
     """Decide what to do with a mention given its candidate works."""
     best_score, method, work_id = best_match(features, candidates)
     status = classify(best_score)
     if status == "auto_matched":
         return MatchResult(status, best_score, method, work_id, work_id)
+    if (same := same_title(features, candidates)) is not None:
+        return MatchResult("auto_matched", best_score, "same_title", same, same)
     if status == "needs_review":
         return MatchResult(status, best_score, method, None, work_id)
     return MatchResult("created", best_score, "new", None, None)

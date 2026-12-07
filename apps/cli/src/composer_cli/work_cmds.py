@@ -15,6 +15,7 @@ from composer_warehouse.works import (
     load_candidates,
     mention_features,
     refresh_candidate,
+    remember_opus,
     resolve,
 )
 from sqlalchemy import func, or_, select
@@ -160,6 +161,7 @@ def cmd_rematch(args: argparse.Namespace) -> int:
                 add_alias(session, work_id, mention.raw_title, mention.source_id)
                 add_identifiers(session, work_id, features.identifiers, mention.source_id)
                 refresh_candidate(composer_candidates, work_id, features.identifiers)
+                remember_opus(session, composer_candidates, work_id, features.opus_number)
         session.commit()
         print(f"re-matched {len(pending)} mention(s)")
     return 0

@@ -8,7 +8,15 @@ from composer_schema import WorkMentionDocument
 from composer_schema.premiere import premiere_of, supersedes
 from sqlalchemy import update
 
-from ..works import Candidate, MatchResult, WorkFeatures, mention_features, refresh_candidate, resolve
+from ..works import (
+    Candidate,
+    MatchResult,
+    WorkFeatures,
+    mention_features,
+    refresh_candidate,
+    remember_opus,
+    resolve,
+)
 from .entities import get_or_create_entity, is_placeholder_person
 from .state import IngestState, content_hash
 
@@ -94,6 +102,7 @@ def add_work_identifiers(
             state.existing_work_identifiers.add(key)
 
     refresh_candidate(state.work_candidates.of(composer_id), work_id, features.identifiers)
+    remember_opus(state.session, state.work_candidates.of(composer_id), work_id, features.opus_number)
 
 
 def apply_premiere(state: IngestState, work_id: uuid.UUID, raw: dict[str, Any]) -> None:

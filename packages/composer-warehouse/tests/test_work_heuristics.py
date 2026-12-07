@@ -1,0 +1,170 @@
+"""The title details that settle a work-review case without an identifier (#184):
+what each reads, the conflicts that tell two works apart, the cap on a title
+that says less than the other, and the same-title rule with its opus memory."""
+
+import uuid
+
+import pytest
+from composer_models import RawWorkMention, Work
+from composer_warehouse.testing import FakeSource, ingest_source, mention
+from composer_warehouse.works import (
+    Candidate,
+    extract_features,
+    load_candidates,
+    resolve,
+    same_title,
+    score,
+)
+from composer_warehouse.works.match import classify
+from sqlalchemy import select
+from sqlalchemy.orm import Session
+
+
+def _decision(a: str, b: str) -> str:
+    return classify(score(extract_features(a), extract_features(b))[0])
+
+
+@pytest.mark.parametrize(
+    ("title", "sequence"),
+    [
+        ("Sonate VI", 6),
+        ("Livre d'orgue, Book I", 1),
+        ("Il secondo libro de madrigali", 2),
+        ("Ricercar del duodecimo tono", 12),
+        ("Ricercar of the 2nd tone", 2),
+        ("Madrigals, Book 3", 3),
+        ("Psalm 23", 23),
+        ("I Got Rhythm", None),  # a lone "I" is a word
+        ("Symphony No. 5", None),  # a "No." is the number, not a sequence
+        ("Fantasie 24 pieces", None),  # a count, not a place in a series
+    ],
+)
+def test_sequence(title: str, sequence: int | None) -> None:
+    assert extract_features(title).sequence == sequence
+
+
+def test_voices_year_count_key_and_instruments() -> None:
+    laudate = extract_features("Laudate Dominum, 6vv, 1604")
+    assert (laudate.voices, laudate.year) == (6, 1604)
+    assert extract_features("Kreisleriana (1838)").year == 1838
+    assert extract_features("Violin Concerto in A minor, BWV 1041").year is None  # a number, not a year
+    assert extract_features("Three Romances").count == 3
+    assert extract_features("Symphony in F").key_letter == "f"
+    assert extract_features("Symphony in F major").key_letter is None  # a full key instead
+    assert (
+        extract_features("Suite for Clavier").instruments == extract_features("Harpsichord Suite").instruments
+    )
+    assert extract_features("Sonata for alto recorder").instruments == frozenset({"alto recorder"})
+
+
+def test_words_ignore_order_number_spelling_and_a_stated_year() -> None:
+    assert (
+        extract_features("ELEGIAC MELODIES, TWO, OP.34").words
+        == extract_features("Two Elegiac Melodies").words
+    )
+    assert extract_features("PLANETS, THE, OP. 32").words == extract_features("[The Planets]").words
+    assert extract_features("Kreisleriana (1838)").words == frozenset({"kreisleriana"})
+
+
+@pytest.mark.parametrize(
+    ("a", "b"),
+    [
+        ("Sonate VI", "Sonate I"),
+        ("Ricercar del quinto tono", "Ricercar del duodecimo tono"),
+        ("Laudate Dominum omnes gentes, 6vv", "Laudate Dominum omnes gentes, 4vv"),
+        ("Archipel 3", "Archipel 1"),
+        ("Madrigals, Book 8, SV 146-167", "Madrigals, Book 9"),
+        ("Brandenburg Concertos, BWV 1046-1051", "Brandenburg Concerto No. 1"),
+        ("String Quartet (1904)", "String Quartet (1906)"),
+        ("7 Songs for Voice and Piano", "3 Songs for Voice and Piano"),
+        ("String Quintet in c-moll", "String Quartet in c-moll"),
+        ("Concerto for Violin and Orchestra", "Concerto for Piano and Orchestra"),
+    ],
+)
+def test_a_differing_detail_makes_a_new_work(a: str, b: str) -> None:
+    assert _decision(a, b) == "created"
+
+
+def test_a_stated_year_is_not_part_of_the_title() -> None:
+    assert _decision("Kreisleriana", "Kreisleriana (1838)") == "auto_matched"
+
+
+@pytest.mark.parametrize(
+    ("a", "b"),
+    [
+        # leaving an instrument out, or naming the keyboard otherwise
+        ("Sonata for violin in A major", "Sonata for violin and piano in A major"),
+        ("Suite for Clavier in D minor", "Suite for Harpsichord in D minor"),
+    ],
+)
+def test_what_is_no_conflict(a: str, b: str) -> None:
+    assert _decision(a, b) != "created"
+
+
+@pytest.mark.parametrize(
+    ("a", "b"),
+    [
+        ("Overture in G minor", "Overture"),
+        ("Symphony No. 75 (1779)", "Symphony in D major"),
+        # Charpentier wrote ten: whether the composer has one is same_title's to check
+        ("Magnificat, H. 74", "Magnificat"),
+    ],
+)
+def test_a_title_that_says_less_never_auto_matches(a: str, b: str) -> None:
+    assert _decision(a, b) != "auto_matched"
+
+
+def _candidates(*titles: str) -> list[Candidate]:
+    return [Candidate(uuid.uuid4(), extract_features(title)) for title in titles]
+
+
+def test_same_title_takes_the_one_work_of_those_words() -> None:
+    # too unlike by title for the fuzzy score; the same words once reordered
+    candidates = _candidates("[The Planets]", "Egdon Heath")
+    result = resolve(extract_features("PLANETS, THE, OP. 32"), candidates)
+    assert (result.status, result.method, result.work_id) == (
+        "auto_matched",
+        "same_title",
+        candidates[0].work_id,
+    )
+
+
+def test_same_title_needs_a_number_on_one_side_only() -> None:
+    assert same_title(extract_features("Kreisleriana"), _candidates("Kreisleriana (1838)")) is None
+    assert same_title(extract_features("Kreisleriana, Op. 16"), _candidates("Kreisleriana, Op. 16a")) is None
+
+
+def test_same_title_leaves_a_title_several_works_share() -> None:
+    candidates = _candidates("String Quartet (1883)", "String Quartet (1891)")
+    assert same_title(extract_features("String Quartet, Op. 44"), candidates) is None
+
+
+def test_same_title_leaves_a_conflict_or_a_part() -> None:
+    assert same_title(extract_features("Symphony in D, Op. 4"), _candidates("Symphony in F")) is None
+    assert same_title(extract_features("Allegro (from Sonata, Op. 2)"), _candidates("Allegro")) is None
+
+
+def test_a_work_keeps_the_opus_it_gains(session: Session) -> None:
+    composer = "Duparc, Henri"
+    ingest_source(
+        session,
+        FakeSource(
+            (
+                mention("Six Romances (1893)", composer, external_id="m1"),
+                mention("6 Romances, Op. 57", composer, external_id="m2"),
+                mention("6 Romances, Op. 38", composer, external_id="m3"),
+            )
+        ),
+    )
+    mentions = {m.external_id: m for m in session.scalars(select(RawWorkMention))}
+    assert mentions["m2"].match_method == "same_title"
+    assert mentions["m2"].work_id == mentions["m1"].work_id
+    # the work now holds Op. 57, so Op. 38 is another collection
+    assert mentions["m3"].work_id != mentions["m1"].work_id
+    work = session.get(Work, mentions["m1"].work_id)
+    assert work is not None and work.opus_number == "57"
+
+    session.commit()
+    reloaded = load_candidates(session)
+    held = next(c for c in reloaded.of(mentions["m1"].composer_entity_id) if c.work_id == work.id)
+    assert held.features.opus_number == "57"

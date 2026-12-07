@@ -17,7 +17,7 @@ from dataclasses import dataclass, field, replace
 
 from composer_models import Entity, Work, WorkIdentifier, WorkTitle
 from composer_models.normalize import MAX_KEY_CHARS
-from sqlalchemy import select
+from sqlalchemy import select, update
 from sqlalchemy.orm import Session
 
 from .extract import DERIVATIONS, WorkFeatures, extract_features, normalize_title
@@ -30,6 +30,7 @@ from .match import (
     best_match,
     classify,
     resolve,
+    same_title,
     score,
 )
 from .sources import external_ids, has_catalogue, mention_features, part_of, structured_catalogue
@@ -82,6 +83,32 @@ def refresh_candidate(
             merged = with_identifiers(candidate.features, identifiers)
             if merged is not candidate.features:
                 candidates[i] = Candidate(work_id, merged)
+            return
+
+
+def remember_opus(
+    session: Session, candidates: list[Candidate], work_id: uuid.UUID, opus_number: str | None
+) -> None:
+    """Give ``work_id`` the opus a mention matched to it states, when it has none.
+
+    A catalogue number a mention brings is stored as an identifier, so the
+    next mention with another number conflicts with the work. An opus has no
+    such row, and a work matched by :func:`~.match.same_title` ("Six Romances
+    (1893)" taking "6 Romances, Op. 57") would otherwise take "Op. 38" and
+    "Op. 28" next. So the opus goes onto the work's ``opus_number`` column,
+    which :func:`candidate_rows` reads back, and onto its candidate now.
+    """
+    if opus_number is None:
+        return
+    for i, candidate in enumerate(candidates):
+        if candidate.work_id == work_id:
+            if candidate.features.opus_number is None:
+                candidates[i] = Candidate(work_id, replace(candidate.features, opus_number=opus_number))
+                session.execute(
+                    update(Work)
+                    .where(Work.id == work_id, Work.opus_number.is_(None))
+                    .values(opus_number=opus_number)
+                )
             return
 
 
@@ -142,16 +169,16 @@ def candidate_rows(session: Session) -> Iterator[tuple[uuid.UUID, uuid.UUID | No
     ):
         stored.setdefault(work_id, set()).add((scheme, value))
 
-    for work_id, composer_id, title, composer in session.execute(
-        select(Work.id, Work.composer_entity_id, Work.canonical_title, Entity.label).outerjoin(
-            Entity, Entity.id == Work.composer_entity_id
-        )
+    for work_id, composer_id, title, opus_number, composer in session.execute(
+        select(
+            Work.id, Work.composer_entity_id, Work.canonical_title, Work.opus_number, Entity.label
+        ).outerjoin(Entity, Entity.id == Work.composer_entity_id)
     ):
-        yield (
-            work_id,
-            composer_id,
-            with_identifiers(extract_features(title, composer=composer), stored.get(work_id, ())),
-        )
+        features = with_identifiers(extract_features(title, composer=composer), stored.get(work_id, ()))
+        if features.opus_number is None and opus_number is not None:
+            # an opus a later mention brought (see remember_opus)
+            features = replace(features, opus_number=opus_number)
+        yield work_id, composer_id, features
 
 
 def load_candidates(session: Session) -> WorkCandidates:
@@ -186,7 +213,9 @@ __all__ = [
     "normalize_title",
     "part_of",
     "refresh_candidate",
+    "remember_opus",
     "resolve",
+    "same_title",
     "score",
     "structured_catalogue",
     "with_identifiers",
