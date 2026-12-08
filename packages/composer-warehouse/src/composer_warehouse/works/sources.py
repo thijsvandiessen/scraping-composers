@@ -25,6 +25,22 @@ from .match import EXTERNAL_SCHEMES
 
 _QID = re.compile(r"(Q\d+)$")
 
+#: The sources that list each work once: a work catalogue, not a concert
+#: archive or a label's releases, which name the same work again and again.
+#: Two records of one of these are two works, so a mention from one never
+#: fuzzy-matches a work another record of the same source already holds
+#: (#184). Measured on silver, each averages 1.0-1.1 mentions per work.
+CATALOGUE_SOURCES = frozenset(
+    {
+        "classicalmusiconline",
+        "classicapedia",
+        "imslp_works",
+        "openopus",
+        "wikidata_catalogue",
+        "wikidata_works",
+    }
+)
+
 #: The sources whose mentions are Wikidata items, and so carry the work's QID.
 WIKIDATA_WORK_SOURCES = frozenset({"wikidata_works", "wikidata_catalogue", "wikidata_instrumentation"})
 _MBID = re.compile(r"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$")
