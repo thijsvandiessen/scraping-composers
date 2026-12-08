@@ -126,16 +126,24 @@ best, unless the same-title rule below finds the composer has only the one. Each
 cases one catalogue lists as two works, and title pairs an identifier ties
 together.
 
-**Same title, one number.** "PLANETS, THE, OP. 32" and "[The Planets]": one
-side carries a catalogue or opus number and the other none, so no identifier
-decides. When their words agree (order, number spelling and a stated year
-aside), no detail differs, neither is a part, arrangement or version, and the
-composer has no other work of those words, `match.same_title` matches them
-(`match_method = same_title`). A generic title ("String Quartet") is shared
-by several works of a prolific composer and never qualifies. The matched
-work then keeps the mention's opus (`remember_opus`: its `opus_number`
-column, read back by `candidate_rows`), so "6 Romances, Op. 57" taking "Six
-Romances (1893)" leaves "6 Romances, Op. 38" to conflict with it.
+**Same title, other wording.** "PLANETS, THE, OP. 32" and "[The Planets]",
+"TRISTAN UND ISOLDE" and "Opera \`Tristan und Isolde\` (1854-59)",
+"Mondnacht" and "Song \`Mondnacht\`": the wording differs (an article moved
+to the end, brackets, a label such as "Opera", "Song", "pf" or "for piano", a
+number on one side) enough for the fuzzy score to send them to review. When
+their words agree (order, number spelling, labels and a stated year aside),
+no detail differs or appears on one side only, neither is a part,
+arrangement or version, and the composer has no other work of those words,
+`match.same_title` matches them (`match_method = same_title`), whatever the
+fuzzy score said. Two numbered titles are left to their numbers, and a title
+with no number on either side must name a work by more than its kind
+("Impromptu for piano" does not). "Overture", "Suite" and "Aria" are words,
+not labels: "[Candide]: Overture" is a part of "CANDIDE". A generic title
+("String Quartet") is shared by several works of a prolific composer and
+never qualifies. The matched work then keeps the mention's opus
+(`remember_opus`: its `opus_number` column, read back by `candidate_rows`),
+so "6 Romances, Op. 57" taking "Six Romances (1893)" leaves "6 Romances, Op.
+38" to conflict with it.
 
 **Catalogue numbers** are normalised per composer by
 [`composer_schema.catalogues`](../composer-schema/README.md): `K. 550`, `KV 550`
@@ -540,9 +548,9 @@ factories) come from `composer_warehouse.testing`.
 | File | Covers |
 | --- | --- |
 | `test_work_extract.py` | Extracting catalogue numbers (BWV, K., Op.), key, type and number from titles, including German titles and their keys (`Es-Dur`, `fis-Moll`, `B` as B flat and `H` as B natural); titles in languages the parser doesn't read giving no key or number rather than a wrong one (`piano 4 hands` is not No. 4); numbers read for the composer (a bare `K` only for Mozart or Scarlatti), structured catalogue fields and pairs a source already normalised (`stated`), and the part/arrangement/version cues that make a parent's number the parent's, a range as one identifier, a set dropped when the title also gives its own number, and a shared letter stored per composer (`H:Holst`) but shown bare (`H 125`, #456). |
-| `test_work_heuristics.py` | The title details of #184: a sequence (Roman numeral, ordinal word, numeric ordinal, a book number, a number after the first word; a lone "I" a word, a "No." not a sequence, a count not one), voices, a year only at the end (not `BWV 1041`), a count of pieces, a key's note without a mode, instruments (keyboards as one, ranges apart), and the words two wordings share; each differing detail making a new work, a stated year and a left-out instrument no conflict, a bare key on another note never auto-matching, a title that says less, or lacks the other's catalogue number, capped at review; the same-title rule taking the one work of those words, needing a number on one side only, leaving a shared generic title, a conflict and a part; and a work keeping the opus it gains, also across a reload. |
+| `test_work_heuristics.py` | The title details of #184: a sequence (Roman numeral, ordinal word, numeric ordinal, a book number, a number after the first word; a lone "I" a word, a "No." not a sequence, a count not one), voices, a year only at the end (not `BWV 1041`), a count of pieces, a key's note without a mode, instruments (keyboards as one, ranges apart), and the words two wordings share; each differing detail making a new work, a stated year and a left-out instrument no conflict, a bare key on another note never auto-matching, a title that says less, or lacks the other's catalogue number, capped at review; the same-title rule taking the one work of those words, reading past labels ("Opera", "Song", "for piano", "pf") without a number, leaving two numbered titles, a title of only its kind, a part, a number or key on one side only, a shared generic title and a conflict; and a work keeping the opus it gains, also across a reload. |
 | `test_work_matching.py` | Scoring candidates and deciding auto-match, review or create; K and KV as one Köchel number, catalogue and Wikidata conflicts, old and new Köchel kept apart, derived works never matching their parent, a range or list conflicting with a piece inside it (#358), and the pruned candidate search giving exactly what scoring every candidate gives, with a fraction of the title comparisons (#366). |
-| `test_work_matching_properties.py` | Property-based (Hypothesis) over generated titles: the title ratio and the score the same whichever side is the mention, so ingest order can't decide a match (difflib's own ratio is not symmetric); scores in [0, 1]; every work auto-matching itself; the pruned search equal to a full scan, first of equal best scores winning; and `resolve` following the best score. |
+| `test_work_matching_properties.py` | Property-based (Hypothesis) over generated titles: the title ratio and the score the same whichever side is the mention, so ingest order can't decide a match (difflib's own ratio is not symmetric); scores in [0, 1]; every work auto-matching itself; the pruned search equal to a full scan, first of equal best scores winning; and `resolve` following the best score, unless `same_title` names the one work of the same words. |
 | `test_work_identity.py` | Identity end to end (#351): the four Mozart No. 40 titles resolving to one work plus a version linked to it, a Brandenburg movement and arrangement linked to BWV 1048 without merging, an ambiguous parent left unlinked, IMSLP's structured catalogue field and a shared Wikidata item as strong keys (a `wikidata_instrumentation` mention matching on its item too), stored identifiers matching in the next run, Wikidata ids normalised, Wikidata codes read by their catalogue item (Terry's `238/3`, a `wd:<QID>` fallback two items match on, #361), P361 links, `link_works` rebuilding rather than accumulating, and catalogue ranges (#358): pieces linked `part_of` their range rather than merged into it, IMSLP's structured range kept apart from its first piece, a number inside nested sets linked to the smallest, one inside overlapping sets left unlinked, and only known catalogue schemes with bounded ranges expanded (#378). |
 | `test_work_entities.py` | Work entities linked to their work: through a mention under the same id, through a Wikidata mention per composer (`Q1:Q7294`) to every work it resolved, not through an anthology item or another source's id, nothing for an unmatched mention, the link following a re-matched mention and rebuilt rather than kept, one entity two sources share linked once per source, and a folded work's links removed by `merge_works` and restored on the merged work by `refresh_derived`. |
 | `test_work_merge.py` | Works across a composer's duplicate entities (#362): KV 550 by "Mozart" and "Wolfgang Amadeus Mozart" folded into one work once the persons are linked (the version still linked to it), composerless works folded into the owner of their catalogue but not into an arranger's or a per-composer scheme's, a shared letter (Chopin's and Dvořák's `B`, Helm's and Holst's `H`) owned per composer (#456), nothing folded without a person link, mentions, identifiers and the earlier premiere moved, idempotent re-runs, a work folded in a later round taking the works it absorbed along, ingest matching a duplicate's mention against its canonical, and `refresh_derived` folding before it links. |
