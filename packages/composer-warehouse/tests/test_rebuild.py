@@ -28,6 +28,7 @@ from composer_models.testing import requires_postgres
 from composer_schema import SourceClaim
 from composer_warehouse.build import read_build_manifest
 from composer_warehouse.derived import refresh_derived
+from composer_warehouse.ingestion import state as ingestion_state
 from composer_warehouse.rebuild import (
     NothingToReplayError,
     rebuild_silver,
@@ -405,6 +406,35 @@ def test_rebuild_replays_every_bucket_source_and_every_document_run(tmp_path: Pa
         assert source.base_url == ""  # no adapter and no config: nothing to resolve
         labels = set(silver.scalars(select(Entity.label)).all())
         assert {"John Eliot Gardiner", "Christopher Hogwood"} <= labels
+
+
+def test_rebuild_loads_the_cross_source_caches_once(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Every work's title is re-read once per rebuild, not once per source
+    (#136), and a work one source created is still matched by the next."""
+    bucket = LocalBucket(tmp_path / "bucket")
+    _seed_bucket(bucket)
+    for name, title, external_id in (
+        ("concerts", "Symphony No. 40 in G minor K. 550", "c1"),
+        ("recordings", "Symphony No. 40 (K.550)", "r1"),
+    ):
+        Scraper(
+            FakeSource(records=(mention(title, "Mozart, Wolfgang Amadeus", external_id),), name=name)
+        ).fetch_to_bucket(bucket)
+    loads: list[None] = []
+    real = ingestion_state.load_candidates
+    monkeypatch.setattr(
+        ingestion_state, "load_candidates", lambda session: loads.append(None) or real(session)
+    )
+    db_path = tmp_path / "silver.db"
+
+    stats = rebuild_silver(bucket, base_url_for, f"sqlite:///{db_path}")
+
+    assert stats.sources_replayed == 4
+    assert len(loads) == 1
+    with _session(db_path) as silver:
+        mentions = {m.external_id: m for m in silver.scalars(select(RawWorkMention))}
+        assert mentions["r1"].work_id == mentions["c1"].work_id
+        assert mentions["r1"].match_status == "auto_matched"
 
 
 def test_rebuild_produces_the_genre_set_live_ingest_does(tmp_path: Path) -> None:
