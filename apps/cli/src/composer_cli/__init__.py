@@ -365,6 +365,11 @@ def _add_person_parsers(sub: _SubParsers) -> None:
 
 _LOG_LEVELS = ("DEBUG", "INFO", "WARNING", "ERROR")
 
+#: Third-party loggers held at WARNING unless ``-v`` asks for everything. The
+#: Neo4j driver logs every pool checkout and Bolt message at DEBUG: one
+#: ``export-neo4j`` at ``LOG_LEVEL=DEBUG`` wrote about 9 million lines (1.3 GB).
+_QUIET_LOGGERS = ("neo4j",)
+
 
 def _log_level(args: argparse.Namespace) -> int:
     """The level to configure: ``-v`` wins, then ``--log-level``, then $LOG_LEVEL.
@@ -377,6 +382,14 @@ def _log_level(args: argparse.Namespace) -> int:
         return logging.DEBUG
     name = (args.log_level or settings.log_level).upper()
     return getattr(logging, name, logging.INFO)
+
+
+def _quiet_noisy_loggers(args: argparse.Namespace) -> None:
+    """Hold ``_QUIET_LOGGERS`` at WARNING, whatever the level, unless ``-v``."""
+    if args.verbose:
+        return
+    for name in _QUIET_LOGGERS:
+        logging.getLogger(name).setLevel(logging.WARNING)
 
 
 def main() -> None:
@@ -410,4 +423,5 @@ def main() -> None:
         format="%(asctime)s %(levelname)-7s %(name)s: %(message)s",
         stream=sys.stderr,
     )
+    _quiet_noisy_loggers(args)
     raise SystemExit(run_recorded(args))
