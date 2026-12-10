@@ -8,7 +8,7 @@ dependencies = [
     "composer-models",
     "composer-schema",
     "neo4j>=6.4.1",
-    "sqlalchemy>=2.1.9",
+    "sqlalchemy>=2.1.10",
 ]
 
 [build-system]
