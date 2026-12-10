@@ -8,7 +8,7 @@ dependencies = [
     "composer-config",
     "composer-models",
     "composer-schema",
-    "sqlalchemy>=2.1.9",
+    "sqlalchemy>=2.1.10",
 ]
 
 [project.optional-dependencies]
