@@ -16,7 +16,6 @@ from composer_warehouse.works import (
     mention_features,
     refresh_candidate,
     remember_opus,
-    resolve,
 )
 from sqlalchemy import func, or_, select
 from sqlalchemy.orm import Session, aliased
@@ -144,7 +143,9 @@ def cmd_rematch(args: argparse.Namespace) -> int:
                 mention.source.name, mention.raw_title, mention.raw_composer, json.loads(mention.raw)
             )
             composer_candidates = candidates.of(mention.composer_entity_id)
-            result = resolve(features, composer_candidates)
+            result = candidates.resolve(
+                features, mention.composer_entity_id, mention.source.name, mention.external_id
+            )
             if result.status == "created":
                 work = new_work(mention.composer_entity_id, mention.raw_title, features)
                 session.add(work)
@@ -158,6 +159,7 @@ def cmd_rematch(args: argparse.Namespace) -> int:
             mention.candidate_work_id = result.candidate_work_id
             work_id = mention.work_id
             if work_id is not None:
+                candidates.add_listing(work_id, mention.source.name, mention.external_id)
                 add_alias(session, work_id, mention.raw_title, mention.source_id)
                 add_identifiers(session, work_id, features.identifiers, mention.source_id)
                 refresh_candidate(composer_candidates, work_id, features.identifiers)

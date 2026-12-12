@@ -148,6 +148,22 @@ work then keeps the mention's opus (`remember_opus`: its `opus_number`
 column, read back by `candidate_rows`), so "6 Romances, Op. 57" taking "Six
 Romances (1893)" leaves "6 Romances, Op. 38" to conflict with it.
 
+**A catalogue lists each work once.** `classicalmusiconline`, `classicapedia`,
+`imslp_works`, `openopus`, `wikidata_catalogue` and `wikidata_works`
+(`CATALOGUE_SOURCES` in `works/sources.py`) average 1.0–1.1 mentions per work;
+concert archives and labels name one work many times. So a record of one of
+these never takes, by title alone, a work another record of the same source
+already holds: `WorkCandidates.resolve` tries again against the works still
+free, and the mention finds the right one or becomes a work of its own (#184).
+Two pages whose titles no detail tells apart are two works however close
+they read: "Laudate Dominum omnes gentes" and "Laudate Dominum de caelis"
+(0.75, review elsewhere), or "Ricercar del quinto tono" and "…tuono" (0.98,
+an auto-match elsewhere). A shared identifier still matches a held work, since it
+is evidence the catalogue lists one work twice. Before this, 120,753 of the
+172,248 review cases from these sources pointed at a work their own source
+already listed (measured before the title details above), and sampled pairs
+were nearly all different works.
+
 **Catalogue numbers** are normalised per composer by
 [`composer_schema.catalogues`](../composer-schema/README.md): `K. 550`, `KV 550`
 and `K.550` are all Köchel `KV 550` for Mozart (lettered sixth-edition numbers
@@ -569,6 +585,7 @@ factories) come from `composer_warehouse.testing`.
 | --- | --- |
 | `test_work_extract.py` | Extracting catalogue numbers (BWV, K., Op.), key, type and number from titles, including German titles and their keys (`Es-Dur`, `fis-Moll`, `B` as B flat and `H` as B natural); titles in languages the parser doesn't read giving no key or number rather than a wrong one (`piano 4 hands` is not No. 4); numbers read for the composer (a bare `K` only for Mozart or Scarlatti), structured catalogue fields and pairs a source already normalised (`stated`), and the part/arrangement/version cues that make a parent's number the parent's, a range as one identifier, a set dropped when the title also gives its own number, and a shared letter stored per composer (`H:Holst`) but shown bare (`H 125`, #456). |
 | `test_work_heuristics.py` | The title details of #184: a sequence (Roman numeral, ordinal word, numeric ordinal, a book number, a number after the first word; a lone "I" a word, a "No." not a sequence, a count not one), voices, a year only at the end (not `BWV 1041`), a count of pieces, a key's note without a mode, instruments (keyboards as one, ranges apart), and the words two wordings share; each differing detail making a new work, a stated year and a left-out instrument no conflict, a bare key on another note never auto-matching, a title that says less, or lacks the other's catalogue number, capped at review; the same-title rule taking the one work of those words, needing a number on one side only, leaving a shared generic title, a conflict and a part; and a work keeping the opus it gains, also across a reload. |
+| `test_work_catalogue_sources.py` | A catalogue source's records kept apart: two records that would go to review or auto-match by title becoming two works, a concert source still going to review, another source still matching the held work, the mention taking the free candidate instead, a shared catalogue number still matching, and a re-sighted record keeping its own work. |
 | `test_work_matching.py` | Scoring candidates and deciding auto-match, review or create; K and KV as one Köchel number, catalogue and Wikidata conflicts, old and new Köchel kept apart, derived works never matching their parent, a range or list conflicting with a piece inside it (#358), and the pruned candidate search giving exactly what scoring every candidate gives, with a fraction of the title comparisons (#366). |
 | `test_work_matching_properties.py` | Property-based (Hypothesis) over generated titles: the title ratio and the score the same whichever side is the mention, so ingest order can't decide a match (difflib's own ratio is not symmetric); scores in [0, 1]; every work auto-matching itself; the pruned search equal to a full scan, first of equal best scores winning; and `resolve` following the best score. |
 | `test_work_identity.py` | Identity end to end (#351): the four Mozart No. 40 titles resolving to one work plus a version linked to it, a Brandenburg movement and arrangement linked to BWV 1048 without merging, an ambiguous parent left unlinked, IMSLP's structured catalogue field and a shared Wikidata item as strong keys (a `wikidata_instrumentation` mention matching on its item too), stored identifiers matching in the next run, Wikidata ids normalised, Wikidata codes read by their catalogue item (Terry's `238/3`, a `wd:<QID>` fallback two items match on, #361), P361 links, `link_works` rebuilding rather than accumulating, and catalogue ranges (#358): pieces linked `part_of` their range rather than merged into it, IMSLP's structured range kept apart from its first piece, a number inside nested sets linked to the smallest, one inside overlapping sets left unlinked, and only known catalogue schemes with bounded ranges expanded (#378). |

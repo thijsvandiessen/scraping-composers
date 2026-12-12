@@ -15,7 +15,7 @@ import uuid
 from collections.abc import Iterable, Iterator
 from dataclasses import dataclass, field, replace
 
-from composer_models import Entity, Work, WorkIdentifier, WorkTitle
+from composer_models import Entity, RawWorkMention, Source, Work, WorkIdentifier, WorkTitle
 from composer_models.normalize import MAX_KEY_CHARS
 from sqlalchemy import select, update
 from sqlalchemy.orm import Session
@@ -33,7 +33,14 @@ from .match import (
     same_title,
     score,
 )
-from .sources import external_ids, has_catalogue, mention_features, part_of, structured_catalogue
+from .sources import (
+    CATALOGUE_SOURCES,
+    external_ids,
+    has_catalogue,
+    mention_features,
+    part_of,
+    structured_catalogue,
+)
 
 
 def add_alias(session: Session, work_id: uuid.UUID, title: str, source_id: int) -> None:
@@ -138,12 +145,19 @@ class WorkCandidates:
     either is matched against the works of both (#362). ``canonical`` maps a
     duplicate person to its cluster canonical; a composer missing from it is
     its own group.
+
+    ``listings`` holds, per work, the ``(source, external id)`` of every
+    record of a :data:`~.sources.CATALOGUE_SOURCES` source resolved to it,
+    which :meth:`resolve` reads to keep two records of one catalogue apart.
     """
 
     groups: dict[uuid.UUID | None, list[Candidate]] = field(
         default_factory=dict[uuid.UUID | None, list[Candidate]]
     )
     canonical: dict[uuid.UUID, uuid.UUID] = field(default_factory=dict[uuid.UUID, uuid.UUID])
+    listings: dict[uuid.UUID, set[tuple[str, str]]] = field(
+        default_factory=dict[uuid.UUID, set[tuple[str, str]]]
+    )
 
     def key(self, composer_id: uuid.UUID | None) -> uuid.UUID | None:
         """The group a composer's works are matched in."""
@@ -153,6 +167,46 @@ class WorkCandidates:
         """The candidates for a mention by ``composer_id`` (a live list: append
         a work created for it, and the next mention sees it)."""
         return self.groups.setdefault(self.key(composer_id), [])
+
+    def add_listing(self, work_id: uuid.UUID, source: str, external_id: str) -> None:
+        """Note that ``source``'s record ``external_id`` resolved to ``work_id``
+        (a no-op unless the source is a catalogue)."""
+        if source in CATALOGUE_SOURCES:
+            self.listings.setdefault(work_id, set()).add((source, external_id))
+
+    def _taken(self, work_id: uuid.UUID | None, source: str, external_id: str) -> bool:
+        """Whether another record of ``source`` already holds ``work_id``."""
+        return work_id is not None and any(
+            listed_source == source and listed_id != external_id
+            for listed_source, listed_id in self.listings.get(work_id, ())
+        )
+
+    def resolve(
+        self, features: WorkFeatures, composer_id: uuid.UUID | None, source: str, external_id: str
+    ) -> MatchResult:
+        """:func:`~.match.resolve` against the composer's works, except that a
+        catalogue source's record never takes, by title alone, a work another
+        record of the same catalogue holds (#184).
+
+        IMSLP lists "Ricercar del quinto tono" and "Ricercar del duodecimo
+        tono" as two pages, so they are two works, however alike the titles
+        read. When the best fuzzy candidate is held that way the mention is
+        resolved again against the works still free, and so finds the right
+        one or becomes a work of its own, instead of waiting for a review
+        nobody can do at this volume. An identifier (a shared catalogue number
+        or Wikidata item) still matches a held work: that is evidence the
+        catalogue lists one work twice, which a title is not.
+        """
+        candidates = self.of(composer_id)
+        result = resolve(features, candidates)
+        if (
+            source in CATALOGUE_SOURCES
+            and result.method == "title_fuzzy"
+            and self._taken(result.candidate_work_id, source, external_id)
+        ):
+            free = [c for c in candidates if not self._taken(c.work_id, source, external_id)]
+            result = resolve(features, free)
+        return result
 
 
 def candidate_rows(session: Session) -> Iterator[tuple[uuid.UUID, uuid.UUID | None, WorkFeatures]]:
@@ -187,11 +241,19 @@ def load_candidates(session: Session) -> WorkCandidates:
     candidates = WorkCandidates(canonical=composer_canonicals(session))
     for work_id, composer_id, features in candidate_rows(session):
         candidates.of(composer_id).append(Candidate(work_id, features))
+    for work_id, source, external_id in session.execute(
+        select(RawWorkMention.work_id, Source.name, RawWorkMention.external_id)
+        .join(Source, Source.id == RawWorkMention.source_id)
+        .where(Source.name.in_(CATALOGUE_SOURCES), RawWorkMention.work_id.is_not(None))
+    ):
+        if work_id is not None:
+            candidates.add_listing(work_id, source, external_id)
     return candidates
 
 
 __all__ = [
     "AUTO_THRESHOLD",
+    "CATALOGUE_SOURCES",
     "DERIVATIONS",
     "EXTERNAL_SCHEMES",
     "REVIEW_THRESHOLD",

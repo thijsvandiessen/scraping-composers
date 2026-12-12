@@ -15,7 +15,6 @@ from ..works import (
     mention_features,
     refresh_candidate,
     remember_opus,
-    resolve,
 )
 from .entities import get_or_create_entity, is_placeholder_person
 from .state import IngestState, content_hash
@@ -58,14 +57,17 @@ def resolve_mention(
     ``raw_work_mentions.candidate_work_id``, a second foreign key into
     ``works``."""
     features = mention_features(state.source.name, mention.title, mention.composer, mention.raw)
-    result = resolve(features, state.work_candidates.of(composer_id))
+    candidates = state.work_candidates
+    result = candidates.resolve(features, composer_id, state.source.name, mention.id)
 
     matched_work_id = result.work_id
     if result.status == "created":
         work = new_work(composer_id, mention.title, features)
         state.session.add(work)
         matched_work_id = work.id
-        state.work_candidates.of(composer_id).append(Candidate(matched_work_id, features))
+        candidates.of(composer_id).append(Candidate(matched_work_id, features))
+    if matched_work_id is not None:
+        candidates.add_listing(matched_work_id, state.source.name, mention.id)
 
     return result, matched_work_id, features
 
