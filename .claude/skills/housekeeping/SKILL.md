@@ -13,6 +13,10 @@ cloud sessions block GraphQL, so `gh pr list`, `gh pr create` and the like
 fail. If `gh api` fails, stop and say so; don't produce a partial report.
 Use `--jq` to keep only the fields you need, so listings stay small.
 
+Start from the latest `main` with `git fetch origin main && git checkout -B
+main origin/main` (only on a clean tree): auto mode refuses `git reset
+--hard` as destructive.
+
 ## 1. Open PRs
 
 For each open PR, check CI on the head commit, mergeable state and reviews.
@@ -58,8 +62,11 @@ For a `pnpm install` failure, grep for `ERR_PNPM` too: its code (e.g.
 
 Dependabot handles updates (`.github/dependabot.yml`).
 
-- Run the dependency audit from `CLAUDE.md`, and `pnpm audit --prod` in
-  `apps/frontend` after `pnpm install --frozen-lockfile`.
+- Run the dependency audit from `CLAUDE.md`, and `pnpm audit --prod --json`
+  in `apps/frontend` after `pnpm install --frozen-lockfile`. Summarise the
+  JSON's `advisories` (module, `github_advisory_id`, severity, patched
+  versions, `findings[].version` and `paths`): the table output runs long,
+  and tailing it drops advisories.
   Also run `git ls-files | grep -E 'lock'`: a lockfile CI never installs from
   (e.g. a `package-lock.json` beside the `pnpm install` workflow) is worth a line.
 - List the open Dependabot alerts
@@ -75,6 +82,10 @@ Dependabot handles updates (`.github/dependabot.yml`).
   the same vulnerable version.
 - For each advisory or alert: package, advisory id, severity, fixed version,
   the lockfile, and whether an open Dependabot PR already bumps it.
+  For a transitive one with no PR, check whether the parent's latest release
+  allows the fixed version (`npm view <parent>@latest dependencies`): if not,
+  say so, as the only fixes are waiting for upstream or a `pnpm.overrides`
+  pin across a major.
 - List any bump PR closed without merging in the past week. One Dependabot
   closed with "Superseded by #<n>" goes in #<n>'s line, not its own. One it
   closed as "no longer updatable" leaves the manifest on the old version
