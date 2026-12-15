@@ -129,9 +129,37 @@ def test_same_title_takes_the_one_work_of_those_words() -> None:
     )
 
 
-def test_same_title_needs_a_number_on_one_side_only() -> None:
-    assert same_title(extract_features("Kreisleriana"), _candidates("Kreisleriana (1838)")) is None
+def test_same_title_leaves_two_numbers_to_themselves() -> None:
     assert same_title(extract_features("Kreisleriana, Op. 16"), _candidates("Kreisleriana, Op. 16a")) is None
+
+
+@pytest.mark.parametrize(
+    ("title", "candidate"),
+    [
+        ("Kreisleriana", "Kreisleriana (1838)"),
+        ("BARTERED BRIDE, THE", "The Bartered Bride"),
+        ("TRISTAN UND ISOLDE", "Opera `Tristan und Isolde` (1854-59)"),
+        ("Mondnacht", "Song `Mondnacht`"),
+        ("Bohemian Polka", "Bohemian Polka for piano"),
+        ("Music of Changes, pf", "`Music of Changes` (1951)"),
+    ],
+)
+def test_same_title_reads_past_labels_without_a_number(title: str, candidate: str) -> None:
+    candidates = _candidates(candidate)
+    assert same_title(extract_features(title), candidates) == candidates[0].work_id
+
+
+@pytest.mark.parametrize(
+    ("title", "candidate"),
+    [
+        ("Impromptu for piano", "Impromptu"),  # only its kind: which impromptu?
+        ("CANDIDE", "[Candide]: Overture"),  # an overture is a part
+        ("Capriccio", "Capriccio No. 2"),  # a number on one side only
+        ("Tantum ergo", "Tantum ergo in A"),  # a key on one side only
+    ],
+)
+def test_same_title_without_a_number_leaves(title: str, candidate: str) -> None:
+    assert same_title(extract_features(title), _candidates(candidate)) is None
 
 
 def test_same_title_leaves_a_title_several_works_share() -> None:

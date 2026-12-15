@@ -182,6 +182,28 @@ _STOPWORDS = frozenset(
         "op", "no", "nr",
     }
 )  # fmt: skip
+# What labels a title rather than names it: "Opera `Tosca`", "Song
+# `Mondnacht`", "Music of Changes, pf", "Barcarolle for piano". Overture,
+# suite and aria are not among them: "[Candide]: Overture" is a part.
+_LABELS = frozenset({"opera", "operetta", "oper", "ballet", "ballett", "song", "lied", "pf", "satb"})
+_FOR_PIANO = re.compile(r"\bfor\s+(?:the\s+)?(?:solo\s+)?piano(?:forte)?(?:\s+solo)?\b")
+# The words of a work's kind and scoring. A title of nothing else ("String
+# Quartet in D", "Impromptu for piano") names no one work of its composer.
+_KIND_WORDS = frozenset(
+    {
+         "symphony", "sinfonie", "symphonie", "sinfonia", "sinfonietta", "quartet", "quintet",
+         "sextet", "trio", "string", "strings", "sonata", "sonate", "sonatina", "concerto",
+         "konzert", "concert", "mass", "messe", "missa", "requiem", "suite", "overture", "ouverture",
+         "songs", "lieder", "piece", "pieces", "prelude", "preludes", "fugue", "fuga", "waltz",
+         "waltzes", "valse", "mazurka", "mazurkas", "polonaise", "nocturne", "nocturnes", "etude",
+         "etudes", "ballade", "scherzo", "impromptu", "rhapsody", "rhapsodie", "variations",
+         "fantasia", "fantasie", "fantaisie", "march", "marsch", "aria", "cantata", "kantate",
+         "motet", "psalm", "piano", "violin", "viola", "cello", "flute", "oboe", "clarinet", "horn",
+         "orchestra", "organ", "voice", "voices", "chorus", "choir", "duo", "duet", "romance",
+         "serenade", "minuet", "menuet", "dance", "dances", "barcarolle", "polka", "capriccio",
+         "toccata", "canon", "chorale", "hands", "solo", "major", "minor", "dur", "moll",
+    }
+)  # fmt: skip
 
 _KEY_EN = re.compile(r"\bin\s+([a-g])(?:[-\s]+(sharp|flat))?[-\s]+(major|minor)\b", re.I)
 _KEY_DE = re.compile(r"\b([a-h](?:is|es|s)?)-(dur|moll)\b", re.I)
@@ -372,9 +394,18 @@ def _voices(text: str) -> int | None:
 
 def title_words(core_title: str) -> frozenset[str]:
     """The words two wordings of one title share: ``core_title``'s, with
-    number words as digits and articles and prepositions dropped."""
-    words = (_NUMBER_WORDS.get(word, word) for word in core_title.split())
-    return frozenset(w for w in words if w not in _STOPWORDS and (len(w) > 1 or w.isdigit()))
+    number words as digits, and articles, prepositions and labels ("Opera
+    `Tosca`", "for piano") dropped."""
+    words = (_NUMBER_WORDS.get(word, word) for word in _FOR_PIANO.sub(" ", core_title).split())
+    return frozenset(
+        w for w in words if w not in _STOPWORDS and w not in _LABELS and (len(w) > 1 or w.isdigit())
+    )
+
+
+def names_a_work(words: frozenset[str]) -> bool:
+    """Whether ``title_words`` hold a word besides a number and the work's kind
+    and scoring: "Kreisleriana", "Planets", "English" in "3 English Dances"."""
+    return any(not w.isdigit() and w not in _KIND_WORDS for w in words)
 
 
 def extract_features(
