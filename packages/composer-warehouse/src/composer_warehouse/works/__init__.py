@@ -12,7 +12,7 @@ versions at the work they derive from.
 from __future__ import annotations
 
 import uuid
-from collections.abc import Iterable, Iterator
+from collections.abc import Collection, Iterable, Iterator
 from dataclasses import dataclass, field, replace
 
 from composer_models import Entity, Work, WorkIdentifier, WorkTitle
@@ -155,30 +155,63 @@ class WorkCandidates:
         return self.groups.setdefault(self.key(composer_id), [])
 
 
-def candidate_rows(session: Session) -> Iterator[tuple[uuid.UUID, uuid.UUID | None, WorkFeatures]]:
-    """Every work as ``(work id, composer id, features)``.
+# Ids per ``IN (...)`` list: well under SQLite's bound-parameter limit.
+_ID_CHUNK = 10_000
+
+
+def _chunks(ids: Collection[uuid.UUID]) -> Iterator[list[uuid.UUID]]:
+    ordered = sorted(ids)
+    for start in range(0, len(ordered), _ID_CHUNK):
+        yield ordered[start : start + _ID_CHUNK]
+
+
+def candidate_rows(
+    session: Session, work_ids: Collection[uuid.UUID] | None = None
+) -> Iterator[tuple[uuid.UUID, uuid.UUID | None, WorkFeatures]]:
+    """Every work as ``(work id, composer id, features)``, or only those in
+    ``work_ids``.
 
     The features are re-read from the canonical title *for its composer* (so a
     bare ``K. 550`` is Köchel again) and carry every identifier stored for the
     work -- the structured catalogue numbers and external ids its sources
     stated, which the title alone would lose on the next run.
     """
+    if work_ids is None:
+        yield from _candidate_rows(session, None)
+    else:
+        for chunk in _chunks(work_ids):
+            yield from _candidate_rows(session, chunk)
+
+
+def _candidate_rows(
+    session: Session, work_ids: list[uuid.UUID] | None
+) -> Iterator[tuple[uuid.UUID, uuid.UUID | None, WorkFeatures]]:
+    identifiers = select(WorkIdentifier.work_id, WorkIdentifier.scheme, WorkIdentifier.value)
+    works = select(
+        Work.id, Work.composer_entity_id, Work.canonical_title, Work.opus_number, Entity.label
+    ).outerjoin(Entity, Entity.id == Work.composer_entity_id)
+    if work_ids is not None:
+        identifiers = identifiers.where(WorkIdentifier.work_id.in_(work_ids))
+        works = works.where(Work.id.in_(work_ids))
+
     stored: dict[uuid.UUID, set[tuple[str, str]]] = {}
-    for work_id, scheme, value in session.execute(
-        select(WorkIdentifier.work_id, WorkIdentifier.scheme, WorkIdentifier.value)
-    ):
+    for work_id, scheme, value in session.execute(identifiers):
         stored.setdefault(work_id, set()).add((scheme, value))
 
-    for work_id, composer_id, title, opus_number, composer in session.execute(
-        select(
-            Work.id, Work.composer_entity_id, Work.canonical_title, Work.opus_number, Entity.label
-        ).outerjoin(Entity, Entity.id == Work.composer_entity_id)
-    ):
+    for work_id, composer_id, title, opus_number, composer in session.execute(works):
         features = with_identifiers(extract_features(title, composer=composer), stored.get(work_id, ()))
         if features.opus_number is None and opus_number is not None:
             # an opus a later mention brought (see remember_opus)
             features = replace(features, opus_number=opus_number)
         yield work_id, composer_id, features
+
+
+def works_by_composers(session: Session, composer_ids: Collection[uuid.UUID]) -> set[uuid.UUID]:
+    """The ids of the works filed under any of ``composer_ids``."""
+    found: set[uuid.UUID] = set()
+    for chunk in _chunks(composer_ids):
+        found.update(session.scalars(select(Work.id).where(Work.composer_entity_id.in_(chunk))))
+    return found
 
 
 def load_candidates(session: Session) -> WorkCandidates:
@@ -219,4 +252,5 @@ __all__ = [
     "score",
     "structured_catalogue",
     "with_identifiers",
+    "works_by_composers",
 ]

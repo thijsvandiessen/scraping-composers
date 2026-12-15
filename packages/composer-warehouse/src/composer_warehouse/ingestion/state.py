@@ -2,6 +2,11 @@
 
 All lookups the per-record loop needs are loaded up front so ingesting a
 record touches no queries; the caches are kept in sync as rows are added.
+
+The lookups that span every source (:class:`IngestCaches`) cost one scan of
+the entities and works tables, re-reading each work's title. A caller that
+ingests several sources back to back (``rebuild_silver``) loads them once and
+passes them to every run instead of paying that per source (#136).
 """
 
 import hashlib
@@ -23,7 +28,7 @@ from composer_models import (
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from ..works import WorkCandidates, load_candidates
+from ..works import Candidate, WorkCandidates, candidate_rows, load_candidates, works_by_composers
 
 
 def content_hash(*parts: str | None) -> str:
@@ -37,14 +42,88 @@ def content_hash(*parts: str | None) -> str:
 
 
 @dataclass
+class IngestCaches:
+    """The lookups an ingest run needs across all sources, kept in step with
+    the database as the run adds rows, so one load can serve several runs in a
+    row (see :func:`load_caches`).
+
+    The entity keys and premieres are updated as exactly what is written. A
+    work's candidate features are not: within a run they come from the mention
+    that created or extended it (raw catalogue fields included), while a fresh
+    load re-reads them from the stored title, composer label and identifiers.
+    So the run notes which works it touched and which entities it renamed, and
+    :meth:`sync` re-reads just those works before the next run, leaving the
+    caches as a fresh load would build them.
+    """
+
+    # (kind, dedup key) -> entity id
+    entities_by_key: dict[tuple[str, str], uuid.UUID]
+    # Candidate works grouped by canonical composer, so the matcher only
+    # compares within one composer's catalogue, however many entities that
+    # composer is filed under. Refreshed as works are created, or gain an
+    # identifier, during the run.
+    work_candidates: WorkCandidates
+    # work id -> the premiere date it carries, for works that carry one
+    work_premieres: dict[uuid.UUID, str]
+    # works whose candidate features the run created or extended
+    touched_works: set[uuid.UUID] = field(default_factory=set[uuid.UUID])
+    # entities whose label the run changed (their works read differently)
+    renamed_entities: set[uuid.UUID] = field(default_factory=set[uuid.UUID])
+    # set when a run fails: what it rolled back may still be cached
+    stale: bool = False
+
+    def sync(self, session: Session) -> None:
+        """Bring the caches up to date with what the last run wrote: re-read
+        the candidate features of the works it touched, as a fresh load would
+        read them, or, after a failed run, reload everything."""
+        if self.stale:
+            fresh = load_caches(session)
+            self.entities_by_key = fresh.entities_by_key
+            self.work_candidates = fresh.work_candidates
+            self.work_premieres = fresh.work_premieres
+            self.touched_works.clear()
+            self.renamed_entities.clear()
+            self.stale = False
+            return
+        work_ids = self.touched_works | works_by_composers(session, self.renamed_entities)
+        self.touched_works.clear()
+        self.renamed_entities.clear()
+        if not work_ids:
+            return
+        fresh = {
+            work_id: (composer_id, features)
+            for work_id, composer_id, features in candidate_rows(session, work_ids)
+        }
+        for key in {self.work_candidates.key(composer_id) for composer_id, _ in fresh.values()}:
+            group = self.work_candidates.groups.get(key, [])
+            for i, candidate in enumerate(group):
+                if candidate.work_id in fresh:
+                    group[i] = Candidate(candidate.work_id, fresh[candidate.work_id][1])
+
+
+def load_caches(session: Session) -> IngestCaches:
+    """The cross-source lookups, read from the database."""
+    return IngestCaches(
+        entities_by_key={
+            (kind, key): entity_id
+            for kind, key, entity_id in session.execute(select(Entity.kind, Entity.dedup_key, Entity.id))
+        },
+        work_candidates=load_candidates(session),
+        work_premieres={
+            work_id: date
+            for work_id, date in session.execute(select(Work.id, Work.premiere_date))
+            if date is not None
+        },
+    )
+
+
+@dataclass
 class IngestState:
     session: Session
     source: Source
     run: IngestRun
     # external_id -> (record id, entity id, content hash) for this source
     existing_records: dict[str, tuple[int, uuid.UUID | None, str]]
-    # (kind, dedup key) -> entity id, across all sources
-    entities_by_key: dict[tuple[str, str], uuid.UUID]
     # (subject, predicate, object, value, qualifiers) claims already stored for
     # this source; qualifiers in their stored (encoded) form
     existing_claims: set[tuple[uuid.UUID, str, uuid.UUID | None, str | None, str | None]]
@@ -52,11 +131,8 @@ class IngestState:
     existing_mentions: dict[str, tuple[int, str]]
     # (work id, title key) aliases already stored for this source
     existing_work_titles: set[tuple[uuid.UUID, str]]
-    # Candidate works grouped by canonical composer, so the matcher only
-    # compares within one composer's catalogue, however many entities that
-    # composer is filed under. Refreshed as works are created, or gain an
-    # identifier, during the run.
-    work_candidates: WorkCandidates
+    # The lookups across all sources; possibly shared with earlier runs.
+    caches: IngestCaches
     # (subject, predicate, object, value, qualifiers) claims of this source
     # already refused (see .validate), so a re-sighted record's refusal is
     # stored once
@@ -67,16 +143,25 @@ class IngestState:
     existing_work_identifiers: set[tuple[uuid.UUID, str, str]] = field(
         default_factory=set[tuple[uuid.UUID, str, str]]
     )
-    # work id -> the premiere date it carries, for works that carry one
-    work_premieres: dict[uuid.UUID, str] = field(default_factory=dict[uuid.UUID, str])
     seen: int = 0
     new: int = 0
     seen_entity_ids: set[uuid.UUID] = field(default_factory=set[uuid.UUID])
     edited_entity_ids: set[uuid.UUID] = field(default_factory=set[uuid.UUID])
 
 
-def load_state(session: Session, source: Source, run: IngestRun) -> IngestState:
-    """Preload existing keys so the per-record loop needs no queries."""
+def load_state(
+    session: Session, source: Source, run: IngestRun, caches: IngestCaches | None = None
+) -> IngestState:
+    """Preload existing keys so the per-record loop needs no queries.
+
+    ``caches`` are the cross-source lookups an earlier run in this session left
+    behind; they are brought up to date (or, after a failed run, reloaded)
+    rather than read again. Without them they are loaded here.
+    """
+    if caches is None:
+        caches = load_caches(session)
+    else:
+        caches.sync(session)
     existing_records = {
         ext: (rid, entity_id, content_hash(name, url, raw))
         for ext, rid, entity_id, name, url, raw in session.execute(
@@ -89,10 +174,6 @@ def load_state(session: Session, source: Source, run: IngestRun) -> IngestState:
                 EntityRecord.raw,
             ).where(EntityRecord.source_id == source.id)
         )
-    }
-    entities_by_key = {
-        (kind, key): entity_id
-        for kind, key, entity_id in session.execute(select(Entity.kind, Entity.dedup_key, Entity.id))
     }
     # Unpacked into plain tuples: the ingest adds tuples to these sets and
     # tests membership with them.
@@ -142,23 +223,15 @@ def load_state(session: Session, source: Source, run: IngestRun) -> IngestState:
             )
         )
     }
-    work_premieres: dict[uuid.UUID, str] = {
-        work_id: date
-        for work_id, date in session.execute(select(Work.id, Work.premiere_date))
-        if date is not None
-    }
-
     return IngestState(
         session=session,
         source=source,
         run=run,
         existing_records=existing_records,
-        entities_by_key=entities_by_key,
         existing_claims=existing_claims,
         existing_mentions=existing_mentions,
         existing_work_titles=existing_work_titles,
-        work_candidates=load_candidates(session),
         existing_rejections=existing_rejections,
         existing_work_identifiers=existing_work_identifiers,
-        work_premieres=work_premieres,
+        caches=caches,
     )

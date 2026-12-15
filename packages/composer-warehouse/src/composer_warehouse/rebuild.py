@@ -50,7 +50,7 @@ from sqlalchemy.orm import Session
 
 from .build import BuildTarget, Phases, build_target, run_build
 from .derived import refresh_derived
-from .ingestion import ingest_documents, new_work
+from .ingestion import ingest_documents, load_caches, new_work
 from .persons import dedupe_persons
 from .works import add_alias, extract_features
 
@@ -291,11 +291,14 @@ def _replay(engine: Engine, plan: _Replay) -> RebuildStats:
     factory = init_db(engine)
     with factory() as session:
         replayed = seen = new = 0
+        # Loaded once for every source (empty here, as silver starts empty),
+        # not once per source (#136).
+        caches = load_caches(session)
         for name, run_ids in sources:
             log.info("replaying %s: %d run(s) %s", name, len(run_ids), ", ".join(run_ids))
             records = iter_all_from_bucket(name, run_ids, bucket)
             with phases.phase(f"load.{name}"):
-                run = ingest_documents(session, name, base_url_for(name), records)
+                run = ingest_documents(session, name, base_url_for(name), records, caches)
             if run.status != "completed":
                 raise RuntimeError(f"replaying {name} ({', '.join(run_ids)}) failed: {run.error}")
             replayed += 1

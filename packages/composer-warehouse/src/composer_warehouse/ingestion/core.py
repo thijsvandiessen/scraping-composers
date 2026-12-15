@@ -34,7 +34,7 @@ from .mentions import (
     ingest_mention,
     resolve_mention,
 )
-from .state import IngestState, content_hash, load_state
+from .state import IngestCaches, IngestState, content_hash, load_state
 from .validate import check_claims
 
 log = logging.getLogger(__name__)
@@ -79,7 +79,7 @@ def _ingest_work_mention(state: IngestState, item: WorkMentionDocument, now: dat
             composer_id: uuid.UUID | None = None
             if item.composer and not is_placeholder_person(item.composer):
                 composer_id = get_or_create_entity(
-                    state.session, state.entities_by_key, "person", item.composer
+                    state.session, state.caches.entities_by_key, "person", item.composer
                 )
                 state.seen_entity_ids.add(composer_id)
 
@@ -137,7 +137,7 @@ def _add_record_claims(
         object_id = (
             get_or_create_entity(
                 state.session,
-                state.entities_by_key,
+                state.caches.entities_by_key,
                 claim.object_kind,
                 claim.object_label,
                 claim.object_wikidata_id,
@@ -186,7 +186,9 @@ def _create_entity_record(state: IngestState, record: EntityDocument) -> None:
     entity_id = (
         None
         if record.kind == "person" and is_placeholder_person(record.name)
-        else get_or_create_entity(state.session, state.entities_by_key, record.kind, record.name, wikidata_id)
+        else get_or_create_entity(
+            state.session, state.caches.entities_by_key, record.kind, record.name, wikidata_id
+        )
     )
     raw_json = json.dumps(record.raw, ensure_ascii=False)
     db_record = EntityRecord(
@@ -243,6 +245,7 @@ def _ingest_entity_record(state: IngestState, record: EntityDocument, now: datet
             )
             state.session.execute(update(Entity).where(Entity.id == existing_entity_id).values(**renamed))
             state.edited_entity_ids.add(existing_entity_id)
+            state.caches.renamed_entities.add(existing_entity_id)
     state.session.execute(update(EntityRecord).where(EntityRecord.id == existing_id).values(**values))
     if existing_entity_id is not None:
         state.seen_entity_ids.add(existing_entity_id)
@@ -262,12 +265,17 @@ def run_ingest_records(
     source: Source,
     run: IngestRun,
     records_iter: Iterator[EntityDocument | WorkMentionDocument],
+    caches: IngestCaches | None = None,
 ) -> tuple[int, int]:
     """Core ingest loop driven by execute_run / ingest_documents.
 
+    ``caches`` are cross-source lookups shared with earlier runs in this
+    session (see :func:`~.state.load_state`); they are marked stale if the run
+    fails, so the next run reloads them.
+
     Returns (records_seen, records_new).
     """
-    state = load_state(session, source, run)
+    state = load_state(session, source, run, caches)
     try:
         for item in records_iter:
             state.seen += 1
@@ -279,6 +287,7 @@ def run_ingest_records(
             if state.seen % COMMIT_BATCH == 0:
                 _flush_batch(state, now)
     except Exception as exc:
+        state.caches.stale = True
         try:
             flush_entity_timestamps(session, state.seen_entity_ids, state.edited_entity_ids, utcnow())
             session.commit()
