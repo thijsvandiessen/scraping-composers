@@ -33,7 +33,8 @@ Put it in one bucket:
   bumps auto-merge (`.github/workflows/dependabot-auto-merge.yml`), so say
   what blocked it: a failing check (with the root cause from its log), a
   conflict, or a major bump that needs a human. Also read the `dependabot`
-  job on every bump PR, whatever its age: if it failed, auto-merge was never
+  job on every open bump PR, whatever its age (with none open, skip this
+  and the batch check below; merged bumps already got through): if it failed, auto-merge was never
   enabled and the PR won't merge itself even once CI is green. If all bump PRs
   share the failure, name it once (e.g. "Auto merge is not allowed for this
   repository", a repo setting) instead of per PR. If only some failed, check
@@ -82,10 +83,13 @@ Dependabot handles updates (`.github/dependabot.yml`).
   the same vulnerable version.
 - For each advisory or alert: package, advisory id, severity, fixed version,
   the lockfile, and whether an open Dependabot PR already bumps it.
-  For a transitive one with no PR, check whether the parent's latest release
-  allows the fixed version (`npm view <parent>@latest dependencies`): if not,
-  say so, as the only fixes are waiting for upstream or a `pnpm.overrides`
-  pin across a major.
+  For a transitive one with no PR, first check whether the parent version
+  the lockfile already pins allows the fixed version
+  (`npm view <parent>@<locked> dependencies`): if it does, the fix is just a
+  lockfile refresh (`pnpm update <package>`), so say that. Otherwise check
+  whether the parent's latest release allows it (`npm view <parent>@latest
+  dependencies`): if not, say so, as the only fixes are waiting for upstream
+  or a `pnpm.overrides` pin across a major.
 - List any bump PR closed without merging in the past week. One Dependabot
   closed with "Superseded by #<n>" goes in #<n>'s line, not its own. One it
   closed as "no longer updatable" leaves the manifest on the old version
@@ -122,7 +126,9 @@ or `file:line`):
 - **Obsolete**: the code or premise is gone or replaced.
 - **Still needed**: nothing landed yet; give the first step.
 
-If unsure, call it still needed.
+If unsure, call it still needed. An issue blocked on an upstream release
+whose blocker has since lifted is still needed, not obsolete: say
+"unblocked" and name the release, since that is the one to act on first.
 
 ## 4. Self-review
 
