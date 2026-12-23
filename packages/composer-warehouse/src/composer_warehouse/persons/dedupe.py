@@ -14,7 +14,8 @@ single hop to a cluster canonical and never a link in a chain.
 The pairwise pass is preceded by an anchor pass (:mod:`authority`, #205): a
 record whose names hit exactly one Wikidata item's label or alias is scored
 against that item first. One whose names hit several items is narrowed by its
-dates (an item from another lifetime is ruled out); if several still fit it is
+dates (an item from another lifetime is ruled out, and one whose birth and
+death years it shares is chosen); if several still fit it is
 held back from every machine link, since picking one namesake would be a guess. The pairwise
 pass still runs over everything, for the records no item names.
 
@@ -105,6 +106,8 @@ class _DedupeState:
     anchor_queued: int = 0
     # records whose names hit several Wikidata items: no machine link may stand
     held: frozenset[uuid.UUID] = frozenset()
+    # records whose dates confirm one of those items: no link to another may stand
+    chosen: dict[uuid.UUID, str] = field(default_factory=dict[uuid.UUID, str])
 
 
 def _record_decision(
@@ -340,6 +343,21 @@ def _held_back(
     return _rival_authorities(record, others)
 
 
+def _namesake_links(
+    state: _DedupeState, entity_id: uuid.UUID, links: list[PersonMatch], by_id: dict[uuid.UUID, PersonRecord]
+) -> list[PersonMatch]:
+    """The links of ``entity_id`` to a Wikidata item other than the one its dates confirm."""
+    qid = state.chosen.get(entity_id)
+    if qid is None:
+        return []
+    found: list[PersonMatch] = []
+    for row in links:
+        other = by_id.get(row.canonical_entity_id if row.entity_id == entity_id else row.entity_id)
+        if other is not None and other.wikidata_ids and qid not in other.wikidata_ids:
+            found.append(row)
+    return found
+
+
 def _count_demotion(state: _DedupeState, key: tuple[uuid.UUID, uuid.UUID]) -> None:
     """Move a demoted link from this pass's link counts to its review count."""
     if key in state.anchored and key in state.linked:
@@ -368,6 +386,9 @@ def _demote_ambiguous_links(state: _DedupeState, records: list[PersonRecord]) ->
     The same goes for a record whose names alone hit several Wikidata items
     (``state.held``, #205), whatever its links happen to reach: a link to one
     of them, or to a spelling linked to one, is that same guess.
+
+    A record whose dates confirm one of those items (``state.chosen``) has only
+    its links to the *other* items queued; the rest are then judged as usual.
     """
     by_id = {record.entity_id: record for record in records}
     rows = list(state.session.scalars(select(PersonMatch).where(PersonMatch.status == "auto_linked")))
@@ -377,8 +398,11 @@ def _demote_ambiguous_links(state: _DedupeState, records: list[PersonRecord]) ->
         partners.setdefault(row.canonical_entity_id, []).append(row)
     demoted: set[int] = set()
     for entity_id, links in partners.items():
-        if _held_back(state, entity_id, links, by_id):
-            demoted.update(row.id for row in links)
+        namesakes = _namesake_links(state, entity_id, links, by_id)
+        demoted.update(row.id for row in namesakes)
+        rest = [row for row in links if row not in namesakes]
+        if _held_back(state, entity_id, rest, by_id):
+            demoted.update(row.id for row in rest)
     for row in rows:
         if row.id in demoted:
             row.status = "needs_review"
@@ -474,6 +498,7 @@ def dedupe_persons(session: Session) -> DedupeResult:
 
     candidates = authority_candidates(records)
     state.held = frozenset(candidates.ambiguous)
+    state.chosen = candidates.chosen
     for record, anchor, _qid in candidates.pairs:
         _decide_pair(state, record, anchor, anchor=True)
     log.info(

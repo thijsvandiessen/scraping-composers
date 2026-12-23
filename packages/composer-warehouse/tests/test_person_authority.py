@@ -3,11 +3,13 @@
 import uuid
 from dataclasses import replace
 
+import pytest
 from composer_models import Entity, PersonMatch
 from composer_schema import EntityDocument, SourceClaim
 from composer_warehouse.persons import AuthorityIndex, dedupe_persons, load_records, parse_name
 from composer_warehouse.persons.authority import authority_candidates, name_keys
 from composer_warehouse.persons.corpus import PersonRecord, printed_name
+from composer_warehouse.persons.match import AUTO_THRESHOLD
 from composer_warehouse.testing import FakeSource, ingest_source, person
 from sqlalchemy import select
 from sqlalchemy.orm import Session
@@ -188,6 +190,113 @@ def test_a_record_every_item_is_ruled_out_of_names_none() -> None:
     found = authority_candidates([*items, record])
 
     assert (found.ambiguous, found.pairs, found.unmatched, found.dated) == ({}, [], 1, 0)
+
+
+def _bachs() -> list[EntityDocument]:
+    """The composer, and the empty item Wikidata keeps under the same name."""
+    return [
+        _wikidata("Johann Sebastian Bach", "Q1339", *_dates("1685-03-31", "1750-07-28")),
+        _wikidata("Johann Sebastian Bach", "Q638391"),
+    ]
+
+
+def test_sharing_both_years_with_one_item_chooses_it(session: Session) -> None:
+    """An undated namesake can't be ruled out, but it must not hold back a
+    record that lived exactly the other item's years."""
+    _ingest(session, *_bachs(), *_crowd())
+    _ingest(session, person("Bach, Johann Sebastian", *_dates("1685", "1750")), name="other")
+    result = dedupe_persons(session)
+
+    assert (result.anchor.ambiguous, result.anchor.dated, result.anchor.linked) == (0, 1, 1)
+    record = _by_label(session)["Bach, Johann Sebastian"]
+    canonical = session.get(Entity, record.canonical_entity_id)
+    assert canonical is not None
+    assert {r.external_id for r in canonical.records} == {"Q1339"}
+
+
+def test_a_link_to_the_item_not_chosen_is_queued(session: Session) -> None:
+    """A namesake born the same year, whose death Wikidata doesn't give, clears
+    the auto threshold too. That link alone goes to review; the chosen item's
+    stands."""
+    _ingest(
+        session,
+        _wikidata("Zebulon Quillfeather", "Q1", *_dates("1685", "1750")),
+        _wikidata("Zebulon Quillfeather", "Q2", *_dates("1685")),
+        *_crowd(),
+    )
+    _ingest(session, person("Quillfeather, Zebulon", *_dates("1685", "1750")), name="other")
+    dedupe_persons(session)
+
+    record = _by_label(session)["Quillfeather, Zebulon"]
+    status: dict[str, str] = {}
+    for match in session.scalars(select(PersonMatch)):
+        pair = {match.entity_id, match.canonical_entity_id}
+        if record.id in pair:
+            (other,) = pair - {record.id}
+            item = session.get(Entity, other)
+            assert item is not None
+            status[item.dedup_key.rpartition("|")[2]] = match.status
+            if item.dedup_key.endswith("|Q2"):
+                assert match.score >= AUTO_THRESHOLD, "the namesake never linked, so nothing is tested"
+    assert status == {"Q1": "auto_linked", "Q2": "needs_review"}
+
+
+def test_an_item_left_over_does_not_refuse_another(session: Session) -> None:
+    """Thomas Butler (1861-1915) is T. O'Brien Butler. His dates rule out one
+    of the two items named Thomas Butler and leave the other only because it is
+    undated, which must not cost him the item that does share his years."""
+    _ingest(
+        session,
+        _wikidata("Thomas Quillfeather", "Q1", *_dates("1755", "1823")),
+        _wikidata("Thomas Quillfeather", "Q2"),
+        _wikidata("Thomas O'Brien Quillfeather", "Q3", *_dates("1861", "1915")),
+        *_crowd(),
+    )
+    _ingest(session, person("Quillfeather, Thomas", *_dates("1861", "1915")), name="other")
+    result = dedupe_persons(session)
+
+    assert result.anchor.dated == 1
+    record = _by_label(session)["Quillfeather, Thomas"]
+    canonical = session.get(Entity, record.canonical_entity_id)
+    assert canonical is not None
+    assert {r.external_id for r in canonical.records} == {"Q3"}
+
+
+def _lived(record: PersonRecord, born: int | None, died: int | None, *, backed: bool = True) -> PersonRecord:
+    sources = frozenset({1} if backed else ())
+    return replace(
+        record,
+        birth_year=born,
+        death_year=died,
+        birth_years=frozenset({born} if born else ()),
+        death_years=frozenset({died} if died else ()),
+        birth_sources=sources,
+        death_sources=sources,
+    )
+
+
+@pytest.mark.parametrize(
+    ("record", "namesake"),
+    [
+        pytest.param((1685, None, True), (None, None), id="only the birth year is shared"),
+        pytest.param((1685, 1751, True), (None, None), id="the death year is one off"),
+        pytest.param((1685, 1750, False), (None, None), id="only a low-trust source dates it"),
+        pytest.param((1685, 1750, True), (1685, 1750), id="two items share both years"),
+    ],
+)
+def test_weaker_agreement_leaves_the_name_ambiguous(
+    record: tuple[int, int | None, bool], namesake: tuple[int | None, int | None]
+) -> None:
+    born, died, backed = record
+    items = [
+        _lived(_record("Johann Sebastian Bach", qid="Q1339"), 1685, 1750),
+        _lived(_record("Johann Sebastian Bach", qid="Q638391"), *namesake),
+    ]
+    bach = _lived(_record("Bach, Johann Sebastian"), born, died, backed=backed)
+    found = authority_candidates([*items, bach])
+
+    assert found.ambiguous == {bach.entity_id: frozenset({"Q1339", "Q638391"})}
+    assert (found.pairs, found.chosen) == ([], {})
 
 
 def test_the_report_splits_authority_pairwise_and_unresolved(session: Session) -> None:

@@ -26,6 +26,12 @@ only narrow the candidates on a conflict, never on a near miss: the composer
 (1932) and the guitarist (1941) are nine years apart, within what sources
 disagree on for one man, so a record born in 1932 still names both.
 
+Agreement on *both* years is stronger than a near miss is weak: if a trusted
+source gives the record exactly the birth and death year of one item, and of
+no other, it is that item (:func:`dates_confirm`). Otherwise an empty item that
+happens to share the name ("Johann Sebastian Bach", Q638391, no dates) would
+hold back the Bach born in 1685 and dead in 1750 that every source agrees on.
+
 The lookup is exact equality on the parsed surname and given names, which keeps
 it conservative: word order and particles don't matter ("Beethoven, Ludwig van"
 is "Ludwig van Beethoven"), but initials, nicknames and misspellings are left
@@ -39,7 +45,7 @@ from __future__ import annotations
 import uuid
 from collections import defaultdict
 from collections.abc import Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 from .compare import YearLevel, year_level
 from .corpus import PersonRecord
@@ -111,6 +117,35 @@ def dates_rule_out(record: PersonRecord, item: PersonRecord) -> bool:
     )
 
 
+def dates_confirm(record: PersonRecord, item: PersonRecord) -> bool:
+    """Whether ``record`` lived exactly ``item``'s years, birth and death.
+
+    A record dated only by low-trust sources (``birth_sources`` or
+    ``death_sources`` empty) confirms nothing. One shared year is not enough:
+    two namesakes born in the same year are common, sharing both is not.
+    """
+    return (
+        bool(record.birth_sources and record.death_sources)
+        and year_level(record.birth_year, item.birth_year) is YearLevel.EXACT
+        and year_level(record.death_year, item.death_year) is YearLevel.EXACT
+    )
+
+
+def _fitting(
+    record: PersonRecord, named: frozenset[str], index: AuthorityIndex
+) -> tuple[frozenset[str], bool]:
+    """The items of ``named`` that ``record``'s dates leave, and whether they
+    confirm one: the item whose birth and death years it shares, if there is
+    exactly one, or else every item the dates don't rule out."""
+    left = frozenset(
+        qid for qid in named if not all(dates_rule_out(record, item) for item in index.entities[qid])
+    )
+    confirmed = frozenset(
+        qid for qid in left if any(dates_confirm(record, item) for item in index.entities[qid])
+    )
+    return (confirmed, True) if len(confirmed) == 1 else (left, False)
+
+
 @dataclass(frozen=True)
 class AuthorityCandidates:
     """What the lookup found for the records without a QID."""
@@ -120,12 +155,16 @@ class AuthorityCandidates:
     ambiguous: dict[uuid.UUID, frozenset[str]]
     """Records that hit several QIDs, with the QIDs they hit."""
     resolved: int
-    """How many records hit exactly one QID (after dates ruled the others out)."""
+    """How many records hit exactly one QID (after dates singled one out)."""
     unmatched: int
     """How many records hit none."""
     dated: int = 0
-    """Of ``resolved``, how many named several QIDs until their dates ruled
-    all but one out."""
+    """Of ``resolved``, how many named several QIDs until their dates singled
+    one out."""
+    chosen: dict[uuid.UUID, str] = field(default_factory=dict[uuid.UUID, str])
+    """Of the ``dated`` records, those whose dates confirmed the QID
+    (:func:`dates_confirm`) rather than only ruling the others out: an item left
+    over that way may be undated itself, so it is no reason to refuse another."""
 
 
 def authority_candidates(records: Sequence[PersonRecord]) -> AuthorityCandidates:
@@ -133,17 +172,13 @@ def authority_candidates(records: Sequence[PersonRecord]) -> AuthorityCandidates
     index = AuthorityIndex.build(records)
     pairs: list[tuple[PersonRecord, PersonRecord, str]] = []
     ambiguous: dict[uuid.UUID, frozenset[str]] = {}
+    chosen: dict[uuid.UUID, str] = {}
     resolved = unmatched = dated = 0
     for record in records:
         if record.wikidata_ids:
             continue
         named = index.lookup(record)
-        qids = named
-        if len(named) > 1:
-            qids = frozenset(
-                qid for qid in named if not all(dates_rule_out(record, item) for item in index.entities[qid])
-            )
-            dated += len(qids) == 1
+        qids, confirmed = _fitting(record, named, index) if len(named) > 1 else (named, False)
         if not qids:
             unmatched += 1
         elif len(qids) > 1:
@@ -151,9 +186,17 @@ def authority_candidates(records: Sequence[PersonRecord]) -> AuthorityCandidates
         else:
             resolved += 1
             (qid,) = qids
+            dated += len(named) > 1
+            if confirmed:
+                chosen[record.entity_id] = qid
             pairs.extend((record, anchor, qid) for anchor in index.entities[qid])
     return AuthorityCandidates(
-        pairs=pairs, ambiguous=ambiguous, resolved=resolved, unmatched=unmatched, dated=dated
+        pairs=pairs,
+        ambiguous=ambiguous,
+        resolved=resolved,
+        unmatched=unmatched,
+        dated=dated,
+        chosen=chosen,
     )
 
 
