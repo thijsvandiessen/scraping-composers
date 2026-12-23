@@ -146,14 +146,32 @@ def test_year_precision_negative_year_keeps_its_sign() -> None:
     assert SourceClaim("born_on", value="-0550") in record.claims
 
 
+def test_dates_vaguer_than_a_year_are_left_out() -> None:
+    # Wikidata writes "20th century" as 2000 with precision 7; the composer was not born in 2000
+    (record,) = _records_from_rows(
+        [
+            row(
+                "Q13",
+                "Century Only",
+                birth="2000-01-01T00:00:00Z",
+                birthPrecision="7",
+                death="1987-01-01T00:00:00Z",
+                deathPrecision="9",
+            )
+        ]
+    )
+    assert not [claim for claim in record.claims if claim.predicate == "born_on"]
+    assert SourceClaim("died_on", value="1987") in record.claims
+
+
 @pytest.mark.parametrize(
     "value,precision,expected",
     [
         ("1756-01-27T00:00:00Z", "11", "1756-01-27"),  # day
         ("1810-03-01T00:00:00Z", "10", "1810-03"),  # month
         ("1756-01-01T00:00:00Z", "9", "1756"),  # year
-        ("1700-01-01T00:00:00Z", "8", "1700"),  # decade -> coarse, rendered as the year
-        ("1700-01-01T00:00:00Z", "7", "1700"),  # century -> coarse, rendered as the year
+        ("1700-01-01T00:00:00Z", "8", None),  # decade -> too vague for a year
+        ("1700-01-01T00:00:00Z", "7", None),  # century -> too vague for a year
         ("-0550-01-01T00:00:00Z", "9", "-0550"),  # BCE keeps its sign
         ("1756-01-27T00:00:00Z", None, "1756-01-27"),  # missing precision -> assume full
         ("1756-01-27T00:00:00Z", "garbage", "1756-01-27"),  # unparseable precision -> assume full
@@ -165,7 +183,7 @@ def test_year_precision_negative_year_keeps_its_sign() -> None:
         ),
     ],
 )
-def test_format_time(value: str, precision: str | None, expected: str) -> None:
+def test_format_time(value: str, precision: str | None, expected: str | None) -> None:
     assert _format_time(value, precision) == expected
 
 
