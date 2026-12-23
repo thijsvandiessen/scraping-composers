@@ -3,6 +3,7 @@
 from datetime import UTC, datetime
 from pathlib import Path
 
+import pytest
 from composer_gold import (
     DEFAULT_RULE1_CONFIG_PATH,
     PersonRule1Config,
@@ -534,6 +535,29 @@ def test_sitelink_threshold_promotes_significant_person(session: Session, tmp_pa
         assert sitelink.value == "200"
     assert stats.persons_promoted_by_sitelinks == 1
     assert stats.persons_kept == 2  # Beethoven (evidence) + Famous (sitelinks)
+
+
+@pytest.mark.parametrize("elsewhere", [False, True])
+def test_a_famous_namesake_is_not_promoted_by_sitelinks(
+    session: Session, tmp_path: Path, elsewhere: bool
+) -> None:
+    """Being found by the namesake lookup is no evidence; another source's record is."""
+    _seed_sitelink_silver(session)
+    qid = {"external_id": "Q1", "url": "https://www.wikidata.org/wiki/Q1"}
+    star = person("Robin Star", SourceClaim("sitelink_count", value="200"), **qid)
+    ingest_source(session, FakeSource(name="wikidata_performers", records=(star,)))
+    if elsewhere:
+        ingest_source(session, FakeSource(name="wikidata", records=(person("Robin Star", **qid),)))
+    gold_path = tmp_path / "gold.db"
+    promote(
+        session,
+        _url(gold_path),
+        PromoteConfig(rule1=Rule1Config(persons=PersonRule1Config(min_sitelinks=100))),
+    )
+    with _gold_session(gold_path) as gold:
+        labels = {e.label for e in gold.scalars(select(Entity))}
+    assert "Unperformed Famous" in labels
+    assert ("Robin Star" in labels) is elsewhere
 
 
 def test_sitelink_threshold_below_count_drops_person(session: Session, tmp_path: Path) -> None:

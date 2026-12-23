@@ -5,6 +5,7 @@ extract-cache.db*
 tmp_alembic.db*
 page-cache.db*
 pipeline-runs.ndjson
+performer-names.txt
 raw-data/
 scripts/
 crawl_configs.json

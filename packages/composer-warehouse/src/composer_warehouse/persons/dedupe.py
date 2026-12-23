@@ -15,13 +15,13 @@ The pairwise pass is preceded by an anchor pass (:mod:`authority`, #205): a
 record whose names hit exactly one Wikidata item's label or alias is scored
 against that item first. One whose names hit several items is narrowed by its
 dates (an item from another lifetime is ruled out, and one whose birth and
-death years it shares is chosen) and by what it conducted; if several still fit it is
+death years it shares is chosen) and by what it performed; if several still fit it is
 held back from every machine link, since picking one namesake would be a guess. The pairwise
 pass still runs over everything, for the records no item names.
 
-A record that is mostly a conductor is linked to a conductor of exactly its
-name below the auto threshold too, when that item was alive at every concert it
-conducted (:mod:`performing`).
+A record is linked to an item of exactly its name below the auto threshold too,
+when that item does what the record is credited with (conducts, or plays the same
+instrument) and was alive at every concert (:mod:`performing`).
 
 Before clustering, :mod:`catalogues` adds the links the names alone cannot make: two
 compatible entities holding the same number in one composer's catalogue (the
@@ -59,14 +59,14 @@ from .constraints import Constraints, authorities_in_conflict, authority_constra
 from .corpus import PersonRecord, build_corpus, candidate_pairs, load_records
 from .extract import PersonName
 from .match import REVIEW_THRESHOLD, PersonScorer, classify, default_model
-from .performing import CONDUCTOR, CreditFit, load_performing
+from .performing import CreditFit, Performing, load_performing
 
 log = logging.getLogger(__name__)
 
 COMMIT_BATCH = 1000
 
-CONDUCTOR_SCORE = 0.99
-"""The score of a link made on what the record conducted: a verdict, not a
+CREDIT_SCORE = 0.99
+"""The score of a link made on what the record performed: a verdict, not a
 posterior. The weakest an auto-link can carry, so any the model is surer of is
 clustered first."""
 
@@ -114,8 +114,8 @@ class _DedupeState:
     anchored: set[tuple[uuid.UUID, uuid.UUID]] = field(default_factory=set[tuple[uuid.UUID, uuid.UUID]])
     anchor_linked: int = 0
     anchor_queued: int = 0
-    # links made on what the record conducted (counted in auto too)
-    conductor: int = 0
+    # links made on what the record performed (counted in auto too)
+    performed: int = 0
     # records whose names hit several Wikidata items: no machine link may stand
     held: frozenset[uuid.UUID] = frozenset()
     # records whose dates or concerts confirm one of those items: no link to another may stand
@@ -164,8 +164,8 @@ def _record_decision(
         state.session.commit()
 
 
-def _conductor_link(fit: CreditFit, value: float, method: str) -> bool:
-    """Whether conducting settles a pair the model left below the auto threshold.
+def _credit_link(fit: CreditFit, value: float, method: str) -> bool:
+    """Whether their credits settle a pair the model left below the auto threshold.
 
     Only for exactly the same name and years that don't disagree. Concerts
     within the item's lifetime are enough by themselves, however common the
@@ -184,19 +184,24 @@ def _decide_pair(
     b: PersonRecord,
     *,
     anchor: bool = False,
-    fit: CreditFit = CreditFit.NONE,
+    performing: Performing | None = None,
 ) -> None:
     """Score one pair and record the decision (link, queue for review, or skip).
 
-    ``fit`` is how what ``a`` conducted fits the item ``b`` (anchor pairs only).
+    With ``performing``, what ``a`` performed counts towards the item ``b``
+    (anchor pairs only).
     """
     if (a.entity_id, b.entity_id) in state.decided or (b.entity_id, a.entity_id) in state.decided:
         return
     value, method = state.scorer.score(a.profile(), b.profile())
     status = classify(value, method)
-    if status != "auto_linked" and _conductor_link(fit, value, method):
-        value, method, status = CONDUCTOR_SCORE, f"{CONDUCTOR}+{method}", "auto_linked"
-        state.conductor += 1
+    if (
+        performing is not None
+        and status != "auto_linked"
+        and _credit_link(performing.fit(a, b), value, method)
+    ):
+        value, method, status = CREDIT_SCORE, f"{performing.role(a)}+{method}", "auto_linked"
+        state.performed += 1
     if status == "distinct":
         return
     _record_decision(state, a, b, (value, method, status), anchor=anchor)
@@ -545,13 +550,13 @@ def dedupe_persons(session: Session) -> DedupeResult:
     state.held = frozenset(candidates.ambiguous)
     state.chosen = candidates.chosen
     for record, anchor, _qid in candidates.pairs:
-        _decide_pair(state, record, anchor, anchor=True, fit=performing.fit(record, anchor))
+        _decide_pair(state, record, anchor, anchor=True, performing=performing)
     log.info(
-        "anchor pass: %d record(s) name one wikidata item (%d of them by dates, %d by what they conducted), "
+        "anchor pass: %d record(s) name one wikidata item (%d of them by dates, %d by what they performed), "
         "%d several, %d none",
         candidates.resolved,
         candidates.dated,
-        candidates.conducted,
+        candidates.performed,
         len(candidates.ambiguous),
         candidates.unmatched,
     )
@@ -568,15 +573,15 @@ def dedupe_persons(session: Session) -> DedupeResult:
         queued=state.anchor_queued,
         ambiguous=len(candidates.ambiguous),
         dated=candidates.dated,
-        conductor=state.conductor,
+        performed=state.performed,
         unmatched=candidates.unmatched,
         resolution=resolution(records, partition.clustering.clusters),
     )
     log.info(
-        "anchored %d link(s) on wikidata (%d by what they conducted; %d queued, %d record(s) ambiguous); "
+        "anchored %d link(s) on wikidata (%d by what they performed; %d queued, %d record(s) ambiguous); "
         "without a QID: %d resolved to an item, %d pairwise only, %d unresolved",
         anchor.linked,
-        anchor.conductor,
+        anchor.performed,
         anchor.queued,
         anchor.ambiguous,
         anchor.resolution.authority,

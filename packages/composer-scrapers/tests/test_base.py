@@ -137,7 +137,7 @@ WIKIDATA_SOURCES = sorted(name for name in REGISTRY if name.startswith("wikidata
 
 
 def test_every_wikidata_source_is_covered() -> None:
-    assert len(WIKIDATA_SOURCES) == 7
+    assert len(WIKIDATA_SOURCES) == 8
 
 
 @pytest.mark.parametrize("source", WIKIDATA_SOURCES)
