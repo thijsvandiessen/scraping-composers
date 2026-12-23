@@ -300,7 +300,11 @@ the gap **non-destructively**:
   method `authority+<levels>`. One whose names hit several items first drops
   those its own dates put in another lifetime (a birth or death year more than
   a decade from every one the item carries), so "Alexander Varlamov, born 1904"
-  anchors to the 1904 item, not the 1801 one. One that still names several (two
+  anchors to the 1904 item, not the 1801 one. If exactly one item shares both
+  its birth and its death year, as a trusted source gives them, that item is
+  chosen: an empty Wikidata item also called "Johann Sebastian Bach" does not
+  hold back the Bach of 1685–1750. A link to one of the items not chosen goes
+  to review. One that still names several (two
   John Williamses, born 1932 and 1941) is held back: every machine link it has,
   anchored or pairwise, goes to review. The pairwise pass below still runs over every record, for
   the names no item carries. `dedupe-persons` reports the anchored links, the
@@ -602,7 +606,7 @@ factories) come from `composer_warehouse.testing`.
 | `test_fellegi_sunter.py` | The linkage engine: weights as log2 Bayes factors, term frequency, the prior estimate, supervised fitting, JSON round-trip. |
 | `test_person_low_trust.py` | A low-trust source (`harant`) in the person model: its year dropped beside another source's, read alone but backing nothing, not counted as a source when choosing a canonical record, and never making dates corroborated. |
 | `test_person_matching.py` | Scoring and classifying a pair with the shipped model: dates, generations, rare surnames, aliases, cut-points, and a bare surname scoring as evidence but never auto-linking (#202). |
-| `test_person_authority.py` | Anchoring on Wikidata (#205): index keys ignoring word order and particles but not initials, no lookup on a bare surname, an item found by alias and by a reversed reading, a name two items hold finding both; a spelling anchored to its one item, an anchor the model scores as distinct left unlinked, a name held by two items (John Williams) staying unlinked when its date is only near one of them, dates from another lifetime ruling an item out (Alexander Varlamov 1801 vs 1904) and a record every item is ruled out of naming none, and the authority / pairwise / unresolved report. |
+| `test_person_authority.py` | Anchoring on Wikidata (#205): index keys ignoring word order and particles but not initials, no lookup on a bare surname, an item found by alias and by a reversed reading, a name two items hold finding both; a spelling anchored to its one item, an anchor the model scores as distinct left unlinked, a name held by two items (John Williams) staying unlinked when its date is only near one of them, dates from another lifetime ruling an item out (Alexander Varlamov 1801 vs 1904) a record every item is ruled out of naming none, an item chosen because it shares both years (Bach beside an undated namesake), a link to the item not chosen queued, an undated item merely left over (Thomas Butler) not costing a record the one that shares its years, and one shared year, a year one off, low-trust dates or two items with the same years choosing nothing, and the authority / pairwise / unresolved report. |
 | `test_person_constraints.py` | Cannot-links from distinct QIDs and MusicBrainz ids, and when corroboration discharges them. |
 | `test_person_cluster.py` | Turning scored pairs into clusters: chains, cannot-links (also transitive), edge-order independence. |
 | `test_dedupe_persons.py` | The `dedupe-persons` pass over a warehouse: auto-link vs review, `--reset`, clusters and canonicals (an authority-anchored member over a fuller name, then more sources over a fuller name, #379), reviewer decisions, QID twins, and a namesake family (Johann Strauss I/II/III) never collapsed onto one member by a bare or undated record (#202). |
