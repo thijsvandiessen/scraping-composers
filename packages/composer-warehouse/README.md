@@ -308,8 +308,27 @@ the gap **non-destructively**:
   John Williamses, born 1932 and 1941) is held back: every machine link it has,
   anchored or pairwise, goes to review. The pairwise pass below still runs over every record, for
   the names no item carries. `dedupe-persons` reports the anchored links, the
-  names told apart by dates, the held-back names, and how the persons without a QID came out: resolved to an
+  names told apart by dates, the links made on what someone performed, the held-back names, and how the persons without a QID came out: resolved to an
   item (by either route), resolved pairwise only, or not at all;
+- `performing` adds what a record performed, for the many conductors, singers
+  and players a concert or recording source credits by name alone. A record is
+  linked to the Wikidata item it is anchored to below the auto threshold too
+  (method `authority+conductor+<levels>` or `authority+player+<levels>`, score
+  0.99), if the names are exactly equal, the item does the same, and the item
+  was alive, and at least ten, at **every** concert the record performed in. "The
+  same" is conducting for a record that mostly conducts; for any other it is an
+  instrument family (`composer_schema.instruments`) with at least a quarter of
+  its credits, so an English horn credit fits an oboist, and every voice counts
+  as one family. With recordings but no dated concerts, or an item without a birth
+  year, the model must also find the pair worth a review; and someone with only
+  recordings must have lived into the recording era.
+  Of several items with one name, the only one that does the same, and could
+  have performed all of it, is chosen; two of them stay a guess. What an item plays comes from
+  `wikidata_performers`, which looks up the names `performer_names` lists
+  (`composer-ingest performer-names`); a record with no performance credits is
+  never held back by an item only that source brought in. The credits come from
+  the concert and recording tables, so `credits.py` (`derive_credits`) derives
+  those first, in `dedupe-persons` and `rebuild-silver`;
 - `corpus` blocks every record under the surname of each reading. A
   surname-first reading (only for a two-word primary label, never an alias) is
   blocked on its surname plus its given name, and pairs only with a reading
@@ -607,6 +626,7 @@ factories) come from `composer_warehouse.testing`.
 | `test_person_low_trust.py` | A low-trust source (`harant`) in the person model: its year dropped beside another source's, read alone but backing nothing, not counted as a source when choosing a canonical record, and never making dates corroborated. |
 | `test_person_matching.py` | Scoring and classifying a pair with the shipped model: dates, generations, rare surnames, aliases, cut-points, and a bare surname scoring as evidence but never auto-linking (#202). |
 | `test_person_authority.py` | Anchoring on Wikidata (#205): index keys ignoring word order and particles but not initials, no lookup on a bare surname, an item found by alias and by a reversed reading, a name two items hold finding both; a spelling anchored to its one item, an anchor the model scores as distinct left unlinked, a name held by two items (John Williams) staying unlinked when its date is only near one of them, dates from another lifetime ruling an item out (Alexander Varlamov 1801 vs 1904) a record every item is ruled out of naming none, an item chosen because it shares both years (Bach beside an undated namesake), a link to the item not chosen queued, an undated item merely left over (Thomas Butler) not costing a record the one that shares its years, and one shared year, a year one off, low-trust dates or two items with the same years choosing nothing, and the authority / pairwise / unresolved report. |
+| `test_person_performing.py` | What a record performed as evidence: a conductor alive at every concert linked below the auto threshold, one concert outside the item's life, a composer namesake or a half-soloist not, a player of the same instrument family linked and one of another instrument, or of a one-off one, not, the only conductor or trumpeter of several namesakes chosen and two conductors left a guess, a drummer's name not holding back a record that only composes, how recordings, reissues, missing birth years, unknown instruments and the recording era weigh, the credits read from the concert and recording tables, what the items do read from both Wikidata person sources, and the names `performer_names` lists. |
 | `test_person_constraints.py` | Cannot-links from distinct QIDs and MusicBrainz ids, and when corroboration discharges them. |
 | `test_person_cluster.py` | Turning scored pairs into clusters: chains, cannot-links (also transitive), edge-order independence. |
 | `test_dedupe_persons.py` | The `dedupe-persons` pass over a warehouse: auto-link vs review, `--reset`, clusters and canonicals (an authority-anchored member over a fuller name, then more sources over a fuller name, #379), reviewer decisions, QID twins, and a namesake family (Johann Strauss I/II/III) never collapsed onto one member by a bare or undated record (#202). |

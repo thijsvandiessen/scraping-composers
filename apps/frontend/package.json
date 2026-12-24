@@ -18,8 +18,8 @@
     "gen": "pnpm run gen:openapi && pnpm run gen:api"
   },
   "dependencies": {
-    "@astrojs/node": "^11.1.15",
-    "astro": "^7.5.1",
+    "@astrojs/node": "^11.2.1",
+    "astro": "^7.5.2",
     "zod": "^4.6.7"
   },
   "devDependencies": {
@@ -27,7 +27,7 @@
     "@hey-api/openapi-ts": "^0.99.0",
     "@types/node": "^26.6.12",
     "oxfmt": "^0.82.0",
-    "oxlint": "^1.97.0",
+    "oxlint": "^1.98.0",
     "typescript": "^6.0.3",
     "vitest": "^5.1.2"
   },

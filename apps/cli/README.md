@@ -17,6 +17,7 @@ to override `LOG_LEVEL`.
 | `review`, `rematch` | the work mentions the matcher was unsure about (`--accept`, `--new`), and re-running matching | [composer-warehouse](../../packages/composer-warehouse/README.md#works) |
 | `work-identity` | per source: mentions, works, and the share of works with a catalogue number, an external id, either, and a link to a parent work | [composer-warehouse](../../packages/composer-warehouse/README.md#works) |
 | `dedupe-persons`, `person-review` | link duplicate people, and review the pairs the model was unsure about | [composer-warehouse](../../packages/composer-warehouse/README.md#people-deduplication) |
+| `performer-names` | write the names of the credited performers to `PERFORMER_NAMES_PATH` (`--out`), which `fetch wikidata_performers` looks up | [composer-scrapers](../../packages/composer-scrapers/README.md#sources) |
 | `person-train`, `person-eval` | refit the person linkage model, and score it on the evaluation set | [MODEL.md](../../packages/composer-warehouse/src/composer_warehouse/persons/MODEL.md) |
 | `anchor-ensembles`, `ensembles` | fold ensemble spellings onto the Wikidata ensembles they name (also run before every promote), and list ensembles most credited first (`--unanchored`, `--limit`) | [composer-warehouse](../../packages/composer-warehouse/README.md#ensembles) |
 | `derive-concerts`, `derive-recordings` | group mentions into concerts and recordings (also run before every promote) | [composer-warehouse](../../packages/composer-warehouse/README.md#concerts-and-recordings) |
@@ -81,7 +82,7 @@ An autouse fixture (`conftest.py`) points the pipeline history at a temp file.
 | Ingest | `fetch` → `load` round trip, a failing source, `load` reading every loadable run, no runs to load, `load` and its old name `process` both routed, `compact` (one source, `--all --dry-run`, sources with nothing to do, needing a source or `--all`, a failing compaction), `anchor-ensembles`, `derive-concerts`, and `rebuild-silver` (every bucket source, rejecting a URL with nothing to swap, refusing an empty bucket with silver left as it was). |
 | Works | `review` listing and `--new`, `rematch` (including a source's structured catalogue field), `work-identity` shares per source. |
 | Genres | `link-genres` linking a label-only genre, `genres` printing the counts, the orphan and musical-form counts and the share of tags reached for one kind, and `main` routing `genres` to both kinds. |
-| People | `dedupe-persons` (links, reviews, refused merges, `--reset`, `--recluster-only`), `person-review` accept and reject, `person-train` (model and dataset written, no dataset unless asked), `person-eval`. |
+| People | `dedupe-persons` (links, reviews, refused merges, `--reset`, `--recluster-only`), `performer-names` (names written, nothing credited), `person-review` accept and reject, `person-train` (model and dataset written, no dataset unless asked), `person-eval`. |
 | Gold | `promote` passing thresholds and timing `refresh_derived` into its phases, `export-kumu` (blueprint written, no gold database). |
 | Entry point | Routing to subcommands, no subcommand, `-v` and `--log-level`, a bad `LOG_LEVEL`, `DATABASE_URL`. |
 

@@ -5,11 +5,13 @@ from pathlib import Path
 
 from composer_models import PersonMatch
 from composer_models.db import get_engine, init_db
+from composer_warehouse.credits import derive_credits
 from composer_warehouse.persons import (
     MODEL_PATH,
     Partition,
     apply_clusters,
     dedupe_persons,
+    performer_names,
     reset_person_links,
 )
 from composer_warehouse.persons.evaluation import (
@@ -41,6 +43,7 @@ def cmd_dedupe_persons(args: argparse.Namespace) -> int:
         if args.reset:
             deleted, unlinked = reset_person_links(session)
             print(f"reset {deleted} machine match(es), unlinked {unlinked} entity/ies")
+        derive_credits(session)
         result = dedupe_persons(session)
         summary = _partition_summary(result.partition)
     print(
@@ -49,7 +52,8 @@ def cmd_dedupe_persons(args: argparse.Namespace) -> int:
     )
     anchor, resolved = result.anchor, result.anchor.resolution
     print(
-        f"wikidata anchors: {anchor.linked} link(s), {anchor.queued} queued, "
+        f"wikidata anchors: {anchor.linked} link(s) ({anchor.performed} on what they performed), "
+        f"{anchor.queued} queued, "
         f"{anchor.dated} name(s) held by several items told apart by dates, "
         f"{anchor.ambiguous} left unlinked, "
         f"{anchor.unmatched} naming no item\n"
@@ -78,6 +82,21 @@ def _partition_summary(partition: Partition) -> str:
         f"({', '.join(f'{name} {count}' for name, count in sorted(authorities.items())) or 'none'}), "
         f"{len(constraints.discharged)} discharged as corroborated"
     )
+
+
+def cmd_performer_names(args: argparse.Namespace) -> int:
+    """Write the names ``fetch wikidata_performers`` looks up."""
+    engine = get_engine(args.database_url)
+    session_factory = init_db(engine)
+    with session_factory() as session:
+        names = performer_names(session)
+    if not names:
+        print("no credited performers in silver: load concerts or recordings, then derive-concerts")
+        return 1
+    path = Path(args.out)
+    path.write_text("".join(f"{name}\n" for name in names), encoding="utf-8")
+    print(f"wrote {len(names)} names to {path}")
+    return 0
 
 
 def cmd_person_train(args: argparse.Namespace) -> int:
@@ -192,6 +211,7 @@ def cmd_person_review(args: argparse.Namespace) -> int:
 
 __all__ = [
     "cmd_dedupe_persons",
+    "cmd_performer_names",
     "cmd_person_eval",
     "cmd_person_review",
     "cmd_person_train",

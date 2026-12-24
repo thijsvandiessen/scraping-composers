@@ -55,6 +55,7 @@ from .wikidata import (
     WikidataEnsemblesAdapter,
     WikidataGenresAdapter,
     WikidataInstrumentationAdapter,
+    WikidataPerformersAdapter,
     WikidataPlacesAdapter,
     WikidataWorksAdapter,
 )
@@ -80,6 +81,7 @@ REGISTRY: dict[str, SourceAdapter] = {
     "imslp_recordings": ImslpRecordingsAdapter(),
     "wikidata": WikidataAdapter(),
     "wikidata_works": WikidataWorksAdapter(),
+    "wikidata_performers": WikidataPerformersAdapter(),
     "wikidata_places": WikidataPlacesAdapter(),
     "wikidata_ensembles": WikidataEnsemblesAdapter(),
     "wikidata_genres": WikidataGenresAdapter(),

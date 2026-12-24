@@ -31,6 +31,7 @@ from .ingest_cmds import (
 )
 from .person_cmds import (
     cmd_dedupe_persons,
+    cmd_performer_names,
     cmd_person_eval,
     cmd_person_review,
     cmd_person_train,
@@ -307,6 +308,15 @@ def _add_person_parsers(sub: _SubParsers) -> None:
         help="skip scoring and just rebuild the links from the pairs already recorded",
     )
     p_dedupe.set_defaults(func=cmd_dedupe_persons)
+
+    p_names = sub.add_parser(
+        "performer-names",
+        help="write the names of the credited performers, for `fetch wikidata_performers` to look up",
+    )
+    p_names.add_argument(
+        "--out", default=settings.performer_names_path, help="where to write them (default %(default)s)"
+    )
+    p_names.set_defaults(func=cmd_performer_names)
 
     p_train = sub.add_parser(
         "person-train", help="refit the person linkage model from the warehouse (writes model.json)"

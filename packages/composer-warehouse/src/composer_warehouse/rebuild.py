@@ -49,6 +49,7 @@ from sqlalchemy import Engine, inspect, select
 from sqlalchemy.orm import Session
 
 from .build import BuildTarget, Phases, build_target, run_build
+from .credits import derive_credits
 from .derived import refresh_derived
 from .ingestion import ingest_documents, load_caches, new_work
 from .persons import dedupe_persons
@@ -307,6 +308,7 @@ def _replay(engine: Engine, plan: _Replay) -> RebuildStats:
 
         with phases.phase("person_decisions"):
             person_applied, person_dropped = _apply_person_decisions(session, person_decisions)
+        derive_credits(session, phases)
         with phases.phase("dedupe_persons"):
             deduped = dedupe_persons(session)
         with phases.phase("work_decisions"):

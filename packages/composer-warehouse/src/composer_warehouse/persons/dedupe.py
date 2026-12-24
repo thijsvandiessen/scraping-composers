@@ -15,9 +15,13 @@ The pairwise pass is preceded by an anchor pass (:mod:`authority`, #205): a
 record whose names hit exactly one Wikidata item's label or alias is scored
 against that item first. One whose names hit several items is narrowed by its
 dates (an item from another lifetime is ruled out, and one whose birth and
-death years it shares is chosen); if several still fit it is
+death years it shares is chosen) and by what it performed; if several still fit it is
 held back from every machine link, since picking one namesake would be a guess. The pairwise
 pass still runs over everything, for the records no item names.
+
+A record is linked to an item of exactly its name below the auto threshold too,
+when that item does what the record is credited with (conducts, or plays the same
+instrument) and was alive at every concert (:mod:`performing`).
 
 Before clustering, :mod:`catalogues` adds the links the names alone cannot make: two
 compatible entities holding the same number in one composer's catalogue (the
@@ -54,11 +58,17 @@ from .cluster import Clustering, Edge, build_clusters
 from .constraints import Constraints, authorities_in_conflict, authority_constraints, corroborated
 from .corpus import PersonRecord, build_corpus, candidate_pairs, load_records
 from .extract import PersonName
-from .match import PersonScorer, classify, default_model
+from .match import REVIEW_THRESHOLD, PersonScorer, classify, default_model
+from .performing import CreditFit, Performing, load_performing
 
 log = logging.getLogger(__name__)
 
 COMMIT_BATCH = 1000
+
+CREDIT_SCORE = 0.99
+"""The score of a link made on what the record performed: a verdict, not a
+posterior. The weakest an auto-link can carry, so any the model is surer of is
+clustered first."""
 
 # Decisions a human made, which a re-run must never discard.
 HUMAN_STATUSES = ("accepted", "rejected")
@@ -104,21 +114,27 @@ class _DedupeState:
     anchored: set[tuple[uuid.UUID, uuid.UUID]] = field(default_factory=set[tuple[uuid.UUID, uuid.UUID]])
     anchor_linked: int = 0
     anchor_queued: int = 0
+    # links made on what the record performed (counted in auto too)
+    performed: int = 0
     # records whose names hit several Wikidata items: no machine link may stand
     held: frozenset[uuid.UUID] = frozenset()
-    # records whose dates confirm one of those items: no link to another may stand
+    # records whose dates or concerts confirm one of those items: no link to another may stand
     chosen: dict[uuid.UUID, str] = field(default_factory=dict[uuid.UUID, str])
 
 
 def _record_decision(
-    state: _DedupeState, a: PersonRecord, b: PersonRecord, scored: tuple[float, str], *, anchor: bool = False
+    state: _DedupeState,
+    a: PersonRecord,
+    b: PersonRecord,
+    scored: tuple[float, str, str],
+    *,
+    anchor: bool = False,
 ) -> None:
-    value, method = scored
+    value, method, status = scored
     canonical, duplicate = _canonical_and_duplicate(a, b)
     key = (duplicate.entity_id, canonical.entity_id)
     if key in state.decided:
         return
-    status = classify(value, method)
     state.session.add(
         PersonMatch(
             entity_id=duplicate.entity_id,
@@ -148,14 +164,47 @@ def _record_decision(
         state.session.commit()
 
 
-def _decide_pair(state: _DedupeState, a: PersonRecord, b: PersonRecord, *, anchor: bool = False) -> None:
-    """Score one pair and record the decision (link, queue for review, or skip)."""
+def _credit_link(fit: CreditFit, value: float, method: str) -> bool:
+    """Whether their credits settle a pair the model left below the auto threshold.
+
+    Only for exactly the same name and years that don't disagree. Concerts
+    within the item's lifetime are enough by themselves, however common the
+    name. Recordings alone are not, so there the model must at least think the
+    pair worth a review.
+    """
+    given, *years = method.split("+")
+    if given != "given:exact" or any(not year.endswith((":exact", ":close")) for year in years):
+        return False
+    return fit is CreditFit.DATED or (fit is CreditFit.PLAUSIBLE and value >= REVIEW_THRESHOLD)
+
+
+def _decide_pair(
+    state: _DedupeState,
+    a: PersonRecord,
+    b: PersonRecord,
+    *,
+    anchor: bool = False,
+    performing: Performing | None = None,
+) -> None:
+    """Score one pair and record the decision (link, queue for review, or skip).
+
+    With ``performing``, what ``a`` performed counts towards the item ``b``
+    (anchor pairs only).
+    """
     if (a.entity_id, b.entity_id) in state.decided or (b.entity_id, a.entity_id) in state.decided:
         return
     value, method = state.scorer.score(a.profile(), b.profile())
-    if classify(value, method) == "distinct":
+    status = classify(value, method)
+    if (
+        performing is not None
+        and status != "auto_linked"
+        and _credit_link(performing.fit(a, b), value, method)
+    ):
+        value, method, status = CREDIT_SCORE, f"{performing.role(a)}+{method}", "auto_linked"
+        state.performed += 1
+    if status == "distinct":
         return
-    _record_decision(state, a, b, (value, method), anchor=anchor)
+    _record_decision(state, a, b, (value, method, status), anchor=anchor)
 
 
 def _rows_affected(session: Session, statement: Delete | Update) -> int:
@@ -346,7 +395,7 @@ def _held_back(
 def _namesake_links(
     state: _DedupeState, entity_id: uuid.UUID, links: list[PersonMatch], by_id: dict[uuid.UUID, PersonRecord]
 ) -> list[PersonMatch]:
-    """The links of ``entity_id`` to a Wikidata item other than the one its dates confirm."""
+    """The links of ``entity_id`` to a Wikidata item other than the one confirmed for it."""
     qid = state.chosen.get(entity_id)
     if qid is None:
         return []
@@ -387,7 +436,7 @@ def _demote_ambiguous_links(state: _DedupeState, records: list[PersonRecord]) ->
     (``state.held``, #205), whatever its links happen to reach: a link to one
     of them, or to a spelling linked to one, is that same guess.
 
-    A record whose dates confirm one of those items (``state.chosen``) has only
+    A record whose dates or concerts confirm one of those items (``state.chosen``) has only
     its links to the *other* items queued; the rest are then judged as usual.
     """
     by_id = {record.entity_id: record for record in records}
@@ -496,15 +545,18 @@ def dedupe_persons(session: Session) -> DedupeResult:
         decided=set(session.execute(select(PersonMatch.entity_id, PersonMatch.canonical_entity_id))),
     )
 
-    candidates = authority_candidates(records)
+    performing = load_performing(session)
+    candidates = authority_candidates(records, performing)
     state.held = frozenset(candidates.ambiguous)
     state.chosen = candidates.chosen
     for record, anchor, _qid in candidates.pairs:
-        _decide_pair(state, record, anchor, anchor=True)
+        _decide_pair(state, record, anchor, anchor=True, performing=performing)
     log.info(
-        "anchor pass: %d record(s) name one wikidata item (%d of them by dates), %d several, %d none",
+        "anchor pass: %d record(s) name one wikidata item (%d of them by dates, %d by what they performed), "
+        "%d several, %d none",
         candidates.resolved,
         candidates.dated,
+        candidates.performed,
         len(candidates.ambiguous),
         candidates.unmatched,
     )
@@ -521,13 +573,15 @@ def dedupe_persons(session: Session) -> DedupeResult:
         queued=state.anchor_queued,
         ambiguous=len(candidates.ambiguous),
         dated=candidates.dated,
+        performed=state.performed,
         unmatched=candidates.unmatched,
         resolution=resolution(records, partition.clustering.clusters),
     )
     log.info(
-        "anchored %d link(s) on wikidata (%d queued, %d record(s) ambiguous); "
+        "anchored %d link(s) on wikidata (%d by what they performed; %d queued, %d record(s) ambiguous); "
         "without a QID: %d resolved to an item, %d pairwise only, %d unresolved",
         anchor.linked,
+        anchor.performed,
         anchor.queued,
         anchor.ambiguous,
         anchor.resolution.authority,
