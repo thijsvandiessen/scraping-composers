@@ -110,36 +110,58 @@ _EXTRACTS = frozenset({"overture", "suite"})
 def _opus_in_doubt(a: WorkFeatures, b: WorkFeatures) -> bool:
     """Whether two titles of one opus seem to be different pieces: they name
     different forms ("Capriccio brillante, Op. 22" / "Serenade, Op. 22"), only
-    one gives the opus a letter and their words differ ("The Nutcracker, Op. 71"
-    / "Nutcracker Suite, Op. 71a", but not Brahms's Haydn Variations as Op. 56
-    and Op. 56a), or only one is an overture or suite and their names differ
-    ("Fidelio" / "Leonore Overture"). A suite or overture with the larger work's
-    own name still matches it: "Coriolan" and "Coriolan Overture" are one work,
-    and no title says that "Der Rosenkavalier" and its suite are two."""
+    one gives the opus a letter and their words differ ("Suite for Piano, Op. 98"
+    / "Suite for Orchestra, Op. 98b", but not Brahms's Haydn Variations as Op.
+    56 and Op. 56a), or only one has a number, and is the only overture
+    ("Fidelio" / "Leonore Overture No. 3") or an overture of another name
+    ("Fidelio Overture"). Another name alone proves nothing:
+    "Die Hebriden, Ouvertüre" and "The Hebrides" are one work."""
     ours, theirs = forms(a.words), forms(b.words)
     if ours and theirs and not ours & theirs:
         return True
-    if (a.opus_letter is None) != (b.opus_letter is None) and a.words != b.words:
+    if _one_letter(a, b) and a.words != b.words:
         return True
-    return (
-        bool((ours ^ theirs) & _EXTRACTS)
-        and bool(name_words(a.words) and name_words(b.words))
-        and not name_words(a.words) & name_words(b.words)
+    if (a.number is None) == (b.number is None):
+        return False
+    return "overture" in ours ^ theirs or (
+        "overture" in ours & theirs and not name_words(a.words) & name_words(b.words)
     )
 
 
-def _opus_score(a: WorkFeatures, b: WorkFeatures) -> tuple[float, str] | None:
-    if not (a.opus_number and b.opus_number):
-        return None
+def _one_letter(a: WorkFeatures, b: WorkFeatures) -> bool:
+    return (a.opus_letter is None) != (b.opus_letter is None)
+
+
+def _one_extract(a: WorkFeatures, b: WorkFeatures) -> bool:
+    """Whether only one title is an overture or a suite."""
+    return bool((forms(a.words) ^ forms(b.words)) & _EXTRACTS)
+
+
+def _opus_conflict(a: WorkFeatures, b: WorkFeatures) -> tuple[float, str] | None:
+    """What tells two works apart by their opus numbers alone."""
     if a.opus_number != b.opus_number:
         return 0.10, "opus_conflict"
     if a.number is not None and b.number is not None and a.number != b.number:
         return 0.15, "opus_number_conflict"  # same opus, different work within it
     if a.opus_letter and b.opus_letter and a.opus_letter != b.opus_letter:
         return 0.10, "opus_conflict"  # "Op. 72a" is not "Op. 72b"
+    if _one_letter(a, b) and _one_extract(a, b):
+        return 0.10, "opus_conflict"  # "Nutcracker Suite, Op. 71a" is not "The Nutcracker, Op. 71"
+    return None
+
+
+def _opus_score(a: WorkFeatures, b: WorkFeatures) -> tuple[float, str] | None:
+    if not (a.opus_number and b.opus_number):
+        return None
+    if (conflict := _opus_conflict(a, b)) is not None:
+        return conflict
     if _opus_in_doubt(a, b):
         return OPUS_DOUBT_SCORE, "opus_doubt"
-    return 0.92, "opus"
+    if not name_words(a.words) & name_words(b.words):
+        return 0.92, "opus"
+    # of several works under one opus, the one of the same name, and a suite
+    # before the ballet it is from
+    return 0.93 if _one_extract(a, b) else 0.94, "opus"
 
 
 def _identifier_score(a: WorkFeatures, b: WorkFeatures) -> tuple[float, str] | None:

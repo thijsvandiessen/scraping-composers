@@ -145,12 +145,15 @@ cases one catalogue lists as two works, and title pairs an identifier ties
 together.
 
 **One opus, several pieces.** An equal opus matches, except where the titles say
-they are different pieces of it: two letters ("Op. 72a" / "Op. 72b") never
-match, and three cases go to review (`opus_doubt`): two different forms
-("Capriccio brillante" / "Serenade", both Op. 22), a letter on one side with
-other words ("The Nutcracker, Op. 71" / "Nutcracker Suite, Op. 71a"), and an
-overture or suite whose name is not the other's ("Leonore Overture" /
-"Fidelio"). An overture or suite under the larger work's own name still matches
+they are different pieces of it: two letters ("Op. 72a" / "Op. 72b"), or a
+lettered suite or overture against the plain opus ("Nutcracker Suite, Op. 71a" /
+"The Nutcracker, Op. 71"), never match, and three cases go to review
+(`opus_doubt`): two different forms ("Capriccio brillante" / "Serenade", both
+Op. 22), a letter on one side with other words ("Suite for
+Piano, Op. 98" / "Suite for Orchestra, Op. 98b"), and a numbered overture against the opera or an
+overture of another name ("Leonore Overture No. 3" / "Fidelio"). Another name alone is no doubt: "Die Hebriden" is
+"The Hebrides". Where several works share the opus, the one of the same name
+wins, then the one that is a suite or overture when the title is. An overture or suite under the larger work's own name still matches
 it, because a title does not tell "Coriolan" and "Coriolan Overture" (one work)
 from "Der Rosenkavalier" and its suite (two).
 
@@ -172,7 +175,7 @@ never qualifies, unless both titles give the same number among the composer's
 symphonies or concertos and only one work has it: "Symphony No. 5 in C sharp
 minor" is "Symphony No. 5", though one leaves out the key. A number within an
 opus ("Op. 3 No. 8") does not count as such. The matched work then keeps the mention's opus
-(`remember_opus`: its `opus_number` column, read back by `candidate_rows`),
+(`remember_opus`: its `opus_number` column, letter included, read back by `candidate_rows`),
 so "6 Romances, Op. 57" taking "Six Romances (1893)" leaves "6 Romances, Op.
 38" to conflict with it.
 
@@ -635,7 +638,7 @@ factories) come from `composer_warehouse.testing`.
 | File | Covers |
 | --- | --- |
 | `test_work_extract.py` | Extracting catalogue numbers (BWV, K., Op.), key, type and number from titles, including German titles and their keys (`Es-Dur`, `fis-Moll`, `B` as B flat and `H` as B natural); titles in languages the parser doesn't read giving no key or number rather than a wrong one (`piano 4 hands` is not No. 4); numbers read for the composer (a bare `K` only for Mozart or Scarlatti), structured catalogue fields and pairs a source already normalised (`stated`), and the part/arrangement/version cues that make a parent's number the parent's, a range as one identifier, a set dropped when the title also gives its own number, a shared letter stored per composer (`H:Holst`) but shown bare (`H 125`, #456), several numbers in one title read as one set (two editions' numbers not), "(From the New World)" a nickname rather than a parent, and a key after a comma. |
-| `test_work_heuristics.py` | The title details of #184: a sequence (Roman numeral, ordinal word, numeric ordinal, a book number, a number after the first word; a lone "I" a word, a "No." not a sequence, a count not one), voices, a year only at the end (not `BWV 1041`), a count of pieces, a key's note without a mode, instruments (keyboards as one, ranges apart), and the words two wordings share; each differing detail making a new work, a stated year and a left-out instrument no conflict, a bare key on another note never auto-matching, a title that says less, or lacks the other's catalogue number, capped at review; the same-title rule taking the one work of those words, reading past labels ("Opera", "Song", "for piano", "pf") without a number, leaving two numbered titles, a title of only its kind, a part, a number or key on one side only, a shared generic title and a conflict; the only symphony of a number matching with or without its key, a number within an opus not; one opus on two pieces (other forms, letters, or an overture of another name) kept apart, and in two wordings matched; two dated versions apart; and a work keeping the opus it gains, also across a reload. |
+| `test_work_heuristics.py` | The title details of #184: a sequence (Roman numeral, ordinal word, numeric ordinal, a book number, a number after the first word; a lone "I" a word, a "No." not a sequence, a count not one), voices, a year only at the end (not `BWV 1041`), a count of pieces, a key's note without a mode, instruments (keyboards as one, ranges apart), and the words two wordings share; each differing detail making a new work, a stated year and a left-out instrument no conflict, a bare key on another note never auto-matching, a title that says less, or lacks the other's catalogue number, capped at review; the same-title rule taking the one work of those words, reading past labels ("Opera", "Song", "for piano", "pf") without a number, leaving two numbered titles, a title of only its kind, a part, a number or key on one side only, a shared generic title and a conflict; the only symphony of a number matching with or without its key, a number within an opus not; one opus on two pieces (other forms, letters, or an overture of another name) kept apart, in two wordings (translations too) matched, and the work of the same name preferred; two dated versions apart; and a work keeping the opus it gains, letter included, also across a reload. |
 | `test_work_matching.py` | Scoring candidates and deciding auto-match, review or create; K and KV as one Köchel number, catalogue and Wikidata conflicts, old and new Köchel kept apart, derived works never matching their parent, a range or list conflicting with a piece inside it (#358), and the pruned candidate search giving exactly what scoring every candidate gives, with a fraction of the title comparisons (#366). |
 | `test_work_matching_properties.py` | Property-based (Hypothesis) over generated titles: the title ratio and the score the same whichever side is the mention, so ingest order can't decide a match (difflib's own ratio is not symmetric); scores in [0, 1]; every work auto-matching itself; the pruned search equal to a full scan, first of equal best scores winning; and `resolve` following the best score, unless `same_title` names the one work of the same words. |
 | `test_work_identity.py` | Identity end to end (#351): the four Mozart No. 40 titles resolving to one work plus a version linked to it, a Brandenburg movement and arrangement linked to BWV 1048 without merging, an ambiguous parent left unlinked, IMSLP's structured catalogue field and a shared Wikidata item as strong keys (a `wikidata_instrumentation` mention matching on its item too), stored identifiers matching in the next run, Wikidata ids normalised, Wikidata codes read by their catalogue item (Terry's `238/3`, a `wd:<QID>` fallback two items match on, #361), P361 links, `link_works` rebuilding rather than accumulating, and catalogue ranges (#358): pieces linked `part_of` their range rather than merged into it, IMSLP's structured range kept apart from its first piece, a number inside nested sets linked to the smallest, one inside overlapping sets left unlinked, only known catalogue schemes with bounded ranges expanded (#378), and a title listing several concertos not joining them. |

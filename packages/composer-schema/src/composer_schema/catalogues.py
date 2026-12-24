@@ -602,9 +602,18 @@ _READERS: dict[str, Callable[[str], str | None]] = {
 _KV_ANH_SECTION = re.compile(r"(?P<section>[a-c])[\s.]*(?P<number>\d+(?:\.\d+)?[a-z]?)", re.I)
 
 
+def _piece_within(part: str, number: str) -> bool:
+    """Whether the ``3`` of ``439b/3`` counts a piece of K. 439b, rather than
+    giving the work's number in another edition (``183`` of ``173dB/183``)."""
+    whole = re.match(r"\d+", number)
+    return whole is not None and part.isdigit() and int(part) < 30 and int(whole.group()) >= 100
+
+
 def _single_values(scheme: CatalogueScheme, number: str) -> tuple[tuple[str, str], ...]:
     if scheme.code == "KV":
-        parts = _compact(scheme, number).split("/")
+        first, *others = _compact(scheme, number).split("/")
+        # "K. 439b/3" is the third piece of K. 439b, not that and K. 3
+        parts = [first, *(part for part in others if not _piece_within(part, first))]
         pairs = [("KV6" if _KV6.match(part) else "KV", part.lower()) for part in parts]
         return tuple(dict.fromkeys(pair for pair in pairs if _PLAIN.match(pair[1])))
     if scheme.code == "KV Anh" and (m := _KV_ANH_SECTION.fullmatch(number.strip())):
@@ -800,6 +809,36 @@ class CatalogueRef:
     number: str
 
 
+#: The Köchel edition a number is from, written between the prefix and the
+#: number: IMSLP's "K 6 .340b" and "K\u2076.497a", or "KV6 173dB". Read as a number
+#: it is K. 6, which every work numbered in the sixth edition would share.
+_KOECHEL_EDITION = re.compile(
+    r"(?<![\w.])(?P<prefix>kv?)"
+    r"(?P<edition>[\u00b9\u00b2\u00b3\u2074-\u2079]\s*\.?\s*"
+    r"|\s?[1-9]\s+\.\s*"
+    r"|[1-9]\.\s*(?=\d{2}|anh)"
+    r"|[1-9]\s+(?=\d+[a-z]))"
+    r"(?=\d|anh)",
+    re.I,
+)
+#: The ninth edition's appendix numbers within a set: "Anh.A 47/05".
+_KOECHEL_SECTION_SLASH = re.compile(r"(?<=\banh)(\.?\s*[a-c][\s.]*\d+)/(?=\d)", re.I)
+
+
+def _without_koechel_editions(text: str, composer: ComposerCatalogues | None) -> str:
+    """``text`` with each Köchel edition marker blanked out, as long as before
+    so that spans still fit. A ``K`` that is not Köchel's keeps its number."""
+
+    def blank(m: re.Match[str]) -> str:
+        scheme = _scheme_for(m.group("prefix"), composer)
+        if scheme is None or scheme.code != "KV":
+            return m.group()
+        return m.group("prefix") + " " * len(m.group("edition"))
+
+    blanked = _KOECHEL_EDITION.sub(blank, text)
+    return _KOECHEL_SECTION_SLASH.sub(r"\1.", blanked) if blanked != text else text
+
+
 def find_catalogues(text: str, composer_label: str | None = None) -> list[CatalogueRef]:
     """Every catalogue reference in ``text`` (opus numbers excluded), in order.
 
@@ -808,6 +847,7 @@ def find_catalogues(text: str, composer_label: str | None = None) -> list[Catalo
     nothing for Beethoven.
     """
     refs: list[CatalogueRef] = []
+    text = _without_koechel_editions(text, composer_catalogues(composer_label))
     pos = 0
     while (m := _CATALOGUE.search(text, pos)) is not None:
         prefix, number = m.group("prefix"), m.group("number")

@@ -74,6 +74,13 @@ def with_identifiers(features: WorkFeatures, identifiers: Iterable[tuple[str, st
     return features if merged == features.identifiers else replace(features, identifiers=merged)
 
 
+def with_opus(features: WorkFeatures, opus: str) -> WorkFeatures:
+    """``features`` with the opus a work's column holds: a number, and the letter
+    after it when it has one ("66a")."""
+    number = opus.rstrip("abcdefghijklmnopqrstuvwxyz")
+    return replace(features, opus_number=number, opus_letter=opus[len(number) :] or None)
+
+
 def refresh_candidate(
     candidates: list[Candidate], work_id: uuid.UUID, identifiers: Iterable[tuple[str, str]]
 ) -> None:
@@ -87,7 +94,7 @@ def refresh_candidate(
 
 
 def remember_opus(
-    session: Session, candidates: list[Candidate], work_id: uuid.UUID, opus_number: str | None
+    session: Session, candidates: list[Candidate], work_id: uuid.UUID, mention: WorkFeatures
 ) -> None:
     """Give ``work_id`` the opus a mention matched to it states, when it has none.
 
@@ -96,14 +103,16 @@ def remember_opus(
     such row, and a work matched by :func:`~.match.same_title` ("Six Romances
     (1893)" taking "6 Romances, Op. 57") would otherwise take "Op. 38" and
     "Op. 28" next. So the opus goes onto the work's ``opus_number`` column,
-    which :func:`candidate_rows` reads back, and onto its candidate now.
+    which :func:`candidate_rows` reads back, and onto its candidate now, with
+    its letter: a suite that takes "Op. 66a" is not the ballet, Op. 66.
     """
-    if opus_number is None:
+    if mention.opus_number is None:
         return
+    opus_number = mention.opus_number + (mention.opus_letter or "")
     for i, candidate in enumerate(candidates):
         if candidate.work_id == work_id:
             if candidate.features.opus_number is None:
-                candidates[i] = Candidate(work_id, replace(candidate.features, opus_number=opus_number))
+                candidates[i] = Candidate(work_id, with_opus(candidate.features, opus_number))
                 session.execute(
                     update(Work)
                     .where(Work.id == work_id, Work.opus_number.is_(None))
@@ -202,7 +211,7 @@ def _candidate_rows(
         features = with_identifiers(extract_features(title, composer=composer), stored.get(work_id, ()))
         if features.opus_number is None and opus_number is not None:
             # an opus a later mention brought (see remember_opus)
-            features = replace(features, opus_number=opus_number)
+            features = with_opus(features, opus_number)
         yield work_id, composer_id, features
 
 
