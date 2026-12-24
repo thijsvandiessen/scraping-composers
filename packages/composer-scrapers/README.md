@@ -13,6 +13,7 @@ everything after that (bucket, ingest, matching) is shared.
 | `imslp_works` | IMSLP work catalogue — all of it | yearly | [imslp](docs/imslp.md) |
 | `imslp_recordings` | IMSLP's commercial recordings of the catalogue | yearly | [imslp](docs/imslp.md) |
 | `wikidata` | every Wikidata item with occupation composer or conductor (Wikidata SPARQL; `query.OCCUPATIONS`, #453) | yearly | genres (P136) and movements (P135) are claimed with their QID, which their entities are keyed on; each record lists the person's family and given names (P734/P735, best rank, numbered by P1545 where Wikidata numbers them) in `raw["family_names"]`/`raw["given_names"]`, which the warehouse splits the surname with ([People names](../composer-warehouse/README.md#people-names)), fetched by two queries of their own per page so the other mirrored answers stay valid; each record claims the professions it was enumerated by; composers are paged first, so adding an occupation appends batches and keeps the composer batches' mirrored answers |
+| `wikidata_performers` | every Wikidata musician who carries a name in `PERFORMER_NAMES_PATH`, the people our concerts and recordings credit | yearly | run `composer-ingest performer-names` first; the `wikidata` record plus `performs_as` claims; see below |
 | `wikidata_places` | every place a Wikidata composer was born, died or held citizenship in, then the places containing those | yearly | place records with `place_type`, `located_in`, `in_country`, coordinates, GeoNames id and ISO 3166 code; see [`composer-warehouse`](../composer-warehouse/README.md#places) |
 | `wikidata_works` | every Wikidata work with a date of first performance (P1191) and a composer, with its premiere place (P4647) | yearly | work mentions carrying `raw["premiere"]`, which fills `Work.premiere_date` |
 | `wikidata_genres` | every genre and movement the composers are tagged with, and their `subclass of` (P279) ancestors | yearly | `subclass_of` claims make the hierarchy; parents outside music genre / art or cultural movement are dropped, and the walk stops after 15 levels; a seed left with no parent climbs through its same-named `different from` (P1889) music item instead (the dance "waltz" → the genre "waltz"), and a musical form (P31 musical form / type of composition) gets a `genre_type` claim |
@@ -72,6 +73,20 @@ Swedish, Danish, Polish and Hungarian, and `part_of` only towards another
 ensemble in the population. An item with no English or `mul` label is named by
 its label in the first of those languages it has one in; only an item with no
 label in any of them is skipped.
+
+`wikidata_performers` is driven by names, not by an occupation: Wikidata has
+hundreds of thousands of pianists and singers, and most are credited by no
+source here. `composer-ingest performer-names` writes the names of everyone
+silver credits with a concert or recording under a name alone, and the adapter
+asks for the people carrying each as a label or alias (100 names per query, in
+English, `mul`, German, French and Dutch). It keeps every one whose occupation
+is a kind of musician (Q639669), so two namesakes both arrive and the warehouse
+can tell that the name is shared. Their records are fetched with `wikidata`'s own
+page queries, plus one for what they play or sing: occupation (P106, read as
+an instrument through `performers.PLAYS`), instrument (P1303) and voice type
+(P412). A birth or death date known only to the decade or century is left out.
+About 43,000 names took 20 minutes and found 21,644 musicians (2026-12). Fetch it again after loading a new
+concert or recording source, with a fresh name list.
 
 `wikidata_instrumentation` is paged like `wikidata_catalogue`. Each P870 value
 is read by its item's label through the shared category table
@@ -233,6 +248,7 @@ Most sources are tested in three layers, one file each:
 | `wienerphil` | `test_wienerphil.py`, `test_wienerphil_details.py` | ✓ | ✓ |
 | `wikidata` | `test_wikidata.py` covers all three, including the SPARQL mirror, QID-pinned place claims, the family and given names (ordered, unlabelled and unknown-value names left out, no label query for a page without names, in the raw record and not as claims, carried through a fetch), and the composer + conductor population (composers paged first, one id query per occupation, an empty occupation failing the run, professions claimed per record) | | |
 | `wikidata_places` | `test_wikidata_places.py` covers all three: type precedence, parent rounds, coordinates | | |
+| `wikidata_performers` | `test_wikidata_performers.py` covers all three: every musical namesake kept and others dropped, instruments and voices from the three properties, professions, name batches and `max_pages`, the mirror, reading the name file and what a missing one says, escaping, empty answers failing the run, dates known only to the century dropped | | |
 | `wikidata_works` | `test_wikidata_works.py` covers all three | | |
 | `wikidata_genres` | `test_wikidata_genres.py` covers all three: seeds, paging, cycles, the class filter, the depth cap, `max_pages`, the mirror, counterparts for stranded seeds (same name or name + "music", of the kind, already kept or fetched, a classless kept parent still stranding a seed, asked only for stranded seeds), the musical-form claim, the label's language | | |
 | `wikidata_ensembles` | `test_wikidata_ensembles.py` covers all three, including the mirror, the union of the three id queries and their floors, the name query's short-search retry, the musical-group signals, typing from every name and the label fallback for items with no English label | | |

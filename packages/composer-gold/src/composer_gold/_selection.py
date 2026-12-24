@@ -12,11 +12,13 @@ from composer_models import (
     ConcertParticipant,
     ConcertWork,
     Entity,
+    EntityRecord,
     RawWorkMention,
     RecordingParticipant,
     RecordingWork,
+    Source,
 )
-from sqlalchemy import func, select
+from sqlalchemy import ColumnElement, func, select
 from sqlalchemy.orm import Session
 
 if TYPE_CHECKING:
@@ -128,6 +130,28 @@ def _resolve_roots(silver: Session) -> dict[uuid.UUID, uuid.UUID]:
     }
 
 
+NAMESAKE_SOURCE = "wikidata_performers"
+"""The source that brings in everyone on Wikidata who shares a credited
+performer's name, so the person model can tell the namesakes apart."""
+
+
+def _only_namesakes(silver: Session, root: Callable[[uuid.UUID], uuid.UUID]) -> set[uuid.UUID]:
+    """Person roots no source but :data:`NAMESAKE_SOURCE` holds a record of."""
+
+    def roots(only: ColumnElement[bool]) -> set[uuid.UUID]:
+        found = silver.scalars(
+            select(EntityRecord.entity_id)
+            .join(Entity, Entity.id == EntityRecord.entity_id)
+            .join(Source, Source.id == EntityRecord.source_id)
+            .where(Entity.kind == "person", only)
+            .distinct()
+        )
+        return {root(entity_id) for entity_id in found if entity_id is not None}
+
+    namesakes = roots(Source.name == NAMESAKE_SOURCE)
+    return namesakes - roots(Source.name != NAMESAKE_SOURCE) if namesakes else namesakes
+
+
 def _sitelink_roots(
     silver: Session,
     root: Callable[[uuid.UUID], uuid.UUID],
@@ -140,10 +164,14 @@ def _sitelink_roots(
     claim; the count is taken per dedup cluster (max across its members, so the
     best-documented spelling wins) and non-numeric values are ignored. Returns
     an empty set when no threshold is configured.
+
+    A person only the namesake lookup found (:func:`_only_namesakes`) is not
+    promoted however famous: Robin Williams is in silver because someone we
+    credit shares his name, which says nothing about him.
     """
     if min_sitelinks is None:
         return set()
-    all_person_roots = {root(p) for p in all_persons}
+    all_person_roots = {root(p) for p in all_persons} - _only_namesakes(silver, root)
     max_sitelinks: dict[uuid.UUID, int] = {}
     for subject_id, value in silver.execute(
         select(Claim.subject_id, Claim.value).where(Claim.predicate == "sitelink_count")

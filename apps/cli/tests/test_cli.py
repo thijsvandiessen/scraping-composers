@@ -22,7 +22,13 @@ from composer_cli.ingest_cmds import (
     cmd_load,
     cmd_rebuild_silver,
 )
-from composer_cli.person_cmds import cmd_dedupe_persons, cmd_person_eval, cmd_person_review, cmd_person_train
+from composer_cli.person_cmds import (
+    cmd_dedupe_persons,
+    cmd_performer_names,
+    cmd_person_eval,
+    cmd_person_review,
+    cmd_person_train,
+)
 from composer_cli.query_cmds import (
     ClaimFilters,
     cmd_claims,
@@ -732,6 +738,30 @@ def test_cmd_derive_concerts_builds_concert_tables(
     with factory() as session:
         concert = session.scalars(select(Concert)).one()
         assert concert.date == "1985-03-01"
+
+
+def test_cmd_performer_names_writes_the_credited_names(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    db_url, out = f"sqlite:///{tmp_path}/test.db", tmp_path / "names.txt"
+    factory = init_db(get_engine(db_url))
+    args = _ns(database_url=db_url, out=str(out))
+    assert cmd_performer_names(args) == 1
+    assert "no credited performers" in capsys.readouterr().out
+    assert not out.exists()
+
+    payload = {"concert_id": "1", "date": "1985-03-01", "conductors": ["Karajan, Herbert von"]}
+    records = (
+        perf_mention("perf:1-1", "Ein Heldenleben", "Richard Strauss", payload),
+        person("Karajan, Herbert von"),
+        person("Nobody Credited"),
+    )
+    with factory() as session:
+        ingest_source(session, FakeSource(records=records, name="berlinphil", base_url="https://bp.example"))
+        derive_concerts(session)
+    assert cmd_performer_names(args) == 0
+    assert out.read_text() == "Herbert von Karajan\n"
+    assert "wrote 1 names" in capsys.readouterr().out
 
 
 # ---------------------------------------------------------------------------

@@ -1,6 +1,6 @@
 """The performance credits the person dedupe reads as evidence.
 
-``dedupe_persons`` weighs what a person conducted (:mod:`.persons.performing`),
+``dedupe_persons`` weighs what a person performed (:mod:`.persons.performing`),
 and those credits exist only once the concerts and recordings are derived. Both
 derivations read nothing but the loaded mentions and entities, so they can run
 before the persons are linked. ``refresh_derived`` runs them again afterwards,

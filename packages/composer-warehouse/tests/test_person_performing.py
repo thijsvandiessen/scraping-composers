@@ -1,15 +1,22 @@
-"""What a person conducted, read as evidence for which Wikidata conductor they
+"""What a person performed, read as evidence for which Wikidata musician they
 are (:mod:`composer_warehouse.persons.performing`)."""
 
 import uuid
+from collections import Counter
 
 import pytest
 from composer_models import Concert, ConcertParticipant, Entity, PersonMatch, Recording, RecordingParticipant
 from composer_schema import EntityDocument, SourceClaim
 from composer_warehouse.persons import dedupe_persons, parse_name
 from composer_warehouse.persons.corpus import PersonRecord
-from composer_warehouse.persons.dedupe import CONDUCTOR_SCORE
-from composer_warehouse.persons.performing import CreditFit, Credits, Performing, load_performing
+from composer_warehouse.persons.dedupe import CREDIT_SCORE
+from composer_warehouse.persons.performing import (
+    CreditFit,
+    Credits,
+    Performing,
+    load_performing,
+    performer_names,
+)
 from composer_warehouse.testing import FakeSource, ingest_source, person
 from sqlalchemy import select
 from sqlalchemy.orm import Session
@@ -46,11 +53,15 @@ def _concert(session: Session, who: Entity, date: str | None, role: str = "condu
     session.commit()
 
 
-def _recording(session: Session, who: Entity, released: str | None, role: str = "conductor") -> None:
+def _recording(
+    session: Session, who: Entity, released: str | None, role: str = "conductor", **kwargs: str
+) -> None:
     recording = Recording(id=uuid.uuid4(), source_id=1, external_key=str(uuid.uuid4()), release_date=released)
     session.add(recording)
     session.flush()
-    session.add(RecordingParticipant(recording_id=recording.id, role=role, name=who.label, entity_id=who.id))
+    session.add(
+        RecordingParticipant(recording_id=recording.id, role=role, name=who.label, entity_id=who.id, **kwargs)
+    )
     session.commit()
 
 
@@ -65,7 +76,7 @@ def test_the_name_alone_is_not_enough(session: Session) -> None:
     who = _load(session, _item("Colin Smith", "Q1", "conductor", "1927", "2013"))
     result = dedupe_persons(session)
     assert _linked_to(session, who) is None
-    assert result.anchor.conductor == 0
+    assert result.anchor.performed == 0
 
 
 def test_a_conductor_alive_at_every_concert_is_linked(session: Session) -> None:
@@ -75,9 +86,9 @@ def test_a_conductor_alive_at_every_concert_is_linked(session: Session) -> None:
     result = dedupe_persons(session)
 
     assert _linked_to(session, who) == "Q1"
-    assert (result.anchor.conductor, result.anchor.linked) == (1, 1)
+    assert (result.anchor.performed, result.anchor.linked) == (1, 1)
     match = session.scalars(select(PersonMatch).where(PersonMatch.status == "auto_linked")).one()
-    assert match.score == CONDUCTOR_SCORE
+    assert match.score == CREDIT_SCORE
     assert match.method == "authority+conductor+given:exact"
 
 
@@ -97,7 +108,101 @@ def test_a_composer_who_shares_the_name_is_not_the_conductor(session: Session) -
     assert _linked_to(session, who) is None
 
 
-def test_a_soloist_is_left_to_the_name(session: Session) -> None:
+def _player(label: str, qid: str, plays: str, born: str | None, died: str | None = None) -> EntityDocument:
+    """An item as ``wikidata_performers`` fetches it: what it plays, no profession."""
+    claims = [SourceClaim("performs_as", value=plays)]
+    if born:
+        claims.append(SourceClaim("born_on", value=born))
+    if died:
+        claims.append(SourceClaim("died_on", value=died))
+    return person(label, *claims, external_id=qid, url=f"https://www.wikidata.org/wiki/{qid}")
+
+
+def _load_players(session: Session, *items: EntityDocument) -> Entity:
+    ingest_source(session, FakeSource(name="wikidata_performers", records=tuple(items)))
+    return _load(session)
+
+
+@pytest.mark.parametrize(
+    ("plays", "credited"),
+    [("oboe", "English horn"), ("bass", "tenor"), ("voice", "Bariton"), ("piano", "Klavier")],
+)
+def test_a_player_of_the_same_instrument_is_linked(session: Session, plays: str, credited: str) -> None:
+    who = _load_players(session, _player("Colin Smith", "Q1", plays, "1927", "2013"))
+    _concert(session, who, "1960-01-05", role="soloist", discipline=credited)
+    result = dedupe_persons(session)
+    assert _linked_to(session, who) == "Q1"
+    assert result.anchor.performed == 1
+    match = session.scalars(select(PersonMatch).where(PersonMatch.status == "auto_linked")).one()
+    assert match.method == "authority+player+given:exact"
+
+
+def test_a_player_of_another_instrument_is_not(session: Session) -> None:
+    who = _load_players(session, _player("Colin Smith", "Q1", "violin", "1927", "2013"))
+    _concert(session, who, "1960-01-05", role="soloist", discipline="piano")
+    dedupe_persons(session)
+    assert _linked_to(session, who) is None
+
+
+def test_a_one_off_instrument_is_not_what_someone_plays(session: Session) -> None:
+    who = _load_players(session, _player("Colin Smith", "Q1", "violin", "1927", "2013"))
+    for year in range(1960, 1964):
+        _concert(session, who, f"{year}-01-05", role="soloist", discipline="piano")
+    _concert(session, who, "1964-01-05", role="soloist", discipline="violin")
+    dedupe_persons(session)
+    assert _linked_to(session, who) is None
+
+
+def test_of_three_namesakes_the_only_trumpeter_is_chosen(session: Session) -> None:
+    who = _load_players(
+        session,
+        _player("Colin Smith", "Q1", "piano", "1950"),
+        _player("Colin Smith", "Q2", "trumpet", "1952"),
+        _player("Colin Smith", "Q3", "voice", "1940"),
+    )
+    _concert(session, who, "1979-01-05", role="soloist", discipline="trumpet")
+    result = dedupe_persons(session)
+    assert _linked_to(session, who) == "Q2"
+    assert result.anchor.ambiguous == 0
+
+
+@pytest.mark.parametrize(("born", "item"), [("1927", "Q2"), ("1980", None)])
+def test_recordings_pick_the_namesake_who_could_have_made_them(
+    session: Session, born: str, item: str | None
+) -> None:
+    """Enough other people make the surname a rare one, which the model finds
+    worth a review by itself."""
+    crowd = [person(f"Anna Other{i}") for i in range(200)]
+    records = (
+        _player("Colin Smithson", "Q1", "piano", "1950"),
+        _player("Colin Smithson", "Q2", "oboe", born),
+    )
+    ingest_source(session, FakeSource(name="wikidata_performers", records=records))
+    ingest_source(session, FakeSource(name="label", records=(person("Colin Smithson"), *crowd)))
+    who = session.scalars(select(Entity).where(Entity.dedup_key == "colin smithson")).one()
+    _recording(session, who, "1970", role="performer", discipline="oboe")
+    dedupe_persons(session)
+    assert _linked_to(session, who) == item
+
+
+@pytest.mark.parametrize("performs", [False, True])
+def test_a_performers_name_does_not_hold_back_someone_who_only_composes(
+    session: Session, performs: bool
+) -> None:
+    """The composer and a drummer share the name. Only a credited performer could be either."""
+    composer = _item("Colin Smith", "Q1", "composer", "1927")
+    ingest_source(
+        session,
+        FakeSource(name="wikidata_performers", records=(_player("Colin Smith", "Q2", "drums", "1960"),)),
+    )
+    who = _load(session, composer)
+    if performs:
+        _concert(session, who, "1990-01-05", role="soloist", discipline="violin")
+    result = dedupe_persons(session)
+    assert result.anchor.ambiguous == (1 if performs else 0)
+
+
+def test_a_soloist_is_not_the_conductor_of_that_name(session: Session) -> None:
     who = _load(session, _item("Colin Smith", "Q1", "conductor", "1927", "2013"))
     _concert(session, who, "1960-01-05")
     _concert(session, who, "1961-01-05", role="soloist", discipline="violin")
@@ -146,22 +251,47 @@ def _record() -> PersonRecord:
         ),
         pytest.param(Credits(conducted=1), 1820, 1880, CreditFit.NONE, id="died before recording began"),
         pytest.param(
-            Credits(conducted=1, concert_years={1960}),
+            Credits(conducted=1, conducted_years={1960}),
             None,
             None,
-            CreditFit.NONE,
+            CreditFit.PLAUSIBLE,
             id="item without a birth year",
         ),
         pytest.param(
-            Credits(conducted=1, concert_years={1960}), 1927, None, CreditFit.DATED, id="still alive"
+            Credits(conducted=1, conducted_years={1960}),
+            None,
+            1950,
+            CreditFit.NONE,
+            id="conducted after an undated item died",
         ),
         pytest.param(
-            Credits(conducted=1, other=1, concert_years={1960}),
+            Credits(conducted=1, conducted_years={1960}), 1927, None, CreditFit.DATED, id="still alive"
+        ),
+        pytest.param(
+            Credits(conducted=1, other=1, conducted_years={1960}),
             1927,
             None,
             CreditFit.NONE,
             id="half a soloist",
         ),
+        pytest.param(
+            Credits(other=1, played=Counter(cello=1), played_years={1960}),
+            1927,
+            None,
+            CreditFit.DATED,
+            id="plays the same",
+        ),
+        pytest.param(
+            Credits(other=1, played=Counter(cello=1), played_years={1920}),
+            1927,
+            None,
+            CreditFit.NONE,
+            id="played before they were born",
+        ),
+        pytest.param(
+            Credits(other=1, played=Counter(cello=1)), 1927, None, CreditFit.PLAUSIBLE, id="undated player"
+        ),
+        pytest.param(Credits(other=1), 1927, None, CreditFit.NONE, id="no instrument known"),
     ],
 )
 def test_how_credits_fit_an_item(
@@ -171,7 +301,9 @@ def test_how_credits_fit_an_item(
     item = PersonRecord(
         entity_id=item.entity_id, label=item.label, name=item.name, birth_year=born, death_year=died
     )
-    performing = Performing({record.entity_id: credits}, frozenset({item.entity_id}))
+    performing = Performing(
+        {record.entity_id: credits}, frozenset({item.entity_id}), {item.entity_id: frozenset({"cello"})}
+    )
     assert performing.fit(record, item) is fit
 
 
@@ -188,6 +320,39 @@ def test_credits_are_read_from_concerts_and_recordings(session: Session) -> None
 
     found = performing.credits[who.id]
     assert (found.conducted, found.other) == (4, 2)
-    assert (found.concert_years, found.release_years) == ({1960, 1961}, {1970})
+    assert (found.conducted_years, found.release_years) == ({1960, 1961}, {1970})
+    assert (found.played_years, found.played, found.instruments) == ({1962}, {"piano": 1}, {"piano"})
     item = session.scalars(select(Entity).where(Entity.dedup_key == "colin smith|Q1")).one()
     assert performing.conductors == {item.id}
+    assert (performing.players, performing.only_perform) == ({}, frozenset())
+
+
+def test_what_the_musicians_of_wikidata_do_is_read_from_both_sources(session: Session) -> None:
+    ingest_source(
+        session, FakeSource(name="wikidata", records=(_item("Colin Smith", "Q1", "conductor", "1927"),))
+    )
+    records = (_player("Colin Smith", "Q1", "piano", None), _player("Ann Lee", "Q2", "tenor", None))
+    ingest_source(session, FakeSource(name="wikidata_performers", records=records))
+    ingest_source(session, FakeSource(name="rco", records=(_player("Bo Ek", "Q3", "harp", None),)))
+    performing = load_performing(session)
+    ids = {
+        entity.label: entity.id for entity in session.scalars(select(Entity).where(Entity.kind == "person"))
+    }
+    assert performing.players == {ids["Colin Smith"]: {"piano"}, ids["Ann Lee"]: {"voice"}}
+    assert performing.only_perform == {ids["Ann Lee"]}  # a conductor who also plays is not only a player
+
+
+def test_the_names_to_look_up_are_the_credited_people_without_an_item(session: Session) -> None:
+    who = _load(session, _item("Ann Lee", "Q1", "conductor", "1927"), name="Smith, Colin")
+    known = session.scalars(select(Entity).where(Entity.dedup_key == "ann lee|Q1")).one()
+    ingest_source(session, FakeSource(records=(person("Moby"), person("Bo Ek"), person("Al Moe"))))
+    others = {e.label: e for e in session.scalars(select(Entity).where(Entity.kind == "person"))}
+    _concert(session, who, "1960-01-05")
+    _concert(session, known, "1960-01-05")
+    _concert(session, others["Al Moe"], "1960-01-05", role="ensemble")
+    _recording(session, who, "1970")
+    _recording(session, others["Bo Ek"], "1970", role="performer")
+    _recording(session, others["Moby"], "1970", role="performer")
+    assert performer_names(session) == ["Bo Ek", "Colin Smith"]
+    dedupe_persons(session)  # being linked takes nobody off the list
+    assert performer_names(session) == ["Bo Ek", "Colin Smith"]

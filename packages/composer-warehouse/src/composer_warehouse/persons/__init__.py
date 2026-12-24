@@ -20,6 +20,9 @@ The pipeline is four layers, each testable on its own:
 ``authority``
     anchors records on Wikidata: a name or alias of exactly one item makes a
     candidate pair with it, a name several items share holds the record back.
+``performing``
+    reads what a record performed, and when, as evidence for the item it is
+    anchored to: same instrument, alive at every concert.
 ``constraints``
     derives the cannot-links from authority ids — two Wikidata QIDs are two
     people unless corroboration says otherwise.
@@ -50,6 +53,7 @@ from .match import (
     default_model,
     score,
 )
+from .performing import performer_names
 from .training import train
 
 __all__ = [
@@ -87,6 +91,7 @@ __all__ = [
     "given_level",
     "load_records",
     "parse_name",
+    "performer_names",
     "probability",
     "reset_person_links",
     "score",
