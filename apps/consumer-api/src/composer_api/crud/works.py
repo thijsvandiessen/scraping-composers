@@ -21,11 +21,12 @@ from composer_schema.text import collapse_ws, strip_diacritics
 from sqlalchemy import ColumnElement, Row, Subquery, func, or_, select
 from sqlalchemy.orm import Session, aliased
 
-from ..deps import Filters, Pagination
+from ..deps import Filters, Pagination, Period
 from ..errors import NotFoundError
 from ..schemas import (
     ComposerWorkOut,
     ComposerWorksPage,
+    DecadeOut,
     MentionOut,
     MentionPage,
     WorkDetail,
@@ -204,8 +205,9 @@ def list_works(
     return WorkPage(items=items, total=total or 0, page=pager.page, limit=pager.limit)
 
 
-def _composer_work_counts(composer_id: uuid.UUID) -> tuple[Subquery, Subquery, Subquery]:
-    """Mentions, concerts and recordings per work, over one composer's works.
+def _composer_work_counts(composer_id: uuid.UUID, period: Period) -> tuple[Subquery, Subquery, Subquery]:
+    """Mentions, concerts and recordings per work, over one composer's works;
+    the events only of ``period``, the mentions of all time.
 
     Restricted to the composer inside each subquery: aggregating every mention
     first and joining after costs a full scan of the table per request.
@@ -225,7 +227,6 @@ def _composer_work_counts(composer_id: uuid.UUID) -> tuple[Subquery, Subquery, S
         .join(ConcertWork, ConcertWork.mention_id == RawWorkMention.id)
         .where(of_composer)
         .group_by(RawWorkMention.work_id)
-        .subquery()
     )
     recordings = (
         select(
@@ -235,9 +236,35 @@ def _composer_work_counts(composer_id: uuid.UUID) -> tuple[Subquery, Subquery, S
         .join(RecordingWork, RecordingWork.mention_id == RawWorkMention.id)
         .where(of_composer)
         .group_by(RawWorkMention.work_id)
-        .subquery()
     )
-    return mentions, concerts, recordings
+    if not period.is_open:
+        start, end = period.bounds
+        concerts = concerts.join(Concert, Concert.id == ConcertWork.concert_id).where(
+            Concert.date >= start, Concert.date < end
+        )
+        recordings = recordings.join(Recording, Recording.id == RecordingWork.recording_id).where(
+            Recording.release_date >= start, Recording.release_date < end
+        )
+    return mentions, concerts.subquery(), recordings.subquery()
+
+
+def _concerts_per_decade(db: Session, composer_id: uuid.UUID) -> list[DecadeOut]:
+    """The decades with concerts of the composer's works, earliest first."""
+    start, end = Period(from_year=1000).bounds
+    decade = func.substr(Concert.date, 1, 3)
+    rows = db.execute(
+        select(decade, func.count(func.distinct(Concert.id)))
+        .join(ConcertWork, ConcertWork.concert_id == Concert.id)
+        .join(RawWorkMention, RawWorkMention.id == ConcertWork.mention_id)
+        .where(
+            RawWorkMention.work_id.in_(select(Work.id).where(Work.composer_entity_id == composer_id)),
+            Concert.date >= start,
+            Concert.date < end,
+        )
+        .group_by(decade)
+        .order_by(decade)
+    )
+    return [DecadeOut(start=int(d) * 10, concert_count=n) for d, n in rows if d.isdigit()]
 
 
 @dataclass
@@ -270,6 +297,15 @@ class _WorkEvidence:
     sources: dict[str, _SourceTally] = field(default_factory=dict[str, _SourceTally])
     titles: Counter[str] = field(default_factory=Counter[str])
     last_performed: str | None = None
+    decades: dict[int, set[uuid.UUID]] = field(default_factory=dict[int, set[uuid.UUID]])
+
+    def add_to_decade(self, row: Row[*tuple[Any, ...]]) -> None:
+        """Count the mention's concert, if it has one, in its decade."""
+        if row.concert_id is not None and row.date and (decade := row.date[:3]).isdigit():
+            self.decades.setdefault(int(decade) * 10, set()).add(row.concert_id)
+
+    def decade_list(self) -> list[DecadeOut]:
+        return [DecadeOut(start=d, concert_count=len(ids)) for d, ids in sorted(self.decades.items())]
 
     def add(self, row: Row[*tuple[Any, ...]]) -> None:
         """Count one mention (at one concert or on one recording)."""
@@ -316,11 +352,15 @@ class _WorkEvidence:
         return sorted(rows, key=lambda r: (-r.concert_count, -r.recording_count, -r.mention_count, r.source))
 
 
-def _evidence_by_work(db: Session, work_ids: list[uuid.UUID]) -> dict[uuid.UUID, _WorkEvidence]:
+def _evidence_by_work(
+    db: Session, work_ids: list[uuid.UUID], period: Period
+) -> dict[uuid.UUID, _WorkEvidence]:
     """The sources, titles and proof of each work, from every mention that
     resolved into it. Mentions are read richest first (a concert or recording
     with a date beats a bare source attribution), so ``WORK_PROOF_CAP`` keeps
-    the most useful proof when a popular work has hundreds of mentions."""
+    the most useful proof when a popular work has hundreds of mentions. A
+    concert or recording outside ``period`` is left out; a catalogue entry has
+    no date to judge and stays."""
     found: dict[uuid.UUID, _WorkEvidence] = {}
     if not work_ids:
         return found
@@ -353,28 +393,30 @@ def _evidence_by_work(db: Session, work_ids: list[uuid.UUID]) -> dict[uuid.UUID,
         )
     ).all()
     for row in rows:
-        if row.work_id is not None:  # excluded by the IN filter; narrows the nullable column
-            found.setdefault(row.work_id, _WorkEvidence()).add(row)
+        if row.work_id is None:  # excluded by the IN filter; narrows the nullable column
+            continue
+        work = found.setdefault(row.work_id, _WorkEvidence())
+        work.add_to_decade(row)
+        is_event = row.concert_id is not None or row.recording_id is not None
+        if not is_event or period.holds(row.date or row.release_date):
+            work.add(row)
     return found
 
 
 def composer_works(
-    db: Session, composer_id: uuid.UUID, pager: Pagination, sort: str = "label"
+    db: Session, composer_id: uuid.UUID, pager: Pagination, period: Period, sort: str = "label"
 ) -> ComposerWorksPage:
     """A composer's works, each with its counts, what every source holds on it, and proof.
 
     ``concerts`` breaks its ties by recordings and ``recordings`` by concerts,
     then both by mentions, so works that were never performed still come in a
-    useful order.
+    useful order. A ``period`` keeps the works with a concert or recording in it.
     """
     entity = db.get(Entity, composer_id)
     if entity is None or entity.kind != "person":
         raise NotFoundError("composer not found")
 
-    base = select(Work).where(Work.composer_entity_id == composer_id)
-    total = db.scalar(select(func.count()).select_from(base.subquery())) or 0
-
-    mentions, concerts, recordings = _composer_work_counts(composer_id)
+    mentions, concerts, recordings = _composer_work_counts(composer_id, period)
     mention_count = func.coalesce(mentions.c.total, 0)
     concert_count = func.coalesce(concerts.c.total, 0)
     recording_count = func.coalesce(recordings.c.total, 0)
@@ -383,19 +425,25 @@ def composer_works(
         "concerts": [concert_count.desc(), recording_count.desc(), mention_count.desc()],
         "recordings": [recording_count.desc(), concert_count.desc(), mention_count.desc()],
     }
-    rows = db.execute(
-        base.add_columns(mention_count, concert_count, recording_count)
+    base = (
+        select(Work, mention_count, concert_count, recording_count)
         .outerjoin(mentions, mentions.c.work_id == Work.id)
         .outerjoin(concerts, concerts.c.work_id == Work.id)
         .outerjoin(recordings, recordings.c.work_id == Work.id)
+        .where(Work.composer_entity_id == composer_id)
+    )
+    if not period.is_open:
+        base = base.where(concert_count + recording_count > 0)
+    total = db.scalar(select(func.count()).select_from(base.with_only_columns(Work.id).subquery())) or 0
+    rows = db.execute(
         # the id last: pages must not overlap when two works share a title
-        .order_by(*orders.get(sort, []), Work.canonical_title, Work.id)
+        base.order_by(*orders.get(sort, []), Work.canonical_title, Work.id)
         .offset(pager.offset)
         .limit(pager.limit)
     ).all()
 
     work_ids = [work.id for work, *_ in rows]
-    evidence = _evidence_by_work(db, work_ids)
+    evidence = _evidence_by_work(db, work_ids, period)
     identifiers = identifiers_by_work(db, work_ids)
     items: list[ComposerWorkOut] = []
     for work, n_mentions, n_concerts, n_recordings in rows:
@@ -418,6 +466,7 @@ def composer_works(
                 concert_count=n_concerts,
                 recording_count=n_recordings,
                 last_performed=found.last_performed,
+                decades=found.decade_list(),
                 sources=found.source_list(),
                 proof=found.proof,
             )
@@ -427,6 +476,7 @@ def composer_works(
         composer_id=entity.id,
         composer_label=entity.label,
         items=items,
+        decades=_concerts_per_decade(db, composer_id),
         total=total,
         page=pager.page,
         limit=pager.limit,

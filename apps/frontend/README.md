@@ -6,7 +6,9 @@ came from. Wikidata-backed facts display the QID and link to the exact item
 page (e.g. <https://www.wikidata.org/wiki/Q255>), so readers can verify each
 piece of information where it was found. A composer's works are listed most
 performed first, each with its concert and album counts, its details and other
-titles, and every source that has it.
+titles, and every source that has it; a decade or a range of years narrows the
+list to what was performed or released then. A histogram shows the concerts per
+decade, for the composer and for each work.
 
 ## Running
 
@@ -90,13 +92,14 @@ pnpm test             # vitest, src/**/*.test.ts
 Unit tests for the pure modules in `src/lib`; no network (the API client tests
 stub `fetch`).
 
-| File                 | Covers                                                                                                                                                                                                 |
-| -------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `api.test.ts`        | the API client: `GOLD_API_URL` handling, response parsing and rejection of malformed bodies, null on 404/422, `ApiError` on server, network and timeout errors, query params for works and connections |
-| `composers.test.ts`  | the composer list query: parsing `q`/`sort`/`page` with fallbacks, building list URLs that round-trip, activity count labels                                                                           |
-| `graph.test.ts`      | the connections graph: relation ordering, radial layout (rank distance, weight scaling, label anchoring, viewBox fit), relation and weight labels                                                      |
-| `predicates.test.ts` | predicate labels for claims, and the metric and hidden predicate sets                                                                                                                                  |
-| `works.test.ts`      | the works list on a composer's page: parsing `sort`/`page` (most performed first by default), building URLs that round-trip, a work's detail line, and per-source counts                               |
+| File                 | Covers                                                                                                                                                                                                    |
+| -------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `api.test.ts`        | the API client: `GOLD_API_URL` handling, response parsing and rejection of malformed bodies, null on 404/422, `ApiError` on server, network and timeout errors, query params for works and connections    |
+| `composers.test.ts`  | the composer list query: parsing `q`/`sort`/`page` with fallbacks, building list URLs that round-trip, activity count labels                                                                              |
+| `graph.test.ts`      | the connections graph: relation ordering, radial layout (rank distance, weight scaling, label anchoring, viewBox fit), relation and weight labels                                                         |
+| `histogram.test.ts`  | the concerts-per-decade histograms: gap filling, scaling, a work on its composer's axis, bar titles, and which decades a period covers                                                                    |
+| `predicates.test.ts` | predicate labels for claims, and the metric and hidden predicate sets                                                                                                                                     |
+| `works.test.ts`      | the works list on a composer's page: parsing `sort`/`page` (most performed first by default), a period of years and its label, building URLs that round-trip, a work's detail line, and per-source counts |
 
 ## Checks
 

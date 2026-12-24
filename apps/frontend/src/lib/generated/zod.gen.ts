@@ -168,6 +168,16 @@ export const zConnectionsOut = z.object({
 });
 
 /**
+ * DecadeOut
+ *
+ * How many concerts one decade holds.
+ */
+export const zDecadeOut = z.object({
+    concert_count: z.int(),
+    start: z.int()
+});
+
+/**
  * EntityRef
  */
 export const zEntityRef = z.object({
@@ -591,6 +601,7 @@ export const zComposerWorkOut = z.object({
     canonical_title: z.string(),
     catalogue: z.string().nullable(),
     concert_count: z.int(),
+    decades: z.array(zDecadeOut).optional().default([]),
     id: z.uuid(),
     identifiers: z.array(zWorkIdentifierOut).optional().default([]),
     last_performed: z.string().nullish(),
@@ -613,6 +624,7 @@ export const zComposerWorkOut = z.object({
 export const zComposerWorksPage = z.object({
     composer_id: z.uuid(),
     composer_label: z.string(),
+    decades: z.array(zDecadeOut).optional().default([]),
     items: z.array(zComposerWorkOut),
     limit: z.int(),
     page: z.int(),
@@ -696,7 +708,9 @@ export const zGetComposerWorksV1ComposersComposerIdWorksGetQuery = z.object({
         'recordings'
     ]).optional().default('label'),
     page: z.int().gte(1).optional().default(1),
-    limit: z.int().gte(1).lte(100).optional().default(20)
+    limit: z.int().gte(1).lte(100).optional().default(20),
+    from_year: z.int().gte(1000).lte(2999).nullish(),
+    to_year: z.int().gte(1000).lte(2999).nullish()
 });
 
 /**

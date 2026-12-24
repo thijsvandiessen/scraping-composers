@@ -231,6 +231,13 @@ class WorkDetail(BaseModel):
     scoring: WorkScoringOut = WorkScoringOut()
 
 
+class DecadeOut(BaseModel):
+    """How many concerts one decade holds."""
+
+    start: int  # its first year, e.g. 1980
+    concert_count: int
+
+
 class ComposerWorkOut(BaseModel):
     id: uuid.UUID
     canonical_title: str
@@ -248,6 +255,7 @@ class ComposerWorkOut(BaseModel):
     concert_count: int
     recording_count: int
     last_performed: str | None = None
+    decades: list[DecadeOut] = []  # over all years, like the page's own
     sources: list[WorkSourceOut] = []
     proof: list[WorkProofOut]
 
@@ -256,6 +264,7 @@ class ComposerWorksPage(BaseModel):
     composer_id: uuid.UUID
     composer_label: str
     items: list[ComposerWorkOut]
+    decades: list[DecadeOut] = []  # over all years, whatever period the items are for
     total: int
     page: int
     limit: int

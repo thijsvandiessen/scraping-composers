@@ -1,16 +1,20 @@
 ---
 import { activityCounts } from "../lib/composers";
+import { barTitle, type Decade, decadeBars } from "../lib/histogram";
 import type { ComposerWork } from "../lib/schemas";
 import { sourceCounts, workDetails } from "../lib/works";
 import SourceChip from "./SourceChip.astro";
 
 interface Props {
   work: ComposerWork;
+  /** The decades of the composer's histogram, so every work's lines up with it. */
+  axis: Decade[];
 }
 
-const { work } = Astro.props;
+const { work, axis } = Astro.props;
 
 const activity = activityCounts(work.concert_count, work.recording_count);
+const bars = work.decades.length > 0 ? decadeBars(work.decades, axis) : [];
 const details = workDetails(work);
 ---
 
@@ -21,6 +25,17 @@ const details = workDetails(work);
   </div>
   {details.length > 0 && <div class="work-meta">{details.join(" · ")}</div>}
   {work.aliases.length > 0 && <div class="work-meta">Also listed as: {work.aliases.join("; ")}</div>}
+  {bars.length > 1 && (
+    <div
+      class="sparkline"
+      role="img"
+      aria-label={`Concerts per decade. ${bars.filter((b) => b.count > 0).map(barTitle).join(", ")}`}
+    >
+      {bars.map((bar) => (
+        <span title={barTitle(bar)}><i style={`height: ${bar.height}%`} /></span>
+      ))}
+    </div>
+  )}
   <div class="work-proof">
     {
       work.sources.map((s) => (

@@ -88,6 +88,7 @@ h1 {
   background: #fff;
 }
 
+.search-form input[type="number"],
 .search-form select,
 .search-form button {
   padding: 0.45rem 0.6rem;
@@ -211,6 +212,115 @@ h2 {
 .work-item {
   padding: 0.6rem 0.25rem;
   border-bottom: 1px solid var(--border);
+}
+
+.search-form input[type="number"] {
+  width: 7.5rem;
+}
+
+.search-form .reset {
+  align-self: center;
+}
+
+/* --- concerts per decade --- */
+
+.histogram {
+  margin: 0 0 1.5rem;
+}
+
+.histogram ol {
+  display: flex;
+  gap: 2px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.histogram li {
+  flex: 1 1 0;
+  min-width: 0;
+}
+
+.histogram a {
+  display: block;
+  color: var(--muted);
+  text-decoration: none;
+}
+
+.histogram .plot {
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
+  align-items: center;
+  height: 7rem;
+  padding-top: 1.2rem;
+  border-bottom: 1px solid var(--border);
+}
+
+.histogram .value,
+.histogram .tick,
+.histogram figcaption {
+  color: var(--muted);
+  font-size: 0.75rem;
+}
+
+.histogram .value {
+  margin-top: -1.2rem;
+  line-height: 1.2rem;
+}
+
+.histogram .bar {
+  flex: 0 0 auto;
+  width: 100%;
+  max-width: 24px;
+  background: var(--accent);
+  border-radius: 4px 4px 0 0;
+}
+
+.histogram .outside .bar {
+  opacity: 0.3;
+}
+
+.histogram a:hover .plot,
+.histogram a:focus-visible .plot {
+  background: var(--accent-soft);
+}
+
+.histogram .tick {
+  display: block;
+  text-align: center;
+}
+
+/* every other year on a narrow screen, where they would collide */
+@media (max-width: 40rem) {
+  .histogram li:nth-child(even) .tick {
+    visibility: hidden;
+  }
+  .histogram .tick {
+    margin: 0 -1rem;
+  }
+}
+
+.sparkline {
+  display: flex;
+  gap: 2px;
+  width: 12rem;
+  max-width: 100%;
+  height: 1.5rem;
+  margin-top: 0.4rem;
+  border-bottom: 1px solid var(--border);
+}
+
+.sparkline span {
+  display: flex;
+  flex: 1 1 0;
+  align-items: flex-end;
+}
+
+.sparkline i {
+  width: 100%;
+  background: var(--accent);
+  border-radius: 2px 2px 0 0;
 }
 
 .work-heading {
