@@ -95,12 +95,14 @@ export async function getComposer(id: string): Promise<ComposerDetail | null> {
 
 export function listComposerWorks(
   composerId: string,
-  opts: { page?: number; sort?: WorkSort } = {},
+  opts: { page?: number; sort?: WorkSort; fromYear?: number; toYear?: number } = {},
 ): Promise<ComposerWorksPage> {
   const params = new URLSearchParams();
   params.set("page", String(opts.page ?? 1));
   params.set("limit", String(PAGE_SIZE));
   if (opts.sort) params.set("sort", opts.sort);
+  if (opts.fromYear) params.set("from_year", String(opts.fromYear));
+  if (opts.toYear) params.set("to_year", String(opts.toYear));
   return apiFetch(
     `/v1/composers/${encodeURIComponent(composerId)}/works?${params.toString()}`,
     ComposerWorksPageSchema,

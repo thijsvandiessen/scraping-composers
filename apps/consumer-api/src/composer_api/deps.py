@@ -55,6 +55,39 @@ class Filters:
 FilterQuery = Annotated[Filters, Depends()]
 
 
+Year = Annotated[int | None, Query(ge=1000, le=2999)]
+
+
+@dataclass(frozen=True)
+class Period:
+    """A slice of time, in whole years and inclusive at both ends.
+
+    Either end may be left open. Dates are compared as the text they are
+    stored in ("1985-03-01", or a bare "1985"), so an undated event, or one
+    whose date is no year, is in no period.
+    """
+
+    from_year: Year = None
+    to_year: Year = None
+
+    @property
+    def is_open(self) -> bool:
+        """Whether this is all of time, undated events included."""
+        return self.from_year is None and self.to_year is None
+
+    @property
+    def bounds(self) -> tuple[str, str]:
+        """The first date in the period and the first one after it."""
+        return str(self.from_year or 1000), str((self.to_year or 2999) + 1)
+
+    def holds(self, date: str | None) -> bool:
+        start, end = self.bounds
+        return self.is_open or (date is not None and start <= date < end)
+
+
+PeriodQuery = Annotated[Period, Depends()]
+
+
 @dataclass(frozen=True)
 class GraphBudget:
     """The caps that turn a raw neighbourhood into a drawable one.

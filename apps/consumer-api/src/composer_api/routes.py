@@ -33,6 +33,7 @@ from .deps import (
     GraphQuery,
     PageQuery,
     PeopleFilterQuery,
+    PeriodQuery,
 )
 from .schemas import (
     ComposerDetail,
@@ -242,12 +243,15 @@ def get_composer_works(
     composer_id: uuid.UUID,
     db: DbSession,
     pager: PageQuery,
+    period: PeriodQuery,
     sort: Literal["label", "mentions", "concerts", "recordings"] = "label",
 ) -> ComposerWorksPage:
     """The composer's works, each with how often it is performed and recorded, what every source holds
     on it, and proof (source, and a concert/recording link when one exists). ``sort=concerts`` puts the
-    most performed first, ``sort=recordings`` the most recorded."""
-    return composer_works(db, composer_id, pager, sort=sort)
+    most performed first, ``sort=recordings`` the most recorded.
+    ``from_year`` and ``to_year`` (inclusive) keep the works performed or released in those years, and
+    count only those concerts and recordings; ``decades`` says which decades have concerts at all."""
+    return composer_works(db, composer_id, pager, period, sort=sort)
 
 
 @v1.get("/soloists", tags=["people"])

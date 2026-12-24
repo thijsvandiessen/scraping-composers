@@ -1110,6 +1110,29 @@ def test_composer_works_combine_what_each_source_holds(played_works_client: Test
     assert [s["source"] for s in aus_italien["sources"]] == ["catalogue"]
 
 
+def test_composer_works_in_a_period(played_works_client: TestClient) -> None:
+    composer_id = _person_id(played_works_client, "Richard Strauss")
+    url = f"/v1/composers/{composer_id}/works?sort=concerts"
+
+    def counts(query: str) -> dict[str, tuple[int, int]]:
+        data = played_works_client.get(url + query).json()
+        assert data["total"] == len(data["items"])
+        assert data["decades"] == [{"start": 1980, "concert_count": 3}]  # the same in every period
+        return {w["canonical_title"]: (w["concert_count"], w["recording_count"]) for w in data["items"]}
+
+    don_juan, macbeth = "Don Juan, Op. 20", "Macbeth, Op. 23"
+    assert counts("&from_year=1986&to_year=1987") == {don_juan: (2, 0)}
+    assert counts("&to_year=1985") == {don_juan: (1, 0), macbeth: (1, 0)}  # both ends inclusive
+    assert counts("&from_year=2000") == {don_juan: (0, 1), macbeth: (0, 2)}  # by release date
+    assert counts("&from_year=1900&to_year=1950") == {}
+
+    first = played_works_client.get(url + "&to_year=1985").json()["items"][0]
+    assert first["last_performed"] == "1985-03-01"
+    assert first["decades"] == [{"start": 1980, "concert_count": 3}]  # all years, like the page's
+    assert [s["source"] for s in first["sources"]] == ["berlinphil"]
+    assert played_works_client.get(url + "&from_year=85").status_code == 422
+
+
 def test_composer_works_404_and_invalid_sort(composer_works_client: TestClient) -> None:
     r = composer_works_client.get("/v1/composers/00000000-0000-0000-0000-000000000000/works")
     assert r.status_code == 404

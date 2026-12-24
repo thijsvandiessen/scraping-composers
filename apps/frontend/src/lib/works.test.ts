@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { parseWorkListQuery, sourceCounts, workDetails, workListUrl } from "./works";
+import { parseWorkListQuery, periodLabel, sourceCounts, workDetails, workListUrl } from "./works";
 
 const COMPOSER = "http://localhost/composers/abc";
 
@@ -21,6 +21,38 @@ describe("parseWorkListQuery", () => {
         page: 1,
       });
     }
+  });
+});
+
+describe("a period", () => {
+  it("is read from the URL and survives in links", () => {
+    const query = parseWorkListQuery(new URL(`${COMPOSER}?from=1980&to=1989`));
+    expect(query).toMatchObject({ fromYear: 1980, toYear: 1989 });
+    expect(workListUrl("abc", { ...query, page: 2 })).toBe(
+      "/composers/abc?from=1980&to=1989&page=2",
+    );
+  });
+
+  it("may be open at one end, and is turned round when typed backwards", () => {
+    expect(parseWorkListQuery(new URL(`${COMPOSER}?from=1980&to=`)).toYear).toBeUndefined();
+    expect(parseWorkListQuery(new URL(`${COMPOSER}?from=1989&to=1980`))).toMatchObject({
+      fromYear: 1980,
+      toYear: 1989,
+    });
+  });
+
+  it("ignores what is not a year", () => {
+    for (const bad of ["80", "19801", "abc", "0999"]) {
+      expect(parseWorkListQuery(new URL(`${COMPOSER}?from=${bad}`)).fromYear, bad).toBeUndefined();
+    }
+  });
+
+  it("has a label", () => {
+    expect(periodLabel({ fromYear: 1980, toYear: 1989 })).toBe("1980–1989");
+    expect(periodLabel({ fromYear: 1980, toYear: 1980 })).toBe("1980");
+    expect(periodLabel({ fromYear: 1980 })).toBe("since 1980");
+    expect(periodLabel({ toYear: 1989 })).toBe("until 1989");
+    expect(periodLabel({})).toBe("");
   });
 });
 
