@@ -342,3 +342,21 @@ def test_an_external_id_with_hyphens_is_no_range() -> None:
     found: dict[tuple[uuid.UUID, str, uuid.UUID], str] = {}
     assert _range_links([holder, piece], found) == 0
     assert found == {}
+
+
+def test_a_title_listing_several_concertos_does_not_join_them(session: Session) -> None:
+    mozart = "Wolfgang Amadeus Mozart"
+    titles = (
+        "Kadenzen zu den Klavierkonzerten: KV 449, KV 450, KV 453",
+        "Piano Concerto No. 14, K. 449",
+        "Piano Concerto No. 15, K. 450",
+        "Piano Concerto No. 17, K. 453",
+        "Klavierkonzert KV 450",
+    )
+    ingest_source(
+        session,
+        FakeSource(tuple(mention(title, mozart, external_id=str(i)) for i, title in enumerate(titles))),
+    )
+    works = {m.external_id: m.work_id for m in session.scalars(select(RawWorkMention))}
+    assert len(set(works.values())) == 4
+    assert works["4"] == works["2"]

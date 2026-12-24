@@ -9,6 +9,7 @@ from composer_schema.catalogues import (
     WIKIDATA_CATALOGUES,
     WIKIDATA_OPUS,
     catalogue_members,
+    catalogue_set,
     composer_catalogues,
     find_catalogues,
     is_catalogue_set,
@@ -606,3 +607,10 @@ def test_initials_stand_for_the_given_names(composer: str, expected: str | None)
 def test_initials_unlock_the_composers_catalogues() -> None:
     assert pairs("Sonata, Wq. 49/1", "C.P.E. Bach") == [("Wq", "49/1")]
     assert pairs("Polka, TrV 12", "J. Strauss") == []
+
+
+def test_catalogue_set_joins_numbers_and_sets() -> None:
+    assert catalogue_set(["382", "175"]) == "175,382"
+    assert catalogue_set(["449-450", "451"]) == "449-451"
+    assert catalogue_set(["XVI:52", "XVI:50"]) == "XVI:50,XVI:52"
+    assert catalogue_set(str(n) for n in range(100, 140, 2)) is None

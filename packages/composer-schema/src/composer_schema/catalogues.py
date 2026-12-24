@@ -56,7 +56,7 @@ from __future__ import annotations
 
 import re
 import unicodedata
-from collections.abc import Callable
+from collections.abc import Callable, Iterable
 from dataclasses import dataclass
 
 from .text import collapse_ws, strip_diacritics
@@ -722,6 +722,14 @@ def catalogue_members(value: str) -> frozenset[str]:
         else:
             members.update(run)
     return frozenset(members)
+
+
+def catalogue_set(values: Iterable[str]) -> str | None:
+    """The one value naming all the works ``values`` name together: ``175,238``
+    for ``175`` and ``238``, ``449-451`` for ``449-450`` and ``451``. None when
+    it would be longer than :data:`MAX_SET_CHARS`."""
+    canonical = _canonical([member for value in values for member in catalogue_members(value)])
+    return canonical if len(canonical) <= MAX_SET_CHARS else None
 
 
 def normalize_catalogue(

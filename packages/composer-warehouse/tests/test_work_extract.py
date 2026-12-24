@@ -195,3 +195,31 @@ def test_a_range_is_one_identifier_not_its_first_number() -> None:
 def test_a_set_holding_the_titles_own_number_is_dropped() -> None:
     f = extract_features("Suite 6 E-dur, BWV 817 Franzoesische Suiten BWV 812-817")
     assert f.identifiers == {("BWV", "817")}
+
+
+def test_several_numbers_in_one_title_are_one_set() -> None:
+    title = "Kadenzen und Eingänge zu den Klavierkonzerten: KV 175, KV 382, KV 238"
+    assert extract_features(title).identifiers == {("KV", "175,238,382")}
+    assert extract_features("KV 449, 450 und KV 451").identifiers == {("KV", "449-451")}
+    # two editions' numbers, or two forms of one number, name one work
+    mozart = "Wolfgang Amadeus Mozart"
+    assert extract_features("Symphony, K. 183/173dB", composer=mozart).identifiers == {
+        ("KV", "183"),
+        ("KV6", "173db"),
+    }
+    assert extract_features("BWV 1060 / BWV 1060r").identifiers == {("BWV", "1060"), ("BWV", "1060r")}
+    # too many to store as one value: no number rather than all of them
+    many = ", ".join(f"KV {n}" for n in range(100, 140, 2))
+    assert extract_features(many).identifiers == frozenset()
+
+
+def test_the_new_world_is_a_nickname_not_a_parent() -> None:
+    assert extract_features("SYMPHONY NO. 9 (FROM THE NEW WORLD)").derivation is None
+    assert extract_features("Sinfonie Nr. 9 (Aus der Neuen Welt)").derivation is None
+    assert extract_features("Largo (from Symphony No. 9)").derivation == "part"
+
+
+def test_a_key_after_a_comma() -> None:
+    assert extract_features("SYMPHONY NO. 7, E MAJOR").musical_key == "e major"
+    assert extract_features("SYMPHONY NO. 3, E FLAT MAJOR, OP.55").musical_key == "e flat major"
+    assert extract_features("Elegy, a minor masterpiece").musical_key is None

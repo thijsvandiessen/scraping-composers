@@ -22,7 +22,7 @@ from difflib import SequenceMatcher
 
 from composer_schema.catalogues import is_catalogue_set
 
-from .extract import WorkFeatures, names_a_work
+from .extract import WorkFeatures, forms, name_words, names_a_work
 
 AUTO_THRESHOLD = 0.90
 REVIEW_THRESHOLD = 0.60
@@ -36,6 +36,11 @@ ONE_SIDED_CAP = 0.89
 #: catalogue number.
 EXTERNAL_SCHEMES: dict[str, float] = {"wikidata": 0.99, "musicbrainz": 0.99, "iswc": 0.99}
 CATALOGUE_SCORE = 0.97
+#: Two titles sharing an opus that seem to name different pieces of it: a
+#: person decides.
+OPUS_DOUBT_SCORE = 0.80
+#: The kinds a composer's works are numbered through: there is one Symphony No. 5.
+NUMBERED_KINDS = frozenset({"symphony", "concerto"})
 
 
 @dataclass(frozen=True)
@@ -98,6 +103,31 @@ def _strong_id_score(a: WorkFeatures, b: WorkFeatures) -> tuple[float, str] | No
     return None
 
 
+#: Pieces taken from, or written for, a larger work under the same opus.
+_EXTRACTS = frozenset({"overture", "suite"})
+
+
+def _opus_in_doubt(a: WorkFeatures, b: WorkFeatures) -> bool:
+    """Whether two titles of one opus seem to be different pieces: they name
+    different forms ("Capriccio brillante, Op. 22" / "Serenade, Op. 22"), only
+    one gives the opus a letter and their words differ ("The Nutcracker, Op. 71"
+    / "Nutcracker Suite, Op. 71a", but not Brahms's Haydn Variations as Op. 56
+    and Op. 56a), or only one is an overture or suite and their names differ
+    ("Fidelio" / "Leonore Overture"). A suite or overture with the larger work's
+    own name still matches it: "Coriolan" and "Coriolan Overture" are one work,
+    and no title says that "Der Rosenkavalier" and its suite are two."""
+    ours, theirs = forms(a.words), forms(b.words)
+    if ours and theirs and not ours & theirs:
+        return True
+    if (a.opus_letter is None) != (b.opus_letter is None) and a.words != b.words:
+        return True
+    return (
+        bool((ours ^ theirs) & _EXTRACTS)
+        and bool(name_words(a.words) and name_words(b.words))
+        and not name_words(a.words) & name_words(b.words)
+    )
+
+
 def _opus_score(a: WorkFeatures, b: WorkFeatures) -> tuple[float, str] | None:
     if not (a.opus_number and b.opus_number):
         return None
@@ -105,6 +135,10 @@ def _opus_score(a: WorkFeatures, b: WorkFeatures) -> tuple[float, str] | None:
         return 0.10, "opus_conflict"
     if a.number is not None and b.number is not None and a.number != b.number:
         return 0.15, "opus_number_conflict"  # same opus, different work within it
+    if a.opus_letter and b.opus_letter and a.opus_letter != b.opus_letter:
+        return 0.10, "opus_conflict"  # "Op. 72a" is not "Op. 72b"
+    if _opus_in_doubt(a, b):
+        return OPUS_DOUBT_SCORE, "opus_doubt"
     return 0.92, "opus"
 
 
@@ -360,18 +394,26 @@ def same_title(features: WorkFeatures, candidates: list[Candidate]) -> uuid.UUID
     composer has no other work of those words, they are one work.
 
     Two numbered titles are left to their numbers. A title with no number on
-    either side must name a work by more than its kind ("Impromptu for piano"
-    does not), and neither side may give a number, a place in a series or a
-    key the other lacks. A generic title ("String Quartet") is shared by many
-    works of a prolific composer and so never qualifies. Parts, arrangements
-    and versions are left to the derivation rules; "Overture" and "Suite"
-    count as words, so "[Candide]: Overture" stays apart from "CANDIDE". On
-    corpus-labelled pairs (#184) this fires for 0.1% of pairs one catalogue
-    lists as two works, most of them one work listed twice.
+    either side must name a work by more than its kind ("Impromptu for piano" does
+    not), and neither side may give a number, a place in a series or a key the
+    other lacks (a key may be missing when both give the number). A generic title
+    ("String Quartet") is shared by many works of a prolific composer and so never
+    qualifies, unless both titles give its number among the composer's symphonies
+    or concertos: "Symphony No. 5" and "Symphony No. 5 in C sharp minor" are one
+    when the composer has a single such work. A number within an opus ("Op. 59 No.
+    1") is not one of those. Parts, arrangements and versions are left to the
+    derivation rules; "Overture" and "Suite" count as words, so "[Candide]:
+    Overture" stays apart from "CANDIDE". On corpus-labelled pairs (#184) this
+    fires for 0.1% of pairs one catalogue lists as two works, most of them one
+    work listed twice.
     """
     if not features.words or features.derivation is not None:
         return None
-    alike = [c for c in candidates if c.features.words == features.words]
+    alike = [
+        c
+        for c in candidates
+        if c.features.words == features.words and not _numbered_apart(features, c.features)
+    ]
     if len(alike) != 1:
         return None
     other = alike[0].features
@@ -379,17 +421,44 @@ def same_title(features: WorkFeatures, candidates: list[Candidate]) -> uuid.UUID
         return None
     if _numbered(other) and _numbered(features):
         return None
-    if not _numbered(other) and not _numbered(features) and not names_a_work(features.words):
+    if not _pinned(features, other):
         return None
     return alike[0].work_id
 
 
+def _pinned(a: WorkFeatures, b: WorkFeatures) -> bool:
+    """Whether two titles of the same words say which work they mean: by a name,
+    by its number among the composer's works, or by a catalogue or opus number
+    on one side -- but "Concerto No. 8" is not "Concerto, Op. 3 No. 8"."""
+    if names_a_work(a.words) or _same_place(a, b):
+        return True
+    return (_numbered(a) or _numbered(b)) and a.number_in_opus == b.number_in_opus
+
+
+def _numbered_apart(a: WorkFeatures, b: WorkFeatures) -> bool:
+    """Two numbers among the composer's works of one kind: "Symphony No. 4" is
+    no other wording of "Symphony No. 5"."""
+    return _place(a) is not None and _place(b) is not None and _place(a) != _place(b)
+
+
+def _place(features: WorkFeatures) -> int | None:
+    """The number among the composer's symphonies or concertos, if the title gives it."""
+    if features.number_in_opus or features.work_type not in NUMBERED_KINDS:
+        return None
+    return features.number
+
+
+def _same_place(a: WorkFeatures, b: WorkFeatures) -> bool:
+    return _place(a) is not None and a.work_type == b.work_type and _place(a) == _place(b)
+
+
 def _says_more(a: WorkFeatures, b: WorkFeatures) -> bool:
-    """A number, a place in a series or a key on one side only."""
-    return any(
-        (ours is None) != (theirs is None)
-        for ours, theirs in ((a.number, b.number), (a.sequence, b.sequence), (_key_note(a), _key_note(b)))
-    )
+    """A number, a place in a series or a key on one side only; a key says
+    nothing more once both give the same number."""
+    pairs: list[tuple[object, object]] = [(a.number, b.number), (a.sequence, b.sequence)]
+    if not _same_place(a, b):
+        pairs.append((_key_note(a), _key_note(b)))
+    return any((ours is None) != (theirs is None) for ours, theirs in pairs)
 
 
 def resolve(features: WorkFeatures, candidates: list[Candidate]) -> MatchResult:

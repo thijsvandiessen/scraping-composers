@@ -172,6 +172,70 @@ def test_same_title_leaves_a_conflict_or_a_part() -> None:
     assert same_title(extract_features("Allegro (from Sonata, Op. 2)"), _candidates("Allegro")) is None
 
 
+@pytest.mark.parametrize(
+    ("title", "candidates"),
+    [
+        ("Symphony No. 5 in C sharp minor", ("Symphony No. 5", "Symphony No. 4")),
+        ("Symphony No. 5", ("Symphony No. 5 in C minor, Op. 67", "Symphony No. 4, Op. 60")),
+    ],
+)
+def test_same_title_takes_the_only_symphony_of_a_number(title: str, candidates: tuple[str, ...]) -> None:
+    works = _candidates(*candidates)
+    assert same_title(extract_features(title), works) == works[0].work_id
+
+
+@pytest.mark.parametrize(
+    ("title", "candidates"),
+    [
+        # two works already claim the number
+        ("Symphony No. 5 in C sharp minor", ("Symphony No. 5", "Symphony No. 5 in D")),
+        ("Symphony No. 5 in C sharp minor", ("Symphony No. 5 in D",)),
+        ("Symphony No. 5", ("Symphony in C minor",)),
+        # a number within an opus is no number among the composer's works
+        ("Concerto No. 8", ("Concerto, Op. 3 No. 8",)),
+        ("Quartet No. 1", ("Quartet, Op. 59 No. 1",)),
+    ],
+)
+def test_same_title_leaves_a_number_that_does_not_settle_it(title: str, candidates: tuple[str, ...]) -> None:
+    assert same_title(extract_features(title), _candidates(*candidates)) is None
+
+
+@pytest.mark.parametrize(
+    ("a", "b"),
+    [
+        ("Fidelio, op. 72", "Leonore Overture No. 3, op. 72b"),
+        ("CAPRICCIO BRILLANTE FOR PIANO AND ORCHESTRA, OP.22", "Serenade for Strings in E, Op.22"),
+        ("The Nutcracker, op. 71", "Nutcracker Suite, op. 71a"),
+    ],
+)
+def test_one_opus_on_two_different_pieces_is_reviewed(a: str, b: str) -> None:
+    assert _decision(a, b) == _decision(b, a) == "needs_review"
+
+
+@pytest.mark.parametrize(
+    ("a", "b"),
+    [
+        ("Variations on a Theme by Haydn, op. 56", "Variations on a Theme by Haydn, op. 56a"),
+        ("Coriolan, op. 62", "Coriolan Overture, op. 62"),
+        ("Scheherazade, op. 35", "Scheherazade, symphonic suite, op. 35"),
+        ("Das Lied von der Erde, op. 9", "The Song of the Earth, op. 9"),
+        ("Symphony No. 9 in E minor, Op. 95", "SYMPHONY NO. 9, E MINOR, OP.95 (FROM THE NEW WORLD)"),
+    ],
+)
+def test_one_opus_in_two_wordings_matches(a: str, b: str) -> None:
+    assert _decision(a, b) == "auto_matched"
+
+
+def test_two_letters_of_one_opus_are_two_works() -> None:
+    assert _decision("Leonore Overture, op. 72a", "Leonore Overture, op. 72b") == "created"
+    assert extract_features("Romeo and Juliet, op. 64bis").opus_letter == "bis"
+    assert extract_features("Nocturne, op. 9n2").opus_letter is None
+
+
+def test_two_dated_versions_are_two_works() -> None:
+    assert _decision("PETRUSHKA (1911 VERSION)", "PETRUSHKA (1947 VERSION)") == "created"
+
+
 def test_a_work_keeps_the_opus_it_gains(session: Session) -> None:
     composer = "Duparc, Henri"
     ingest_source(
