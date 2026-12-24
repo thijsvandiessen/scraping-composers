@@ -36,7 +36,7 @@ from composer_warehouse.rebuild import (
     silver_target,
 )
 from composer_warehouse.testing import FakeSource, genre, ingest_source, mention, perf_mention, person
-from sqlalchemy import create_engine, select, text
+from sqlalchemy import create_engine, delete, select, text
 from sqlalchemy.orm import Session
 
 ARCHIVE = ("archive", "https://archive.example")
@@ -200,6 +200,38 @@ def test_rebuild_preserves_human_decisions(tmp_path: Path) -> None:
         assert work is not None and work.title_key == "songs of a traveller"
         aliases = silver.scalars(select(WorkTitle.title_key).where(WorkTitle.work_id == work.id)).all()
         assert "songs of a traveller" in aliases
+
+
+def test_rebuild_preserves_a_decision_on_a_performer_split_from_a_namesake(tmp_path: Path) -> None:
+    """That person exists only once the credits are derived (see persons.namesakes)."""
+    raw = {"concert_id": "1", "date": "1936-03-01", "conductors": ["Joseph Schuster"]}
+    records = (
+        person("Joseph Schuster", *_lifetime("1748", "1812")),
+        person("J. Schuster", external_id="bp:short"),
+        perf_mention("perf:1-1", "Ein Heldenleben", "Richard Strauss", raw),
+    )
+    bucket = LocalBucket(tmp_path / "bucket")
+    Scraper(FakeSource(records=records, name=BERLINPHIL[0], base_url=BERLINPHIL[1])).fetch_to_bucket(bucket)
+    db_path = tmp_path / "silver.db"
+    rebuild_silver(bucket, base_url_for, f"sqlite:///{db_path}")
+
+    with _session(db_path) as silver:
+        ids = {key: entity_id for key, entity_id in silver.execute(select(Entity.dedup_key, Entity.id))}
+        performer, short = ids["joseph schuster|performer"], ids["j schuster"]
+        silver.execute(delete(PersonMatch))
+        silver.add(
+            PersonMatch(
+                entity_id=short, canonical_entity_id=performer, score=1.0, method="manual", status="accepted"
+            )
+        )
+        silver.commit()
+
+    stats = rebuild_silver(bucket, base_url_for, f"sqlite:///{db_path}")
+
+    assert (stats.person_decisions_applied, stats.person_decisions_dropped) == (1, 0)
+    with _session(db_path) as silver:
+        # the spelling a source reported is the better evidenced of the two
+        assert silver.get_one(Entity, performer).canonical_entity_id == short
 
 
 def test_rebuild_drops_decisions_for_vanished_entities(tmp_path: Path) -> None:

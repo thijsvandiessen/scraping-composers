@@ -10,6 +10,7 @@ from composer_schema import EntityDocument, SourceClaim
 from composer_warehouse.persons import dedupe_persons, parse_name
 from composer_warehouse.persons.corpus import PersonRecord
 from composer_warehouse.persons.dedupe import CREDIT_SCORE
+from composer_warehouse.persons.match import PersonScorer
 from composer_warehouse.persons.performing import (
     CreditFit,
     Credits,
@@ -142,6 +143,35 @@ def test_a_player_of_another_instrument_is_not(session: Session) -> None:
     _concert(session, who, "1960-01-05", role="soloist", discipline="piano")
     dedupe_persons(session)
     assert _linked_to(session, who) is None
+
+
+@pytest.mark.parametrize(
+    ("plays", "credit", "linked"),
+    [
+        pytest.param("cello", ("cello", 1990), True, id="the same instrument"),
+        pytest.param("piano", ("cello", 1990), True, id="another instrument"),
+        pytest.param("soprano", ("cello", 1990), False, id="a singer is not the cellist"),
+        pytest.param("cello", ("bass", 1990), True, id="a bass may be an instrument"),
+        pytest.param("cello", ("cello", 1950), False, id="before the item was born"),
+    ],
+)
+def test_credits_hold_back_a_link_on_the_name_alone(
+    session: Session, monkeypatch: pytest.MonkeyPatch, plays: str, credit: tuple[str, int], linked: bool
+) -> None:
+    """In the full corpus a rare name is enough for the model by itself."""
+    monkeypatch.setattr(PersonScorer, "score", lambda *_: (0.999, "given:exact"))
+    ingest_source(
+        session,
+        FakeSource(name="wikidata_performers", records=(_player("Ildikó Szabó", "Q1", plays, "1962"),)),
+    )
+    ingest_source(session, FakeSource(name="orchestra", records=(person("Szabó, Ildikó"),)))
+    who = session.scalars(select(Entity).where(Entity.dedup_key == "ildiko szabo")).one()
+    credited, year = credit
+    _concert(session, who, f"{year}-01-05", role="soloist", discipline=credited)
+    dedupe_persons(session)
+    assert _linked_to(session, who) == ("Q1" if linked else None)
+    match = session.scalars(select(PersonMatch).where(PersonMatch.method.startswith("authority"))).one()
+    assert match.status == ("auto_linked" if linked else "needs_review")
 
 
 def test_a_one_off_instrument_is_not_what_someone_plays(session: Session) -> None:
