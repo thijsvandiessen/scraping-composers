@@ -308,8 +308,22 @@ the gap **non-destructively**:
   John Williamses, born 1932 and 1941) is held back: every machine link it has,
   anchored or pairwise, goes to review. The pairwise pass below still runs over every record, for
   the names no item carries. `dedupe-persons` reports the anchored links, the
-  names told apart by dates, the held-back names, and how the persons without a QID came out: resolved to an
+  names told apart by dates, the links made on what someone conducted, the held-back names, and how the persons without a QID came out: resolved to an
   item (by either route), resolved pairwise only, or not at all;
+- `performing` adds what a record conducted, for the many conductors a concert
+  or recording source credits by name alone. A record that is mostly a
+  conductor is linked to the Wikidata item it is anchored to below the auto
+  threshold too (method `authority+conductor+<levels>`, score 0.99), if the
+  names are exactly equal, Wikidata calls the item a conductor, and the item
+  was alive, and at least ten, at **every** concert the record conducted. With
+  recordings but no dated concerts, the model must also find the pair worth a
+  review, and the item must have lived into the recording era. Of several
+  items with one name, the only conductor among them is chosen on its concerts;
+  two conductors stay a guess. Soloists are left out: Wikidata's items here are
+  composers and conductors, so a tenor's name only ever hits a composer's.
+  These credits come from the concert and recording tables, so `credits.py`
+  (`derive_credits`) derives those first, in `dedupe-persons` and
+  `rebuild-silver`;
 - `corpus` blocks every record under the surname of each reading. A
   surname-first reading (only for a two-word primary label, never an alias) is
   blocked on its surname plus its given name, and pairs only with a reading
@@ -607,6 +621,7 @@ factories) come from `composer_warehouse.testing`.
 | `test_person_low_trust.py` | A low-trust source (`harant`) in the person model: its year dropped beside another source's, read alone but backing nothing, not counted as a source when choosing a canonical record, and never making dates corroborated. |
 | `test_person_matching.py` | Scoring and classifying a pair with the shipped model: dates, generations, rare surnames, aliases, cut-points, and a bare surname scoring as evidence but never auto-linking (#202). |
 | `test_person_authority.py` | Anchoring on Wikidata (#205): index keys ignoring word order and particles but not initials, no lookup on a bare surname, an item found by alias and by a reversed reading, a name two items hold finding both; a spelling anchored to its one item, an anchor the model scores as distinct left unlinked, a name held by two items (John Williams) staying unlinked when its date is only near one of them, dates from another lifetime ruling an item out (Alexander Varlamov 1801 vs 1904) a record every item is ruled out of naming none, an item chosen because it shares both years (Bach beside an undated namesake), a link to the item not chosen queued, an undated item merely left over (Thomas Butler) not costing a record the one that shares its years, and one shared year, a year one off, low-trust dates or two items with the same years choosing nothing, and the authority / pairwise / unresolved report. |
+| `test_person_performing.py` | What a record conducted as evidence: a conductor alive at every concert linked below the auto threshold, one concert outside the item's life, a composer namesake or a half-soloist not, the only conductor of two namesakes chosen and two conductors left a guess, how recordings, reissues, missing birth years and the recording era weigh, and the credits read from the concert and recording tables. |
 | `test_person_constraints.py` | Cannot-links from distinct QIDs and MusicBrainz ids, and when corroboration discharges them. |
 | `test_person_cluster.py` | Turning scored pairs into clusters: chains, cannot-links (also transitive), edge-order independence. |
 | `test_dedupe_persons.py` | The `dedupe-persons` pass over a warehouse: auto-link vs review, `--reset`, clusters and canonicals (an authority-anchored member over a fuller name, then more sources over a fuller name, #379), reviewer decisions, QID twins, and a namesake family (Johann Strauss I/II/III) never collapsed onto one member by a bare or undated record (#202). |
