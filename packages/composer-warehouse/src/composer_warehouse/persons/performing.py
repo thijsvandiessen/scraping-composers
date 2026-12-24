@@ -21,6 +21,10 @@ could be checked had played outside that item's lifetime ("Carlo Bergonzi",
 tenor, against the luthier who died in 1747). With the instrument agreeing it is
 under one in a hundred, and those are mostly a misdated concert.
 
+Credits also count against a pair (:meth:`Performing.rules_out`): a record most
+of whose concerts lie outside an item's lifetime is not that item, however rare
+the name.
+
 The credits come from the derived concert and recording tables, so those have
 to be derived first (:func:`composer_warehouse.credits.derive_credits`).
 """
@@ -29,6 +33,7 @@ from __future__ import annotations
 
 import uuid
 from collections import Counter, defaultdict
+from collections.abc import Collection
 from dataclasses import dataclass, field
 from enum import IntEnum
 from functools import cache
@@ -38,6 +43,7 @@ from composer_models import (
     Concert,
     ConcertParticipant,
     Entity,
+    RawWorkMention,
     Recording,
     RecordingParticipant,
     Source,
@@ -84,6 +90,11 @@ RECORDING_ERA = 1900
 """Someone who died before this made no recordings."""
 
 
+DEATH_SLACK = 5
+"""Years after someone's death in which a concert is still put down to a wrong
+date, of either."""
+
+
 class CreditFit(IntEnum):
     """How well a person's credits fit an item."""
 
@@ -113,6 +124,40 @@ class Credits:
     played_years: set[int] = field(default_factory=set[int])
     """The years of the concerts they played or sang in."""
     release_years: set[int] = field(default_factory=set[int])
+    named_concerts: Counter[int] = field(default_factory=Counter[int])
+    """Dated concerts per year whose credit says what they did: conduct, or play
+    or sing something."""
+    bare_concerts: Counter[int] = field(default_factory=Counter[int])
+    """Dated concerts per year whose credit doesn't. Some sources list a
+    programme's composers that way."""
+    named_recordings: int = 0
+    """Recordings whose credit says what they did."""
+
+    def perform(self, year: int | None, count: int, *, conducted: bool, named: bool) -> None:
+        """Date ``count`` concerts."""
+        if year is None:
+            return
+        (self.conducted_years if conducted else self.played_years).add(year)
+        (self.named_concerts if named else self.bare_concerts)[year] += count
+
+    def release(self, year: int | None, count: int, *, named: bool) -> None:
+        """Date ``count`` recordings."""
+        if named:
+            self.named_recordings += count
+        if year is not None:
+            self.release_years.add(year)
+
+    def add(self, other: Credits) -> None:
+        """Count ``other``'s credits too."""
+        self.conducted += other.conducted
+        self.other += other.other
+        self.named_recordings += other.named_recordings
+        self.played.update(other.played)
+        self.named_concerts.update(other.named_concerts)
+        self.bare_concerts.update(other.bare_concerts)
+        self.conducted_years |= other.conducted_years
+        self.played_years |= other.played_years
+        self.release_years |= other.release_years
 
     @property
     def mostly_conducts(self) -> bool:
@@ -123,6 +168,31 @@ class Credits:
         """The instrument families they are known for (:data:`MAIN_SHARE`)."""
         total = self.played.total()
         return frozenset(family for family, count in self.played.items() if count >= MAIN_SHARE * total)
+
+
+def is_a_namesakes(
+    credits: Credits, birth_years: Collection[int], death_years: Collection[int], works: int
+) -> bool:
+    """Whether someone with these dates, and ``works`` works to their name, can't
+    be the performer: most of the concerts lie outside their lifetime.
+
+    Of the years sources disagree on, the ones that allow the most count. A
+    credit that doesn't say what they did counts only for someone who composed
+    nothing, since the composer is sometimes listed with the performers. A
+    recording says less (see :data:`RECORDING_ERA`), so those count only without
+    concerts, and against someone better known as a composer not at all.
+    """
+    first = min(birth_years) + MIN_AGE if birth_years else None
+    last = max(death_years) if death_years else None
+    concerts = credits.named_concerts if works else credits.named_concerts + credits.bare_concerts
+    if concerts:
+        outside = sum(
+            count
+            for year, count in concerts.items()
+            if (first is not None and year < first) or (last is not None and year > last + DEATH_SLACK)
+        )
+        return outside * 2 > concerts.total()
+    return last is not None and last < RECORDING_ERA and credits.named_recordings > works
 
 
 @dataclass(frozen=True)
@@ -136,6 +206,8 @@ class Performing:
     only_perform: frozenset[uuid.UUID] = frozenset()
     """The items ``wikidata_performers`` brought in that Wikidata calls neither a
     composer nor a conductor."""
+    works: dict[uuid.UUID, int] = field(default_factory=dict[uuid.UUID, int])
+    """How many work titles name each person as the composer."""
 
     def role(self, record: PersonRecord) -> str | None:
         """What ``record`` is judged on: as a conductor, a player, or nothing."""
@@ -171,6 +243,24 @@ class Performing:
             return CreditFit.NONE
         return CreditFit.PLAUSIBLE
 
+    def rules_out(self, record: PersonRecord, item: PersonRecord, *, by_name: bool) -> bool:
+        """Whether ``record``'s credits show it is someone else than ``item``:
+        they lie outside its lifetime, or, for a pair with only the name in
+        common (``by_name``), ``record`` plays an instrument and ``item`` only
+        sings. The other way round says less: a "bass" may be either."""
+        credits = self.credits.get(record.entity_id)
+        if credits is None:
+            return False
+        if is_a_namesakes(credits, item.birth_years, item.death_years, self.works.get(record.entity_id, 0)):
+            return True
+        return (
+            by_name
+            and self.players.get(item.entity_id) == frozenset({VOICE})
+            and not credits.mostly_conducts
+            and bool(credits.instruments)
+            and VOICE not in credits.instruments
+        )
+
 
 @cache
 def families_in(credit: str) -> frozenset[str]:
@@ -187,7 +277,8 @@ def _year(value: str | None) -> int | None:
     return int(value) if value and len(value) == 4 and value.isdecimal() else None
 
 
-def _load_credits(session: Session) -> dict[uuid.UUID, Credits]:
+def load_credits(session: Session) -> dict[uuid.UUID, Credits]:
+    """Everyone's concert and recording credits, ensembles left out."""
     credits: dict[uuid.UUID, Credits] = {}
     concert_year = func.substr(Concert.date, 1, 4)
     release_year = func.substr(Recording.release_date, 1, 4)
@@ -225,19 +316,28 @@ def _load_credits(session: Session) -> dict[uuid.UUID, Credits]:
             if entity_id is None or role == "ensemble":
                 continue
             found = credits.setdefault(entity_id, Credits())
-            year = _year(value)
-            if conducted := _conducts(role, discipline):
+            conducted = _conducts(role, discipline)
+            families = families_in(discipline or "")
+            if conducted:
                 found.conducted += count
             else:
                 found.other += count
-                found.played.update(dict.fromkeys(families_in(discipline or ""), count))
-            if year is None:
-                continue
-            if not live:
-                found.release_years.add(year)
+                found.played.update(dict.fromkeys(families, count))
+            named = conducted or bool(families)
+            if live:
+                found.perform(_year(value), count, conducted=conducted, named=named)
             else:
-                (found.conducted_years if conducted else found.played_years).add(year)
+                found.release(_year(value), count, named=named)
     return credits
+
+
+def composed_mentions(session: Session) -> dict[uuid.UUID, int]:
+    """How many work titles name each person as the composer. Read from the
+    mentions, because folding works together moves the works between spellings."""
+    rows = session.execute(
+        select(RawWorkMention.composer_entity_id, func.count()).group_by(RawWorkMention.composer_entity_id)
+    )
+    return {entity_id: count for entity_id, count in rows if entity_id is not None}
 
 
 def load_performing(session: Session) -> Performing:
@@ -265,10 +365,11 @@ def load_performing(session: Session) -> Performing:
     ):
         players[entity_id].update(families_in(value or ""))
     return Performing(
-        credits=_load_credits(session),
+        credits=load_credits(session),
         conductors=frozenset(professions[CONDUCTOR]),
         players={entity_id: frozenset(families) for entity_id, families in players.items()},
         only_perform=frozenset(fetched).difference(*professions.values()),
+        works=composed_mentions(session),
     )
 
 

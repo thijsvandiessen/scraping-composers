@@ -306,9 +306,10 @@ def _replay(engine: Engine, plan: _Replay) -> RebuildStats:
             seen += run.records_seen
             new += run.records_new
 
+        # First: it mints the performers a reviewer may have decided on (see persons.namesakes).
+        derive_credits(session, phases)
         with phases.phase("person_decisions"):
             person_applied, person_dropped = _apply_person_decisions(session, person_decisions)
-        derive_credits(session, phases)
         with phases.phase("dedupe_persons"):
             deduped = dedupe_persons(session)
         with phases.phase("work_decisions"):

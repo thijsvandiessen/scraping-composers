@@ -35,6 +35,7 @@ from sqlalchemy.orm import Session
 
 from ..derived import ParticipantResolver
 from ..ensembles import alias_index
+from ..persons.namesakes import separate_namesakes
 from .cluster import Key, cluster_recordings, participant_key
 
 INSERT_BATCH = 1000
@@ -259,6 +260,7 @@ def derive_recordings(session: Session) -> DeriveRecordingsStats:
     for i in range(0, len(rows.works), INSERT_BATCH):
         session.execute(insert(RecordingWork), rows.works[i : i + INSERT_BATCH])
     refresh_composer_programmes(session)
+    separate_namesakes(session)
     session.commit()
 
     return DeriveRecordingsStats(
