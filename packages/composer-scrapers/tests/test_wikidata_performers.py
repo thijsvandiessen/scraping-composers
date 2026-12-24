@@ -23,7 +23,6 @@ from composer_scrapers.wikidata.performers import (
     PLAYS,
     Playing,
     _name_values,
-    _without_vague_dates,
     fetch_playing,
     read_names,
 )
@@ -188,19 +187,6 @@ def test_a_name_is_asked_for_in_every_language_with_its_quotes_escaped() -> None
     assert _name_values(["Ann Lee"]).count("Ann Lee") == len(NAME_LANGUAGES)
     assert "SELECT" in NAME_QUERY
     assert NAME_QUERY.count("SELECT") == 1  # a subquery answers a 500, live
-
-
-def test_a_date_known_only_to_the_century_is_dropped() -> None:
-    row = {
-        "item": uri("Q1"),
-        "birth": lit("2000-01-01T00:00:00Z"),
-        "birthPrecision": lit("7"),
-        "death": lit("1990-01-01T00:00:00Z"),
-        "deathPrecision": lit("9"),
-    }
-    (kept,) = _without_vague_dates([row])
-    assert "birth" not in kept
-    assert kept["death"] == row["death"]
 
 
 def test_unlabelled_instruments_are_left_out() -> None:

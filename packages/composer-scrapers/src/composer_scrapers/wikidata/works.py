@@ -96,8 +96,8 @@ def _fold_work_rows(rows: list[dict[str, Any]]) -> dict[str, dict[str, Any]]:
         if composer and composer.get("type") == "uri" and (composer_label := label(row, "composerLabel")):
             work["composers"][composer["value"].rsplit("/", 1)[-1]] = composer_label
         premiere = literal(row, "premiere")
-        if premiere is not None:
-            work["dates"].add(format_time(premiere, literal(row, "premierePrecision")))
+        if premiere is not None and (date := format_time(premiere, literal(row, "premierePrecision"))):
+            work["dates"].add(date)
         if place := label(row, "premierePlaceLabel"):
             work["places"].add(place)
     return works

@@ -26,14 +26,13 @@ from collections.abc import Iterator, Sequence
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from pathlib import Path
-from typing import Any
 
 from composer_config import settings
 from composer_http import SourceSession
 from composer_schema.instruments import instruments_in
 
 from .. import EntityDocument, HttpSourceAdapter, RefreshCadence, SourceClaim
-from .parse import BASE_URL, entity_qid, label, literal, records_from_rows
+from .parse import BASE_URL, entity_qid, label, records_from_rows
 from .query import (
     LABEL_LANGUAGES,
     OCCUPATIONS,
@@ -203,24 +202,6 @@ def fetch_playing(session: SourceSession, qids: list[str]) -> dict[str, Playing]
     return found
 
 
-_YEAR_PRECISION = 9
-
-
-def _without_vague_dates(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
-    """``rows`` less the dates known only to a decade or century. A singer born
-    in the "20th century" comes back as 2000, a year that rules out every
-    concert they gave."""
-    kept: list[dict[str, Any]] = []
-    for row in rows:
-        vague = {
-            var
-            for var in ("birth", "death")
-            if (precision := literal(row, f"{var}Precision")) is not None and int(precision) < _YEAR_PRECISION
-        }
-        kept.append({var: value for var, value in row.items() if var not in vague})
-    return kept
-
-
 class WikidataPerformersAdapter(HttpSourceAdapter[EntityDocument]):
     name = "wikidata_performers"
     base_url = BASE_URL
@@ -253,7 +234,7 @@ class WikidataPerformersAdapter(HttpSourceAdapter[EntityDocument]):
             log.info("wikidata_performers: %d/%d musicians", start + len(page), len(qids))
 
     def _page(self, session: SourceSession, page: list[str]) -> Iterator[EntityDocument]:
-        rows = _without_vague_dates(fetch_page(session, page))
+        rows = fetch_page(session, page)
         metrics, names = fetch_metrics(session, page), fetch_names(session, page)
         playing = fetch_playing(session, page)
         professions = {

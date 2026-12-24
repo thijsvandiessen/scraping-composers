@@ -45,6 +45,14 @@ The cadence decides when a source is *due* again in the admin API and how long
 its page mirror serves a page (see below). `static` is for archives of things
 already given: scraped once, re-run on demand.
 
+A Wikidata date is stored at the precision Wikidata gives it: `1756-01-27`,
+`1810-03` or `1756`. A birth, death or premiere known only to the decade or
+century is left out, because Wikidata writes "20th century" as 2000 and a bare
+`2000` would read as a birth in that year (#565). The bronze records don't hold
+the precision, so records fetched before this rule keep the wrong year until
+`fetch wikidata` runs again; `composer-ingest compact wikidata` then drops the
+old version, whose claims `rebuild-silver` would otherwise replay too (#531).
+
 `wikidata_ensembles` is paged like `wikidata`: three live id queries, then a
 mirrored detail query and a mirrored multi-valued query per 500 items, the
 detail page checked for coverage. The id queries are the population classes'
@@ -246,10 +254,10 @@ Most sources are tested in three layers, one file each:
 | `rco` | ✓ | — | `test_rco_fetch.py` (calendar slugs only) |
 | `roh` | ✓ | ✓ | ✓ |
 | `wienerphil` | `test_wienerphil.py`, `test_wienerphil_details.py` | ✓ | ✓ |
-| `wikidata` | `test_wikidata.py` covers all three, including the SPARQL mirror, QID-pinned place claims, the family and given names (ordered, unlabelled and unknown-value names left out, no label query for a page without names, in the raw record and not as claims, carried through a fetch), and the composer + conductor population (composers paged first, one id query per occupation, an empty occupation failing the run, professions claimed per record) | | |
+| `wikidata` | `test_wikidata.py` covers all three, including the SPARQL mirror, dates at their recorded precision (vaguer than a year left out), QID-pinned place claims, the family and given names (ordered, unlabelled and unknown-value names left out, no label query for a page without names, in the raw record and not as claims, carried through a fetch), and the composer + conductor population (composers paged first, one id query per occupation, an empty occupation failing the run, professions claimed per record) | | |
 | `wikidata_places` | `test_wikidata_places.py` covers all three: type precedence, parent rounds, coordinates | | |
-| `wikidata_performers` | `test_wikidata_performers.py` covers all three: every musical namesake kept and others dropped, instruments and voices from the three properties, professions, name batches and `max_pages`, the mirror, reading the name file and what a missing one says, escaping, empty answers failing the run, dates known only to the century dropped | | |
-| `wikidata_works` | `test_wikidata_works.py` covers all three | | |
+| `wikidata_performers` | `test_wikidata_performers.py` covers all three: every musical namesake kept and others dropped, instruments and voices from the three properties, professions, name batches and `max_pages`, the mirror, reading the name file and what a missing one says, escaping, empty answers failing the run | | |
+| `wikidata_works` | `test_wikidata_works.py` covers all three, including premiere dates at their recorded precision | | |
 | `wikidata_genres` | `test_wikidata_genres.py` covers all three: seeds, paging, cycles, the class filter, the depth cap, `max_pages`, the mirror, counterparts for stranded seeds (same name or name + "music", of the kind, already kept or fetched, a classless kept parent still stranding a seed, asked only for stranded seeds), the musical-form claim, the label's language | | |
 | `wikidata_ensembles` | `test_wikidata_ensembles.py` covers all three, including the mirror, the union of the three id queries and their floors, the name query's short-search retry, the musical-group signals, typing from every name and the label fallback for items with no English label | | |
 | `wikidata_catalogue` | `test_wikidata_catalogue.py` covers all three, including a P528 statement with no value | | |
