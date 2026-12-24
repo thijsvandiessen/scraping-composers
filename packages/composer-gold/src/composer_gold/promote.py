@@ -32,6 +32,7 @@ from ._copy import (
     copy_work_entities,
     copy_works_titles_mentions,
 )
+from ._programmed import add_programmed_works
 from ._rule1_config import Rule1Config
 from ._selection import GoldBuild
 
@@ -55,6 +56,7 @@ class PromoteStats:
     work_titles: int = 0
     mentions: int = 0
     work_entities: int = 0
+    programmed_works: int = 0  # counted in works too
     concerts: int = 0
     concert_participant_links: int = 0
     unresolved_participant_names: int = 0
@@ -73,11 +75,13 @@ class PromoteConfig:
     with rule 1 off every person and ensemble is kept anyway. ``min_referrers``
     only matters while rule 3 is on — with rule 3 off every entity is kept; at
     its default of 1 it reproduces the historical "keep anything referenced"
-    behaviour.
+    behaviour. ``min_programmed_concerts`` is how many concerts an unresolved
+    title must be on to get a work of its own (see ``_programmed``); 0 adds none.
     """
 
     rule1: Rule1Config = field(default_factory=Rule1Config)
     min_referrers: int = 1  # rule 3 threshold: keep entities with >= N distinct referrers
+    min_programmed_concerts: int = 2
     drop_unevidenced_persons: bool = True  # rule 1
     collapse_duplicates: bool = True  # rule 2
     prune_unreferenced: bool = True  # rule 3
@@ -173,6 +177,7 @@ def _stats(build: GoldBuild) -> PromoteStats:
         work_titles=build.title_count,
         mentions=build.mention_count,
         work_entities=build.work_entity_count,
+        programmed_works=build.programmed_work_count,
         concerts=build.concert_count,
         concert_participant_links=build.participant_links,
         unresolved_participant_names=len(build.unresolved_names),
@@ -210,6 +215,8 @@ def _build(silver: Session, engine: Engine, config: PromoteConfig, phases: Phase
         with phases.phase("copy.concerts_and_recordings"):
             copy_concerts(build, gold)
             copy_recordings(build, gold)
+        with phases.phase("copy.programmed_works"):
+            add_programmed_works(build, gold)
         with phases.phase("copy.programmes"):
             # recomputed rather than copied: mentions now point at canonical persons
             refresh_composer_programmes(gold)

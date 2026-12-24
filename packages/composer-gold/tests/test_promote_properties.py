@@ -314,7 +314,11 @@ def test_gold_holds_only_what_silver_holds(spec: Spec) -> None:
 
             # folded works are deleted from silver, so a gold work must still be there
             silver_works = {w.id: (w.composer_entity_id, w.title_key) for w in silver.scalars(select(Work))}
+            programmed: set[uuid.UUID] = set()  # works gold added for titles silver has in review
             for w in gold.scalars(select(Work)):
+                if w.id not in silver_works:
+                    programmed.add(w.id)
+                    continue
                 composer, title_key = silver_works[w.id]
                 assert w.title_key == title_key
                 assert w.composer_entity_id in (None, composer and canonical[composer])
@@ -332,7 +336,11 @@ def test_gold_holds_only_what_silver_holds(spec: Spec) -> None:
 
             silver_mentions = {m.id: m.work_id for m in silver.scalars(select(RawWorkMention))}
             for m in gold.scalars(select(RawWorkMention)):
-                assert silver_mentions[m.id] == m.work_id
+                if m.work_id in programmed:
+                    assert silver_mentions[m.id] is None
+                    assert m.match_status == "needs_review"
+                else:
+                    assert silver_mentions[m.id] == m.work_id
 
 
 @_settings

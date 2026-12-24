@@ -157,6 +157,16 @@ class WorkProofOut(BaseModel):
     venue: str | None = None
 
 
+class WorkSourceOut(BaseModel):
+    """What one source holds on a work."""
+
+    source: str
+    source_url: str | None  # its page for the work's latest concert or release, or a page of its own
+    mention_count: int
+    concert_count: int
+    recording_count: int
+
+
 class ScoringInstrumentOut(BaseModel):
     """One instrumentation category a work's sources state, and which ones."""
 
@@ -232,7 +242,13 @@ class ComposerWorkOut(BaseModel):
     musical_key: str | None
     number: int | None
     premiere_date: str | None
+    premiere_place: str | None = None
+    aliases: list[str] = []  # other titles it was listed under, most used first, capped
     mention_count: int
+    concert_count: int
+    recording_count: int
+    last_performed: str | None = None
+    sources: list[WorkSourceOut] = []
     proof: list[WorkProofOut]
 
 

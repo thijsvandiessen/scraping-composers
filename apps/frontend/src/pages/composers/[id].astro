@@ -7,6 +7,7 @@ import { getComposer, getConnections, listComposerWorks } from "../../lib/api";
 import { layout } from "../../lib/graph";
 import { HIDDEN_PREDICATES, METRIC_PREDICATES, predicateLabel } from "../../lib/predicates";
 import type { Claim, ComposerWorksPage, Connections } from "../../lib/schemas";
+import { parseWorkListQuery, WORK_SORTS, workListUrl } from "../../lib/works";
 
 const { id } = Astro.params;
 const composer = id ? await getComposer(id) : null;
@@ -14,8 +15,9 @@ if (!composer) {
   return new Response("Composer not found", { status: 404 });
 }
 
-const rawWorksPage = Number(Astro.url.searchParams.get("page") ?? "1");
-const worksPage = Number.isInteger(rawWorksPage) && rawWorksPage >= 1 ? rawWorksPage : 1;
+const composerId = composer.id;
+const worksQuery = parseWorkListQuery(Astro.url);
+const { sort: worksSort, page: worksPage } = worksQuery;
 
 // Fetched side by side: the graph comes from Neo4j, and a slow or missing
 // graph shouldn't hold up the works list, nor take the page down with it.
@@ -23,7 +25,7 @@ let works: ComposerWorksPage | null = null;
 let worksError: string | null = null;
 let connections: Connections | null = null;
 const [worksResult, connectionsResult] = await Promise.allSettled([
-  listComposerWorks(composer.id, { page: worksPage }),
+  listComposerWorks(composer.id, { page: worksPage, sort: worksSort }),
   getConnections(composer.id),
 ]);
 if (worksResult.status === "fulfilled") {
@@ -40,10 +42,7 @@ const graph = connections && connections.items.length > 0 ? layout(connections.i
 const worksTotalPages = works ? Math.max(1, Math.ceil(works.total / works.limit)) : 1;
 
 function worksPageUrl(target: number): string {
-  const params = new URLSearchParams();
-  if (target > 1) params.set("page", String(target));
-  const query = params.toString();
-  return query ? `/composers/${id}?${query}` : `/composers/${id}`;
+  return workListUrl(composerId, { ...worksQuery, page: target });
 }
 
 // Biographical facts up front, source-popularity counters apart at the bottom.
@@ -126,6 +125,14 @@ const metricGroups = groupByPredicate(metrics);
 
   {works && works.items.length > 0 && (
     <>
+      <form class="search-form" method="get" action={`/composers/${composer.id}`}>
+        <select name="sort" aria-label="Sort works">
+          {WORK_SORTS.map((s) => (
+            <option value={s.value} selected={worksSort === s.value}>{s.label}</option>
+          ))}
+        </select>
+        <button type="submit">Sort</button>
+      </form>
       <ul class="work-list">
         {works.items.map((work) => <WorkListItem work={work} />)}
       </ul>

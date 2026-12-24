@@ -242,9 +242,11 @@ def get_composer_works(
     composer_id: uuid.UUID,
     db: DbSession,
     pager: PageQuery,
-    sort: Literal["label", "mentions"] = "label",
+    sort: Literal["label", "mentions", "concerts", "recordings"] = "label",
 ) -> ComposerWorksPage:
-    """The composer's works, each with proof (source, and a concert/recording link when one exists)."""
+    """The composer's works, each with how often it is performed and recorded, what every source holds
+    on it, and proof (source, and a concert/recording link when one exists). ``sort=concerts`` puts the
+    most performed first, ``sort=recordings`` the most recorded."""
     return composer_works(db, composer_id, pager, sort=sort)
 
 

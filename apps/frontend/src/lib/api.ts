@@ -19,7 +19,7 @@ export type ConnectionRank = "affinity" | "weight";
 /** Graph defaults. Kept here rather than in the page so the API and the
  * drawing agree on how many nodes a picture is allowed to carry. */
 export const GRAPH_LIMIT = 24;
-export type WorkSort = "label" | "mentions";
+export type WorkSort = "label" | "mentions" | "concerts" | "recordings";
 
 export class ApiError extends Error {
   constructor(

@@ -14,6 +14,8 @@ INCOMING_CLAIMS_CAP = 50
 
 WORK_PROOF_CAP = 5
 
+WORK_ALIAS_CAP = 3
+
 
 def mention_url(raw: str) -> str | None:
     """The page a mention was scraped from, as its source recorded it.

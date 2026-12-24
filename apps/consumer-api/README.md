@@ -36,7 +36,14 @@ uv run uvicorn composer_api:silver_app --port 8003   # staging
   Wikidata QID, direct parents and children; `GET /v1/genres/{id}/people` lists the persons.
   Everything rolls up the `subclass_of` hierarchy (a recursive CTE that stops on cycles), and a
   label-only genre linked to its QID one counts as that one
-- `GET /v1/composers/{id}/works` — a composer's works, with the concerts and catalogues that prove each
+- `GET /v1/composers/{id}/works?sort=` — a composer's works, each with what all sources together
+  hold on it: `concert_count`, `recording_count` and `last_performed`, up to three other titles it
+  was listed under (`aliases`), its premiere, and `sources`, with each source's own counts and a link
+  to its latest page. `proof` keeps the five latest concerts, releases or catalogue pages.
+  `sort=concerts` puts the most performed first (ties by recordings, then mentions),
+  `sort=recordings` the most recorded, `sort=mentions` the most listed; the default is by title.
+  Concerts come mostly from orchestra archives, so piano and chamber works rank low by concerts and
+  higher by recordings
 - `GET /v1/people/{id}/concerts` / `/v1/people/{id}/recordings` — the concerts a person took part
   in and the recordings they are credited on
 - `GET /v1/concerts?q=&source=` / `GET /v1/concerts/{id}` — browse concerts (search by venue or
@@ -95,7 +102,7 @@ SQLite file, and into Postgres when `COMPOSER_TEST_POSTGRES_URL` is set.
 | People | Soloist, conductor and composer lists: role selection, composers picked by concerts of their works (not work count, own credits or profession) and counted and sorted by them, a person in two roles, search, pagination, the source filter, the default order by surname (Bach before Hensel, though "Fanny" sorts before "Johann") and the `given_name`/`surname` on list items, details and `/v1/entities`, sorting by concert or recording count, invalid paging (422), detail with claims, and 404s for a missing person or the wrong role (including a composer detail for someone the composer list leaves out). |
 | Provenance | `source_url` pointing at the record page, or `null` (never the homepage) when the record has none, in silver and after promotion. |
 | Entities and stats | Search across kinds, the kind filter, random sampling, linked claim objects, incoming claims, 404s, and dataset counts. |
-| Works and mentions | Works with aliases and mention counts, search by composer, the source filter, work detail with proof and its premiere date and place, identifiers, Wikidata id and part/derived links in gold, the review queue with its candidate, and a composer's works with concert and catalogue proof. |
+| Works and mentions | Works with aliases and mention counts, search by composer, the source filter, work detail with proof and its premiere date and place, identifiers, Wikidata id and part/derived links in gold, the review queue with its candidate, and a composer's works with concert and catalogue proof, sorted by concerts or recordings, and with their counts, other titles and per-source breakdown. |
 | Concerts and recordings | Lists newest first with summaries, search by participant and source, details with participants, programme and works, and a person's concerts and recordings. |
 | Genres (`test_genres.py`) | Roll-up through `subclass_of` in silver, gold on SQLite and gold on Postgres: a person tagged only with "waltz" found under "dance music" (by the genre's people and by `/v1/composers?genre=`, both listed by surname), a legacy label-only tag counting, facet person counts per kind, parents and children, a cycle terminating, and 404s for an unknown genre or a person id. |
 | Ensembles (`test_ensembles.py`) | Silver listing every spelling with the anchor's type and city, a name-derived type, `anchored=false` sorted by appearances, the `anchored`/`type` filters, the detail's aliases, MusicBrainz id and claims, gold holding one ensemble per anchor with both spellings' concerts, 404s and an invalid sort. |
