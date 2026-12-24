@@ -131,6 +131,8 @@ describe("api client", () => {
           canonical_title: "Goldberg Variations",
           catalogue: "BWV 988",
           mention_count: 14,
+          concert_count: 3,
+          recording_count: 9,
           musical_key: "G major",
           number: null,
           opus_number: null,

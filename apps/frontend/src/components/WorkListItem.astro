@@ -1,5 +1,7 @@
 ---
+import { activityCounts } from "../lib/composers";
 import type { ComposerWork } from "../lib/schemas";
+import { sourceCounts, workDetails } from "../lib/works";
 import SourceChip from "./SourceChip.astro";
 
 interface Props {
@@ -8,24 +10,23 @@ interface Props {
 
 const { work } = Astro.props;
 
-const metaParts = [
-  work.work_type,
-  work.opus_number && `Op. ${work.opus_number}`,
-  work.catalogue,
-  work.musical_key && `in ${work.musical_key}`,
-  work.number !== null && `No. ${work.number}`,
-].filter((part): part is string => Boolean(part));
+const activity = activityCounts(work.concert_count, work.recording_count);
+const details = workDetails(work);
 ---
 
 <li class="work-item">
-  <div class="work-title">{work.canonical_title}</div>
-  {metaParts.length > 0 && <div class="work-meta">{metaParts.join(" · ")}</div>}
+  <div class="work-heading">
+    <span class="work-title">{work.canonical_title}</span>
+    {activity && <span class="concert-count">{activity}</span>}
+  </div>
+  {details.length > 0 && <div class="work-meta">{details.join(" · ")}</div>}
+  {work.aliases.length > 0 && <div class="work-meta">Also listed as: {work.aliases.join("; ")}</div>}
   <div class="work-proof">
     {
-      work.proof.map((p) => (
+      work.sources.map((s) => (
         <span class="work-proof-entry">
-          <SourceChip source={p.source} sourceUrl={p.source_url} />
-          {p.date && <span class="work-proof-date">{p.date}</span>}
+          <SourceChip source={s.source} sourceUrl={s.source_url} />
+          {sourceCounts(s) && <span class="work-proof-date">{sourceCounts(s)}</span>}
         </span>
       ))
     }

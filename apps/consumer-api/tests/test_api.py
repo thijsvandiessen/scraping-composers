@@ -1010,6 +1010,106 @@ def test_composer_works_includes_concert_and_catalogue_proof(composer_works_clie
     assert work["proof"][0]["source_url"] == "https://catalogue.example/work/1"
 
 
+@pytest.fixture
+def played_works_client(promote_gold: PromoteGold) -> Iterator[TestClient]:
+    """Gold client over one composer whose works are performed and recorded unevenly."""
+    engine = create_engine(
+        "sqlite://",
+        connect_args={"check_same_thread": False},
+        poolclass=StaticPool,
+    )
+    factory = init_db(engine)
+
+    def played(key: str, date: str, title: str) -> WorkMentionDocument:
+        raw: dict[str, object] = {
+            "concert_id": key,
+            "date": date,
+            "season": "1984/85",
+            "url": f"https://dch.example/{key}",
+            "conductors": ["Karajan, Herbert von"],
+        }
+        return perf_mention(f"perf:{key}-{title}", title, "Richard Strauss", raw)
+
+    berlinphil = FakeSource(
+        records=(
+            played("1", "1985-03-01", "Don Juan, Op. 20"),
+            played("2", "1986-03-01", "DON JUAN, OP. 20"),
+            played("3", "1987-03-01", "Tondichtung Don Juan op. 20"),
+            played("1", "1985-03-01", "Macbeth, Op. 23"),
+            _person("Richard Strauss", SourceClaim("has_profession", "profession", "composer")),
+        ),
+        name="berlinphil",
+        base_url="https://bp.example",
+    )
+    dg = FakeSource(
+        records=(
+            perf_mention("r:a1#w0", "Macbeth, Op. 23", "Richard Strauss", _recording_raw("a1", "Macbeth")),
+            perf_mention("r:a2#w0", "Macbeth, Op. 23", "Richard Strauss", _recording_raw("a2", "Macbeth")),
+            perf_mention("r:a2#w1", "Don Juan, Op. 20", "Richard Strauss", _recording_raw("a2", "Macbeth")),
+        ),
+        name="dg",
+        base_url="https://dg.example",
+    )
+    catalogue = FakeSource(
+        records=(mention("Aus Italien, Op. 16", "Richard Strauss", external_id="c:1"),),
+        name="catalogue",
+        base_url="https://catalogue.example",
+    )
+    with factory() as s:
+        for source in (berlinphil, dg, catalogue):
+            ingest_source(s, source)
+        derive_concerts(s)
+        derive_recordings(s)
+        gold_factory = promote_gold(s)
+    yield TestClient(create_app("test-gold-played-works", lambda: gold_factory))
+
+
+@pytest.mark.parametrize(
+    ("sort", "order"),
+    [
+        ("concerts", ["Don Juan, Op. 20", "Macbeth, Op. 23", "Aus Italien, Op. 16"]),
+        ("recordings", ["Macbeth, Op. 23", "Don Juan, Op. 20", "Aus Italien, Op. 16"]),
+        ("label", ["Aus Italien, Op. 16", "Don Juan, Op. 20", "Macbeth, Op. 23"]),
+    ],
+)
+def test_composer_works_sorted_by_popularity(
+    played_works_client: TestClient, sort: str, order: list[str]
+) -> None:
+    composer_id = _person_id(played_works_client, "Richard Strauss")
+    url = f"/v1/composers/{composer_id}/works?sort={sort}"
+    data = played_works_client.get(url).json()
+    assert [w["canonical_title"] for w in data["items"]] == order
+    paged = [played_works_client.get(f"{url}&limit=1&page={p}").json()["items"][0] for p in (1, 2, 3)]
+    assert paged == data["items"]
+
+
+def test_composer_works_combine_what_each_source_holds(played_works_client: TestClient) -> None:
+    composer_id = _person_id(played_works_client, "Richard Strauss")
+    items = played_works_client.get(f"/v1/composers/{composer_id}/works?sort=concerts").json()["items"]
+    don_juan, _macbeth, aus_italien = items
+    assert (don_juan["concert_count"], don_juan["recording_count"], don_juan["mention_count"]) == (3, 1, 4)
+    assert don_juan["last_performed"] == "1987-03-01"
+    assert don_juan["aliases"] == ["Tondichtung Don Juan op. 20"]  # capitals alone make no other title
+    assert don_juan["sources"] == [
+        {
+            "source": "berlinphil",
+            "source_url": "https://dch.example/3",
+            "mention_count": 3,
+            "concert_count": 3,
+            "recording_count": 0,
+        },
+        {
+            "source": "dg",
+            "source_url": "https://dg.example/a2",
+            "mention_count": 1,
+            "concert_count": 0,
+            "recording_count": 1,
+        },
+    ]
+    assert (aus_italien["concert_count"], aus_italien["last_performed"]) == (0, None)
+    assert [s["source"] for s in aus_italien["sources"]] == ["catalogue"]
+
+
 def test_composer_works_404_and_invalid_sort(composer_works_client: TestClient) -> None:
     r = composer_works_client.get("/v1/composers/00000000-0000-0000-0000-000000000000/works")
     assert r.status_code == 404

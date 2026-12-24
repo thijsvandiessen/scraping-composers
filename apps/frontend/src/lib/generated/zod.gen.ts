@@ -526,36 +526,6 @@ export const zWorkProofOut = z.object({
 });
 
 /**
- * ComposerWorkOut
- */
-export const zComposerWorkOut = z.object({
-    canonical_title: z.string(),
-    catalogue: z.string().nullable(),
-    id: z.uuid(),
-    identifiers: z.array(zWorkIdentifierOut).optional().default([]),
-    mention_count: z.int(),
-    musical_key: z.string().nullable(),
-    number: z.int().nullable(),
-    opus_number: z.string().nullable(),
-    premiere_date: z.string().nullable(),
-    proof: z.array(zWorkProofOut),
-    wikidata_id: z.string().nullish(),
-    work_type: z.string().nullable()
-});
-
-/**
- * ComposerWorksPage
- */
-export const zComposerWorksPage = z.object({
-    composer_id: z.uuid(),
-    composer_label: z.string(),
-    items: z.array(zComposerWorkOut),
-    limit: z.int(),
-    page: z.int(),
-    total: z.int()
-});
-
-/**
  * WorkScoringOut
  *
  * What the work is scored for, read from the source entities linked to it.
@@ -598,6 +568,55 @@ export const zWorkDetail = z.object({
     }),
     wikidata_id: z.string().nullish(),
     work_type: z.string().nullable()
+});
+
+/**
+ * WorkSourceOut
+ *
+ * What one source holds on a work.
+ */
+export const zWorkSourceOut = z.object({
+    concert_count: z.int(),
+    mention_count: z.int(),
+    recording_count: z.int(),
+    source: z.string(),
+    source_url: z.string().nullable()
+});
+
+/**
+ * ComposerWorkOut
+ */
+export const zComposerWorkOut = z.object({
+    aliases: z.array(z.string()).optional().default([]),
+    canonical_title: z.string(),
+    catalogue: z.string().nullable(),
+    concert_count: z.int(),
+    id: z.uuid(),
+    identifiers: z.array(zWorkIdentifierOut).optional().default([]),
+    last_performed: z.string().nullish(),
+    mention_count: z.int(),
+    musical_key: z.string().nullable(),
+    number: z.int().nullable(),
+    opus_number: z.string().nullable(),
+    premiere_date: z.string().nullable(),
+    premiere_place: z.string().nullish(),
+    proof: z.array(zWorkProofOut),
+    recording_count: z.int(),
+    sources: z.array(zWorkSourceOut).optional().default([]),
+    wikidata_id: z.string().nullish(),
+    work_type: z.string().nullable()
+});
+
+/**
+ * ComposerWorksPage
+ */
+export const zComposerWorksPage = z.object({
+    composer_id: z.uuid(),
+    composer_label: z.string(),
+    items: z.array(zComposerWorkOut),
+    limit: z.int(),
+    page: z.int(),
+    total: z.int()
 });
 
 /**
@@ -670,7 +689,12 @@ export const zGetComposerWorksV1ComposersComposerIdWorksGetPath = z.object({
 });
 
 export const zGetComposerWorksV1ComposersComposerIdWorksGetQuery = z.object({
-    sort: z.enum(['label', 'mentions']).optional().default('label'),
+    sort: z.enum([
+        'label',
+        'mentions',
+        'concerts',
+        'recordings'
+    ]).optional().default('label'),
     page: z.int().gte(1).optional().default(1),
     limit: z.int().gte(1).lte(100).optional().default(20)
 });

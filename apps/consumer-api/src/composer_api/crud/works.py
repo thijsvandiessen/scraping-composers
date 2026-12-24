@@ -1,4 +1,8 @@
+import re
 import uuid
+from collections import Counter
+from dataclasses import dataclass, field
+from typing import Any
 
 from composer_models import (
     Concert,
@@ -13,7 +17,8 @@ from composer_models import (
     WorkLink,
     WorkTitle,
 )
-from sqlalchemy import ColumnElement, func, or_, select
+from composer_schema.text import collapse_ws, strip_diacritics
+from sqlalchemy import ColumnElement, Row, Subquery, func, or_, select
 from sqlalchemy.orm import Session, aliased
 
 from ..deps import Filters, Pagination
@@ -28,10 +33,16 @@ from ..schemas import (
     WorkLinkOut,
     WorkPage,
     WorkProofOut,
+    WorkSourceOut,
     WorkSummary,
 )
-from .common import WORK_PROOF_CAP, deep_link, mention_url
+from .common import WORK_ALIAS_CAP, WORK_PROOF_CAP, deep_link, mention_url
 from .scoring import work_scoring
+
+
+def _title_key(title: str) -> str:
+    """``title`` without case, accents and punctuation, to compare spellings."""
+    return collapse_ws(re.sub(r"[^\w\s]", " ", strip_diacritics(title).lower()))
 
 
 def identifiers_by_work(db: Session, work_ids: list[uuid.UUID]) -> dict[uuid.UUID, list[WorkIdentifierOut]]:
@@ -193,10 +204,169 @@ def list_works(
     return WorkPage(items=items, total=total or 0, page=pager.page, limit=pager.limit)
 
 
+def _composer_work_counts(composer_id: uuid.UUID) -> tuple[Subquery, Subquery, Subquery]:
+    """Mentions, concerts and recordings per work, over one composer's works.
+
+    Restricted to the composer inside each subquery: aggregating every mention
+    first and joining after costs a full scan of the table per request.
+    """
+    of_composer = RawWorkMention.work_id.in_(select(Work.id).where(Work.composer_entity_id == composer_id))
+    mentions = (
+        select(RawWorkMention.work_id.label("work_id"), func.count(RawWorkMention.id).label("total"))
+        .where(of_composer)
+        .group_by(RawWorkMention.work_id)
+        .subquery()
+    )
+    concerts = (
+        select(
+            RawWorkMention.work_id.label("work_id"),
+            func.count(func.distinct(ConcertWork.concert_id)).label("total"),
+        )
+        .join(ConcertWork, ConcertWork.mention_id == RawWorkMention.id)
+        .where(of_composer)
+        .group_by(RawWorkMention.work_id)
+        .subquery()
+    )
+    recordings = (
+        select(
+            RawWorkMention.work_id.label("work_id"),
+            func.count(func.distinct(RecordingWork.recording_id)).label("total"),
+        )
+        .join(RecordingWork, RecordingWork.mention_id == RawWorkMention.id)
+        .where(of_composer)
+        .group_by(RawWorkMention.work_id)
+        .subquery()
+    )
+    return mentions, concerts, recordings
+
+
+@dataclass
+class _SourceTally:
+    """One source's share of a work's mentions."""
+
+    source_url: str | None = None
+    mentions: set[int] = field(default_factory=set[int])
+    concerts: set[uuid.UUID] = field(default_factory=set[uuid.UUID])
+    recordings: set[uuid.UUID] = field(default_factory=set[uuid.UUID])
+
+
+def _proof(row: Row[*tuple[Any, ...]]) -> WorkProofOut:
+    """Where a mention can be checked: its concert, else its release, else its own page."""
+    if row.concert_url or row.date or row.venue:
+        url, date, venue = row.concert_url, row.date, row.venue
+    elif row.recording_url or row.release_date:
+        url, date, venue = row.recording_url, row.release_date, None
+    else:
+        url, date, venue = mention_url(row.raw), None, None
+    return WorkProofOut(source=row.source, source_url=deep_link(url, row.base_url), date=date, venue=venue)
+
+
+@dataclass
+class _WorkEvidence:
+    """What the mentions of one work add up to."""
+
+    proof: list[WorkProofOut] = field(default_factory=list[WorkProofOut])
+    seen: set[tuple[str, str | None]] = field(default_factory=set[tuple[str, str | None]])
+    sources: dict[str, _SourceTally] = field(default_factory=dict[str, _SourceTally])
+    titles: Counter[str] = field(default_factory=Counter[str])
+    last_performed: str | None = None
+
+    def add(self, row: Row[*tuple[Any, ...]]) -> None:
+        """Count one mention (at one concert or on one recording)."""
+        tally = self.sources.setdefault(row.source, _SourceTally())
+        if row.id not in tally.mentions:
+            tally.mentions.add(row.id)
+            self.titles[row.raw_title] += 1
+        if row.concert_id is not None:
+            tally.concerts.add(row.concert_id)
+            self.last_performed = max(filter(None, (self.last_performed, row.date)), default=None)
+        if row.recording_id is not None:
+            tally.recordings.add(row.recording_id)
+        if tally.source_url is None or len(self.proof) < WORK_PROOF_CAP:
+            proof = _proof(row)
+            tally.source_url = tally.source_url or proof.source_url
+            key = (proof.source, proof.source_url)
+            if key not in self.seen and len(self.proof) < WORK_PROOF_CAP:
+                self.seen.add(key)
+                self.proof.append(proof)
+
+    def aliases(self, canonical_title: str) -> list[str]:
+        """The other titles, most used first; spellings that differ only in
+        case or punctuation are one."""
+        shown = {_title_key(canonical_title)}
+        found: list[str] = []
+        for title, _ in sorted(self.titles.items(), key=lambda t: (-t[1], t[0])):
+            if (key := _title_key(title)) not in shown:
+                shown.add(key)
+                found.append(title)
+        return found[:WORK_ALIAS_CAP]
+
+    def source_list(self) -> list[WorkSourceOut]:
+        """Every source, the one with the most concerts first."""
+        rows = [
+            WorkSourceOut(
+                source=name,
+                source_url=tally.source_url,
+                mention_count=len(tally.mentions),
+                concert_count=len(tally.concerts),
+                recording_count=len(tally.recordings),
+            )
+            for name, tally in self.sources.items()
+        ]
+        return sorted(rows, key=lambda r: (-r.concert_count, -r.recording_count, -r.mention_count, r.source))
+
+
+def _evidence_by_work(db: Session, work_ids: list[uuid.UUID]) -> dict[uuid.UUID, _WorkEvidence]:
+    """The sources, titles and proof of each work, from every mention that
+    resolved into it. Mentions are read richest first (a concert or recording
+    with a date beats a bare source attribution), so ``WORK_PROOF_CAP`` keeps
+    the most useful proof when a popular work has hundreds of mentions."""
+    found: dict[uuid.UUID, _WorkEvidence] = {}
+    if not work_ids:
+        return found
+    rows = db.execute(
+        select(
+            RawWorkMention.id,
+            RawWorkMention.work_id,
+            RawWorkMention.raw_title,
+            Source.name.label("source"),
+            Source.base_url,
+            Concert.id.label("concert_id"),
+            Concert.url.label("concert_url"),
+            Concert.date,
+            Concert.venue,
+            Recording.id.label("recording_id"),
+            Recording.url.label("recording_url"),
+            Recording.release_date,
+            RawWorkMention.raw,
+        )
+        .join(Source, Source.id == RawWorkMention.source_id)
+        .outerjoin(ConcertWork, ConcertWork.mention_id == RawWorkMention.id)
+        .outerjoin(Concert, Concert.id == ConcertWork.concert_id)
+        .outerjoin(RecordingWork, RecordingWork.mention_id == RawWorkMention.id)
+        .outerjoin(Recording, Recording.id == RecordingWork.recording_id)
+        .where(RawWorkMention.work_id.in_(work_ids))
+        .order_by(
+            Concert.date.desc().nulls_last(),
+            Recording.release_date.desc().nulls_last(),
+            RawWorkMention.id,
+        )
+    ).all()
+    for row in rows:
+        if row.work_id is not None:  # excluded by the IN filter; narrows the nullable column
+            found.setdefault(row.work_id, _WorkEvidence()).add(row)
+    return found
+
+
 def composer_works(
     db: Session, composer_id: uuid.UUID, pager: Pagination, sort: str = "label"
 ) -> ComposerWorksPage:
-    """A composer's works, each with proof (source, and a concert/recording link when one exists)."""
+    """A composer's works, each with its counts, what every source holds on it, and proof.
+
+    ``concerts`` breaks its ties by recordings and ``recordings`` by concerts,
+    then both by mentions, so works that were never performed still come in a
+    useful order.
+    """
     entity = db.get(Entity, composer_id)
     if entity is None or entity.kind != "person":
         raise NotFoundError("composer not found")
@@ -204,100 +374,54 @@ def composer_works(
     base = select(Work).where(Work.composer_entity_id == composer_id)
     total = db.scalar(select(func.count()).select_from(base.subquery())) or 0
 
-    mention_counts = (
-        select(
-            RawWorkMention.work_id.label("work_id"),
-            func.count(RawWorkMention.id).label("mention_count"),
-        )
-        .where(RawWorkMention.work_id.is_not(None))
-        .group_by(RawWorkMention.work_id)
-        .subquery()
-    )
-    query = base.add_columns(mention_counts.c.mention_count).outerjoin(
-        mention_counts, mention_counts.c.work_id == Work.id
-    )
-    if sort == "mentions":
-        query = query.order_by(mention_counts.c.mention_count.desc().nulls_last(), Work.canonical_title)
-    else:
-        query = query.order_by(Work.canonical_title)
-    rows = db.execute(query.offset(pager.offset).limit(pager.limit)).all()
+    mentions, concerts, recordings = _composer_work_counts(composer_id)
+    mention_count = func.coalesce(mentions.c.total, 0)
+    concert_count = func.coalesce(concerts.c.total, 0)
+    recording_count = func.coalesce(recordings.c.total, 0)
+    orders = {
+        "mentions": [mention_count.desc()],
+        "concerts": [concert_count.desc(), recording_count.desc(), mention_count.desc()],
+        "recordings": [recording_count.desc(), concert_count.desc(), mention_count.desc()],
+    }
+    rows = db.execute(
+        base.add_columns(mention_count, concert_count, recording_count)
+        .outerjoin(mentions, mentions.c.work_id == Work.id)
+        .outerjoin(concerts, concerts.c.work_id == Work.id)
+        .outerjoin(recordings, recordings.c.work_id == Work.id)
+        # the id last: pages must not overlap when two works share a title
+        .order_by(*orders.get(sort, []), Work.canonical_title, Work.id)
+        .offset(pager.offset)
+        .limit(pager.limit)
+    ).all()
 
-    work_ids = [work.id for work, _count in rows]
-
-    # proof per work: every mention that resolved into it, richest first (a
-    # concert/recording link with a date beats a bare source attribution), so
-    # the WORK_PROOF_CAP keeps the most useful entries when a popular work has
-    # hundreds of mentions.
-    proofs_by_work: dict[uuid.UUID, list[WorkProofOut]] = {}
-    if work_ids:
-        seen_by_work: dict[uuid.UUID, set[tuple[str, str | None]]] = {}
-        proof_rows = db.execute(
-            select(
-                RawWorkMention.work_id,
-                Source.name,
-                Source.base_url,
-                Concert.url,
-                Concert.date,
-                Concert.venue,
-                Recording.url,
-                Recording.release_date,
-                RawWorkMention.raw,
-            )
-            .join(Source, Source.id == RawWorkMention.source_id)
-            .outerjoin(ConcertWork, ConcertWork.mention_id == RawWorkMention.id)
-            .outerjoin(Concert, Concert.id == ConcertWork.concert_id)
-            .outerjoin(RecordingWork, RecordingWork.mention_id == RawWorkMention.id)
-            .outerjoin(Recording, Recording.id == RecordingWork.recording_id)
-            .where(RawWorkMention.work_id.in_(work_ids))
-            .order_by(
-                Concert.date.desc().nulls_last(),
-                Recording.release_date.desc().nulls_last(),
-                RawWorkMention.id,
-            )
-        ).all()
-        for work_id, src_name, src_base, c_url, c_date, c_venue, r_url, r_date, raw in proof_rows:
-            if work_id is None:  # excluded by the IN filter; narrows the nullable column for the type checker
-                continue
-            bucket = proofs_by_work.setdefault(work_id, [])
-            if len(bucket) >= WORK_PROOF_CAP:
-                continue
-            if c_url or c_date or c_venue:
-                proof = WorkProofOut(
-                    source=src_name, source_url=deep_link(c_url, src_base), date=c_date, venue=c_venue
-                )
-            elif r_url or r_date:
-                proof = WorkProofOut(
-                    source=src_name, source_url=deep_link(r_url, src_base), date=r_date, venue=None
-                )
-            else:
-                proof = WorkProofOut(
-                    source=src_name, source_url=deep_link(mention_url(raw), src_base), date=None, venue=None
-                )
-            seen = seen_by_work.setdefault(work_id, set())
-            key = (proof.source, proof.source_url)
-            if key in seen:
-                continue
-            seen.add(key)
-            bucket.append(proof)
-
+    work_ids = [work.id for work, *_ in rows]
+    evidence = _evidence_by_work(db, work_ids)
     identifiers = identifiers_by_work(db, work_ids)
-    items = [
-        ComposerWorkOut(
-            id=work.id,
-            canonical_title=work.canonical_title,
-            work_type=work.work_type,
-            opus_number=work.opus_number,
-            catalogue=f"{work.catalogue_prefix or ''} {work.catalogue_number or ''}".strip() or None,
-            identifiers=identifiers.get(work.id, []),
-            wikidata_id=wikidata_id(identifiers.get(work.id, [])),
-            musical_key=work.musical_key,
-            number=work.number,
-            premiere_date=work.premiere_date,
-            mention_count=mention_count or 0,
-            proof=proofs_by_work.get(work.id, []),
+    items: list[ComposerWorkOut] = []
+    for work, n_mentions, n_concerts, n_recordings in rows:
+        found = evidence.get(work.id, _WorkEvidence())
+        items.append(
+            ComposerWorkOut(
+                id=work.id,
+                canonical_title=work.canonical_title,
+                work_type=work.work_type,
+                opus_number=work.opus_number,
+                catalogue=f"{work.catalogue_prefix or ''} {work.catalogue_number or ''}".strip() or None,
+                identifiers=identifiers.get(work.id, []),
+                wikidata_id=wikidata_id(identifiers.get(work.id, [])),
+                musical_key=work.musical_key,
+                number=work.number,
+                premiere_date=work.premiere_date,
+                premiere_place=work.premiere_place,
+                aliases=found.aliases(work.canonical_title),
+                mention_count=n_mentions,
+                concert_count=n_concerts,
+                recording_count=n_recordings,
+                last_performed=found.last_performed,
+                sources=found.source_list(),
+                proof=found.proof,
+            )
         )
-        for work, mention_count in rows
-    ]
 
     return ComposerWorksPage(
         composer_id=entity.id,

@@ -882,6 +882,95 @@ def _nyphil_perf(external_id: str, title: str, composer: str, program: str, date
     )
 
 
+def _seed_unresolved_silver(session: Session) -> None:
+    """Titles near enough to a known work to wait in review, and their concerts.
+
+    - "ROMEO AND JULIET, FANTASY-OVERTURE": two concerts, plus a third under
+      another spelling of the same words
+    - "ROMEO AND JULIET, FANTASY-OVERTURE, SUITE": one concert only
+    """
+    catalogue = FakeSource(
+        records=(
+            mention("[Romeo and Juliet], Fantasy Overture after Shakespeare", "Tchaikovsky, Pyotr", "w1"),
+        ),
+        name="catalogue",
+        base_url="https://catalogue.example",
+    )
+    titles = (
+        ("1", "ROMEO AND JULIET, FANTASY-OVERTURE"),
+        ("2", "ROMEO AND JULIET, FANTASY-OVERTURE"),
+        ("3", "Fantasy-Overture Romeo and Juliet"),
+        ("4", "ROMEO AND JULIET, FANTASY-OVERTURE, SUITE"),
+    )
+    nyphil = FakeSource(
+        records=tuple(
+            _nyphil_perf(f"perf:{p}:0:0", title, "Tchaikovsky, Pyotr", p, f"2011-05-0{p}")
+            for p, title in titles
+        ),
+        name="nyphil",
+        base_url="https://nyp.example",
+    )
+    ingest_source(session, catalogue)
+    ingest_source(session, nyphil)
+    derive_concerts(session)
+
+
+def _hold_for_review(session: Session) -> None:
+    """Put every concert mention in review, whatever the matcher makes of it today."""
+    known = session.scalars(select(Work).where(Work.canonical_title.startswith("["))).one()
+    session.execute(
+        update(RawWorkMention)
+        .where(RawWorkMention.external_id.startswith("perf:"))
+        .values(work_id=None, match_status="needs_review", candidate_work_id=known.id)
+    )
+    session.commit()
+
+
+def test_a_title_in_review_gets_a_work_once_it_is_on_two_concerts(session: Session, tmp_path: Path) -> None:
+    _seed_unresolved_silver(session)
+    _hold_for_review(session)
+    works_before = set(session.scalars(select(Work.id)))
+
+    stats = promote(session, _url(tmp_path / "gold.db"))
+    assert stats.programmed_works == 1
+    assert stats.works == len(works_before) + 1
+    with _gold_session(tmp_path / "gold.db") as gold:
+        work = gold.scalars(select(Work).where(Work.id.not_in(works_before))).one()
+        # the two spellings are one piece, shown in the one not printed in capitals
+        assert work.canonical_title == "Fantasy-Overture Romeo and Juliet"
+        assert work.composer is not None and work.composer.label == "Pyotr Tchaikovsky"
+        assert {t.title for t in work.titles} == {
+            "ROMEO AND JULIET, FANTASY-OVERTURE",
+            "Fantasy-Overture Romeo and Juliet",
+        }
+        mentions = {
+            m.external_id: m
+            for m in gold.scalars(select(RawWorkMention).where(RawWorkMention.external_id.startswith("perf")))
+        }
+        assert {i for i, m in mentions.items() if m.work_id == work.id} == {
+            "perf:1:0:0",
+            "perf:2:0:0",
+            "perf:3:0:0",
+        }
+        assert mentions["perf:4:0:0"].work_id is None  # performed once
+        assert {m.match_status for m in mentions.values()} == {"needs_review"}
+        work_id = work.id
+
+    # silver still has them in review, and the id survives the next promote
+    assert set(session.scalars(select(Work.id))) == works_before
+    promote(session, _url(tmp_path / "gold.db"))
+    with _gold_session(tmp_path / "gold.db") as gold:
+        assert gold.get(Work, work_id) is not None
+
+
+@pytest.mark.parametrize(("minimum", "added"), [(0, 0), (1, 2), (3, 1), (4, 0)])
+def test_min_programmed_concerts(session: Session, tmp_path: Path, minimum: int, added: int) -> None:
+    _seed_unresolved_silver(session)
+    _hold_for_review(session)
+    config = PromoteConfig(min_programmed_concerts=minimum)
+    assert promote(session, _url(tmp_path / "gold.db"), config).programmed_works == added
+
+
 def _seed_composer_reach_silver(session: Session) -> None:
     """Composers at the edges of the works/programmes thresholds:
 
@@ -1620,6 +1709,7 @@ def test_promote_times_its_phases_and_the_callers_into_the_manifest(session: Ses
         "copy.records_and_claims",
         "copy.works",
         "copy.concerts_and_recordings",
+        "copy.programmed_works",
         "copy.programmes",
         "swap",
     ]
