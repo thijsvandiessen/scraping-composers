@@ -63,6 +63,8 @@ passes over it; curation happens when it is promoted into gold.
   asserting conflicting facts coexist as two claims.
   A claim may also carry `qualifiers` (the subject taught on a `student_of`
   edge), stored as canonical JSON text; see `composer_schema.SourceClaim`.
+- **`derived_state`** — a fingerprint of what silver's derived rows were last
+  computed from, so a promote can skip deriving them again. Silver only.
 - **`rejected_claims`** — claims a source made that ingest refused to store
   (a death before birth, a date in the future), in the shape they would have
   had, with the `reason`; see `composer_warehouse.ingestion.validate`. Silver

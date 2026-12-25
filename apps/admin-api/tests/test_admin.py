@@ -750,7 +750,7 @@ def test_promote_refresh_derived_failure_is_recorded_in_gold_manifest(
     def broken_refresh(_session: object, phases: Phases | None = None) -> None:
         raise RuntimeError("derived refresh exploded")
 
-    monkeypatch.setattr(build_routes, "refresh_derived", broken_refresh)
+    monkeypatch.setattr(build_routes, "refresh_stale_derived", broken_refresh)
 
     assert client.post("/admin/v1/promote").status_code == 202
     gold = client.get("/admin/v1/gold").json()

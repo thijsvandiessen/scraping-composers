@@ -13,6 +13,7 @@ from .base import Base, utcnow
 from .concerts import Concert, ConcertParticipant, ConcertWork
 from .connections import CLAIMS, POOL_SIZE, ConnectionEdge, ConnectionsPayload, EntityConnections
 from .core import IngestRun, Source
+from .derived import DerivedState
 from .entities import Claim, Entity, EntityRecord, RejectedClaim
 from .persons import PersonMatch
 from .programmes import ComposerProgramme, refresh_composer_programmes
@@ -30,6 +31,7 @@ __all__ = [
     "ConcertWork",
     "ConnectionEdge",
     "ConnectionsPayload",
+    "DerivedState",
     "Entity",
     "EntityConnections",
     "EntityRecord",
