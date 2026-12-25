@@ -5,7 +5,8 @@ number) out of a raw title; ``match`` scores those features against existing
 works by the same composer and decides whether to auto-match, flag for review,
 or create a new work. The ingest pipeline drives this for every
 ``RawWorkMention``. ``sources`` reads the catalogue numbers and external ids
-a source states outside the title; ``links`` points parts, arrangements and
+a source states outside the title; ``memory`` keeps a run from searching again
+for a title it already searched for; ``links`` points parts, arrangements and
 versions at the work they derive from.
 """
 
@@ -33,6 +34,7 @@ from .match import (
     same_title,
     score,
 )
+from .memory import MatchMemory
 from .sources import external_ids, has_catalogue, mention_features, part_of, structured_catalogue
 
 
@@ -83,19 +85,22 @@ def with_opus(features: WorkFeatures, opus: str) -> WorkFeatures:
 
 def refresh_candidate(
     candidates: list[Candidate], work_id: uuid.UUID, identifiers: Iterable[tuple[str, str]]
-) -> None:
-    """Let ``work_id``'s candidate also carry ``identifiers``, in place."""
+) -> int | None:
+    """Let ``work_id``'s candidate also carry ``identifiers``, in place. Returns
+    the index of the candidate replaced, None when nothing changed."""
     for i, candidate in enumerate(candidates):
         if candidate.work_id == work_id:
             merged = with_identifiers(candidate.features, identifiers)
             if merged is not candidate.features:
                 candidates[i] = Candidate(work_id, merged)
-            return
+                return i
+            return None
+    return None
 
 
 def remember_opus(
     session: Session, candidates: list[Candidate], work_id: uuid.UUID, mention: WorkFeatures
-) -> None:
+) -> int | None:
     """Give ``work_id`` the opus a mention matched to it states, when it has none.
 
     A catalogue number a mention brings is stored as an identifier, so the
@@ -104,10 +109,11 @@ def remember_opus(
     (1893)" taking "6 Romances, Op. 57") would otherwise take "Op. 38" and
     "Op. 28" next. So the opus goes onto the work's ``opus_number`` column,
     which :func:`candidate_rows` reads back, and onto its candidate now, with
-    its letter: a suite that takes "Op. 66a" is not the ballet, Op. 66.
+    its letter: a suite that takes "Op. 66a" is not the ballet, Op. 66. Returns
+    the index of the candidate replaced, None when nothing changed.
     """
     if mention.opus_number is None:
-        return
+        return None
     opus_number = mention.opus_number + (mention.opus_letter or "")
     for i, candidate in enumerate(candidates):
         if candidate.work_id == work_id:
@@ -118,7 +124,9 @@ def remember_opus(
                     .where(Work.id == work_id, Work.opus_number.is_(None))
                     .values(opus_number=opus_number)
                 )
-            return
+                return i
+            return None
+    return None
 
 
 def composer_canonicals(session: Session) -> dict[uuid.UUID, uuid.UUID]:
@@ -238,6 +246,7 @@ __all__ = [
     "EXTERNAL_SCHEMES",
     "REVIEW_THRESHOLD",
     "Candidate",
+    "MatchMemory",
     "MatchResult",
     "WorkCandidates",
     "WorkFeatures",

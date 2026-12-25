@@ -28,7 +28,14 @@ from composer_models import (
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from ..works import Candidate, WorkCandidates, candidate_rows, load_candidates, works_by_composers
+from ..works import (
+    Candidate,
+    MatchMemory,
+    WorkCandidates,
+    candidate_rows,
+    load_candidates,
+    works_by_composers,
+)
 
 
 def content_hash(*parts: str | None) -> str:
@@ -133,6 +140,9 @@ class IngestState:
     existing_work_titles: set[tuple[uuid.UUID, str]]
     # The lookups across all sources; possibly shared with earlier runs.
     caches: IngestCaches
+    # The title searches this run has made, so a repeated title is not searched
+    # for from scratch
+    matches: MatchMemory = field(default_factory=MatchMemory)
     # (subject, predicate, object, value, qualifiers) claims of this source
     # already refused (see .validate), so a re-sighted record's refusal is
     # stored once
