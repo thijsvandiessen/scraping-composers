@@ -9,6 +9,7 @@ from composer_schema.catalogues import (
     WIKIDATA_CATALOGUES,
     WIKIDATA_OPUS,
     catalogue_members,
+    catalogue_set,
     composer_catalogues,
     find_catalogues,
     is_catalogue_set,
@@ -606,3 +607,39 @@ def test_initials_stand_for_the_given_names(composer: str, expected: str | None)
 def test_initials_unlock_the_composers_catalogues() -> None:
     assert pairs("Sonata, Wq. 49/1", "C.P.E. Bach") == [("Wq", "49/1")]
     assert pairs("Polka, TrV 12", "J. Strauss") == []
+
+
+def test_catalogue_set_joins_numbers_and_sets() -> None:
+    assert catalogue_set(["382", "175"]) == "175,382"
+    assert catalogue_set(["449-450", "451"]) == "449-451"
+    assert catalogue_set(["XVI:52", "XVI:50"]) == "XVI:50,XVI:52"
+    assert catalogue_set(str(n) for n in range(100, 140, 2)) is None
+
+
+@pytest.mark.parametrize(
+    ("field", "expected"),
+    [
+        ("K.391 ; K 6 .340b", {("KV", "391"), ("KV6", "340b")}),
+        ("K.357/1 ; K\u2076.497a", {("KV", "357"), ("KV6", "497a")}),
+        ("K6.497a", {("KV6", "497a")}),
+        ("K 9 .681", {("KV", "681")}),
+        ("KV6 173dB", {("KV6", "173db")}),
+        ("K 2 .Anh.98b ; K 6 .370b", {("KV Anh", "98b"), ("KV6", "370b")}),
+        # one number each for the pieces of a set
+        ("K.439; K 9 .Anh.A 47/01", {("KV", "439"), ("KV6 Anh", "a47.01")}),
+        ("K. 6", {("KV", "6")}),
+        ("K 9", {("KV", "9")}),
+    ],
+)
+def test_a_koechel_edition_is_no_number(field: str, expected: set[tuple[str, str]]) -> None:
+    assert parse_catalogue(field, "Wolfgang Amadeus Mozart") == expected
+
+
+def test_a_piece_of_a_koechel_number_is_no_number_of_its_own() -> None:
+    mozart = "Wolfgang Amadeus Mozart"
+    assert parse_catalogue("K. 439b/3", mozart) == {("KV6", "439b")}
+    assert parse_catalogue("K. 173dB/183", mozart) == {("KV6", "173db"), ("KV", "183")}
+
+
+def test_a_koechel_edition_is_only_koechels() -> None:
+    assert parse_catalogue("K 6 .340", "Domenico Scarlatti") == {("Kk", "6")}

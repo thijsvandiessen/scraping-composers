@@ -11,7 +11,8 @@ the type) used for the fuzzy tie-break.
 Catalogue numbers are read per composer (see :mod:`composer_schema.catalogues`):
 ``K. 550`` and ``KV 550`` are one Köchel number for Mozart, and a bare ``D 960``
 only counts for Schubert. A range or list (``BWV 1046-1051``) is one number
-whose value is the set, never its first piece. ``identifiers`` holds every
+whose value is the set, never its first piece,
+and so are several numbers a title lists one by one ("KV 175, KV 238"). ``identifiers`` holds every
 ``(scheme, value)`` the title and the source's structured fields state -- the
 strong keys the matcher tries before any title comparison.
 
@@ -33,6 +34,7 @@ from composer_models.normalize import MAX_KEY_CHARS
 from composer_schema.catalogues import (
     OPUS,
     catalogue_members,
+    catalogue_set,
     find_catalogues,
     is_catalogue_set,
     parse_catalogue,
@@ -73,15 +75,25 @@ class WorkFeatures:
     key_letter: str | None = None
     # The instruments the title names, keyboards as one ("violin", "keyboard").
     instruments: frozenset[str] = frozenset()
-    # The year a title states at its end ("(1838)", ", 1604").
+    # The year a title states at its end ("(1838)", ", 1604"), or its version's
+    # ("(1911 version)").
     year: int | None = None
     # The core title's words, order and number spelling aside ("two" is "2"),
     # without articles and prepositions: what two wordings of one title share.
     words: frozenset[str] = frozenset()
+    # The letter after the opus number ("b" in "Op. 72b", "bis" in "Op. 64bis").
+    opus_letter: str | None = None
+    # Whether ``number`` counts within the opus ("Op. 59 No. 1"), not among the
+    # composer's works of the kind ("Symphony No. 5").
+    number_in_opus: bool = False
 
 
-# A part names its parent in a parenthesis: "(from ...)", "(aus ...)".
-_PART = re.compile(r"\((?:from|aus|extraits?\s+de)\s[^)]*\)?", re.I)
+# A part names its parent in a parenthesis: "(from ...)", "(aus ...)". Dvořák's
+# "(From the New World)" is a nickname.
+_PART = re.compile(
+    r"\((?!(?:from\s+the\s+new\s+world|aus\s+der\s+neuen\s+welt)\b)(?:from|aus|extraits?\s+de)\s[^)]*\)?",
+    re.I,
+)
 _DERIVATION_CUES: tuple[tuple[str, re.Pattern[str]], ...] = (
     (
         "arrangement",
@@ -97,7 +109,9 @@ _DERIVATION_CUES: tuple[tuple[str, re.Pattern[str]], ...] = (
         ),
     ),
 )
-_OPUS = re.compile(r"\bop(?:us|\.)?\s*(\d+)\s*(?:(?:no|nr|n°|n)\.?\s*(\d+))?", re.I)
+_OPUS = re.compile(
+    r"\bop(?:us|\.)?\s*(\d+)(?:(bis|ter|[a-z])(?![a-z\d]))?\s*(?:(?:no|nr|n°|n)\.?\s*(\d+))?", re.I
+)
 # The word boundary keeps "piano 4 hands" and "casino 3" from reading as No. 4 / No. 3.
 _NUMBER = re.compile(r"\b(?:no|nr|n°)\.?\s*(\d+)", re.I)
 # Measured on corpus-labelled pairs (#184): each conflicts for 1-16% of the
@@ -165,6 +179,8 @@ _VOICES = re.compile(r"\b(\d+)\s*vv\b|\ba\s+(\d)\b|\bfor\s+(\d+)\s+voices\b")
 # Only a year at the end, in brackets or after a comma: a catalogue number
 # ("BWV 1041") is no year.
 _YEAR = re.compile(r"(?:\(|,\s*)(1[0-9]{3}|20[0-2][0-9])(?:[-/\u2013]\d{2,4})?\??\s*\)?\s*$")
+# "(1911 version)": the year of a version, wherever it stands.
+_VERSION_YEAR = re.compile(r"\b(1[0-9]{3}|20[0-2][0-9])\s+version\b")
 _NUMBER_WORDS: dict[str, str] = {
     "one": "1", "two": "2", "three": "3", "four": "4", "five": "5", "six": "6",
     "seven": "7", "eight": "8", "nine": "9", "ten": "10", "eleven": "11", "twelve": "12",
@@ -205,7 +221,13 @@ _KIND_WORDS = frozenset(
     }
 )  # fmt: skip
 
-_KEY_EN = re.compile(r"\bin\s+([a-g])(?:[-\s]+(sharp|flat))?[-\s]+(major|minor)\b", re.I)
+# "in E major", or "Symphony No. 7, E major" when nothing but punctuation or an
+# opus follows (", a major work" is no key).
+_KEY_EN = re.compile(
+    r"(?:\bin\s+|,\s*(?=[a-g](?:[-\s]+(?:sharp|flat))?[-\s]+(?:major|minor)\s*(?:[^\w\s]|op\b|$)))"
+    r"([a-g])(?:[-\s]+(sharp|flat))?[-\s]+(major|minor)\b",
+    re.I,
+)
 _KEY_DE = re.compile(r"\b([a-h](?:is|es|s)?)-(dur|moll)\b", re.I)
 
 # German pitch names, a closed set of notation rather than vocabulary: "-is"
@@ -299,27 +321,51 @@ def _without_enclosing_sets(catalogues: list[tuple[str, str]]) -> list[tuple[str
     ]
 
 
+def _joined(catalogues: list[tuple[str, str]]) -> list[tuple[str, str]]:
+    """One set per scheme for the different numbers a title lists: "Kadenzen zu
+    den Klavierkonzerten: KV 175, KV 238, KV 242" is about three concertos, so
+    it is ``175,238,242``, as "KV 175, 238, 242" is. Kept as three numbers it
+    would match each concerto, and join them all into one work. Two forms of one
+    number ("BWV 1060 / BWV 1060R") are left as they are."""
+    by_scheme: dict[str, list[str]] = {}
+    for scheme, value in catalogues:
+        by_scheme.setdefault(scheme, []).append(value)
+    joined: list[tuple[str, str]] = []
+    for scheme, values in by_scheme.items():
+        if len({re.sub(r"(?<=\d)[a-z]+$", "", value) for value in values}) == 1:
+            joined += [(scheme, value) for value in values]
+        elif (together := catalogue_set(values)) is not None:
+            joined.append((scheme, together))
+    return joined
+
+
 def derivation_of(raw_title: str) -> str | None:
     """part | arrangement | version when the title says it is one, else None."""
     return next((name for name, cue in _DERIVATION_CUES if cue.search(raw_title)), None)
 
 
-def _find_opus_and_number(text: str, spans: list[tuple[int, int]]) -> tuple[str | None, int | None]:
+def _find_opus_and_number(
+    text: str, spans: list[tuple[int, int]]
+) -> tuple[str | None, str | None, int | None, bool]:
+    """The opus, its letter, the number, and whether that counts within the opus."""
     opus_number = None
+    opus_letter = None
     number = None
     opus_m = _OPUS.search(text)
     if opus_m:
         opus_number = opus_m.group(1)
-        if opus_m.group(2):
-            number = int(opus_m.group(2))
+        opus_letter = opus_m.group(2)
+        if opus_m.group(3):
+            number = int(opus_m.group(3))
         spans.append(opus_m.span())
 
+    in_opus = number is not None
     if number is None:
         num_m = _NUMBER.search(text)
         if num_m:
             number = int(num_m.group(1))
             spans.append(num_m.span())
-    return opus_number, number
+    return opus_number, opus_letter, number, in_opus
 
 
 def _find_key(text: str, spans: list[tuple[int, int]]) -> str | None:
@@ -387,6 +433,15 @@ def _count(text: str) -> int | None:
     return int(word) if word.isdigit() and int(word) > 1 else None
 
 
+def _year(text: str, spans: list[tuple[int, int]]) -> int | None:
+    """The year at the title's end, or the one naming its version."""
+    if (match := _YEAR.search(text.rstrip())) is not None:
+        spans.append(match.span())
+    else:
+        match = _VERSION_YEAR.search(text)
+    return int(match.group(1)) if match else None
+
+
 def _voices(text: str) -> int | None:
     match = _VOICES.search(text)
     return int(next(group for group in match.groups() if group)) if match else None
@@ -400,6 +455,31 @@ def title_words(core_title: str) -> frozenset[str]:
     return frozenset(
         w for w in words if w not in _STOPWORDS and w not in _LABELS and (len(w) > 1 or w.isdigit())
     )
+
+
+#: Word to form: the kinds of piece that tell two titles of one opus apart.
+_FORMS: dict[str, str] = {
+    **{word: form for form in ("overture", "suite", "capriccio", "serenade", "rondo", "march", "ballade")
+       for word in (form, f"{form}s")},
+    **dict.fromkeys(("ouverture", "ouverturen"), "overture"),
+    **dict.fromkeys(("symphony", "symphonie", "sinfonie", "sinfonia"), "symphony"),
+    **dict.fromkeys(("concerto", "concertos", "konzert"), "concerto"),
+    **dict.fromkeys(("sonata", "sonate", "sonatas", "sonaten"), "sonata"),
+    **dict.fromkeys(("quartet", "quartett", "quatuor", "quartets"), "quartet"),
+    **dict.fromkeys(("quintet", "quintett", "quintets"), "quintet"),
+    "trio": "trio",
+    "serenata": "serenade",
+}  # fmt: skip
+
+
+def forms(words: frozenset[str]) -> frozenset[str]:
+    """The forms ``title_words`` name, one spelling each ("ouverture" is "overture")."""
+    return frozenset(_FORMS[w] for w in words if w in _FORMS)
+
+
+def name_words(words: frozenset[str]) -> frozenset[str]:
+    """``title_words`` without numbers and the words of a kind or scoring."""
+    return frozenset(w for w in words if not w.isdigit() and w not in _KIND_WORDS and w not in _FORMS)
 
 
 def names_a_work(words: frozenset[str]) -> bool:
@@ -423,8 +503,11 @@ def extract_features(
     text = strip_diacritics(raw_title).lower()
     spans: list[tuple[int, int]] = []
 
+    derivation = derivation_of(raw_title)
     catalogues = _find_catalogue(text, composer, spans)
-    opus_number, number = _find_opus_and_number(text, spans)
+    if derivation is None:
+        catalogues = _joined(_without_enclosing_sets(catalogues))
+    opus_number, opus_letter, number, number_in_opus = _find_opus_and_number(text, spans)
     pairs = [pair for field in structured for pair in sorted(parse_catalogue(field, composer))]
     for scheme, value in [*pairs, *stated]:
         if scheme == OPUS:
@@ -432,16 +515,12 @@ def extract_features(
             if opus_number is None:
                 opus_number, _, within = value.partition("/")
                 if within and number is None:
-                    number = int(within)
+                    number, number_in_opus = int(within), True
         elif (scheme, value) not in catalogues:
             catalogues.append((scheme, value))
     catalogues = _without_enclosing_sets(catalogues)
     musical_key = _find_key(text, spans)
-    year = None
-    if (year_m := _YEAR.search(text.rstrip())) is not None:
-        year = int(year_m.group(1))
-        spans.append(year_m.span())
-    derivation = derivation_of(raw_title)
+    year = _year(text, spans)
     if derivation == "part" and (parent := _PART.search(text)) is not None:
         # "Allegro (from Brandenburg Concerto No. 3, BWV 1048)": the clause
         # names the parent, so two movements of it would look alike by title.
@@ -481,4 +560,6 @@ def extract_features(
         instruments=_instruments(text),
         year=year,
         words=title_words(core_title),
+        opus_letter=opus_letter,
+        number_in_opus=number_in_opus,
     )

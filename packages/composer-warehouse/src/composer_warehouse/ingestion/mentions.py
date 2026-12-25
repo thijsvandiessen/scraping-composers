@@ -107,9 +107,7 @@ def add_work_identifiers(
         refresh_candidate(state.caches.work_candidates.of(composer_id), work_id, features.identifiers)
         state.caches.touched_works.add(work_id)
     if features.opus_number is not None:
-        remember_opus(
-            state.session, state.caches.work_candidates.of(composer_id), work_id, features.opus_number
-        )
+        remember_opus(state.session, state.caches.work_candidates.of(composer_id), work_id, features)
         state.caches.touched_works.add(work_id)
 
 
