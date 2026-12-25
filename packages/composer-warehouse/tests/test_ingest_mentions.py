@@ -260,3 +260,21 @@ def test_failing_source_preserves_committed_mentions(session: Session) -> None:
     # the mention processed before the error is preserved
     assert session.scalar(select(func.count(Work.id))) == 1
     assert session.scalar(select(func.count(RawWorkMention.id))) == 1
+
+
+def test_a_mention_repeated_within_one_batch_is_updated(session: Session) -> None:
+    # the repeat arrives before the first sighting has been written
+    run = ingest_source(
+        session,
+        FakeSource(
+            records=(
+                mention("Symphony No. 1", "Brahms, Johannes", "m1"),
+                mention("Symphony No. 2", "Brahms, Johannes", "m1"),
+            )
+        ),
+    )
+    assert (run.records_seen, run.records_new) == (2, 1)
+    session.expire_all()
+    row = session.scalars(select(RawWorkMention)).one()
+    assert row.raw_title == "Symphony No. 2"
+    assert row.work is not None and row.work.canonical_title == "Symphony No. 2"

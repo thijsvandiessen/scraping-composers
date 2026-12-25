@@ -9,6 +9,7 @@ dependencies = [
     "composer-config",
     "composer-models",
     "composer-schema",
+    "cydifflib>=1.2.0",
     "sqlalchemy>=2.1.10",
 ]
 

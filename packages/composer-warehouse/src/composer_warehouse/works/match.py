@@ -18,9 +18,9 @@ from __future__ import annotations
 import uuid
 from collections import Counter
 from dataclasses import dataclass
-from difflib import SequenceMatcher
 
 from composer_schema.catalogues import is_catalogue_set
+from cydifflib import SequenceMatcher
 
 from .extract import WorkFeatures, forms, name_words, names_a_work
 
@@ -287,7 +287,11 @@ def title_ratio(a: str, b: str) -> float:
     mention would then score differently against a work than the work against
     it, so whether two works matched depended on which was ingested first.
     Comparing in a fixed order makes the score a function of the pair alone,
-    at the cost of one comparison as before."""
+    at the cost of one comparison as before.
+
+    The matcher is ``cydifflib``'s, a compiled ``difflib`` that returns the same
+    ratios several times faster: this comparison is about half of a rebuild's load
+    time (#386)."""
     first, second = (a, b) if a <= b else (b, a)
     return SequenceMatcher(None, first, second).ratio()
 
