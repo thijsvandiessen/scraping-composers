@@ -3,7 +3,9 @@
 Everything here is recomputed from what silver already holds — no source is
 asked again — and every caller that publishes or rebuilds silver
 (``rebuild_silver``, ``composer-ingest promote``, the admin API's Promote)
-runs the same passes in the same order through :func:`refresh_derived`. A pass
+runs the same passes in the same order through :func:`refresh_derived`. The two
+that promote go through :func:`refresh_stale_derived`, which skips them when a
+rebuild or an earlier promote has just run them. A pass
 added here reaches all of them at once.
 
 Order matters: persons' names are split first, from every record that names
@@ -17,6 +19,7 @@ and works see the linked ones.
 
 from __future__ import annotations
 
+import logging
 import uuid
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING
@@ -26,6 +29,7 @@ from composer_models.normalize import dedup_key
 from sqlalchemy.orm import Session
 
 from .ensembles import AnchorStats, anchor_ensembles, ensemble_match_key
+from .freshness import derived_is_current, forget_derived, record_derived
 from .genres import GenreLinkStats, link_label_genres
 from .persons.names import PersonNameStats, refresh_person_names
 from .places import LinkPlacesStats, link_places
@@ -36,6 +40,8 @@ from .works.merge import MergeStats, merge_works
 if TYPE_CHECKING:
     from .concerts import DeriveConcertsStats
     from .recordings import DeriveRecordingsStats
+
+log = logging.getLogger(__name__)
 
 
 @dataclass
@@ -81,11 +87,14 @@ class DerivedStats:
 def refresh_derived(session: Session, phases: Phases | None = None) -> DerivedStats:
     """Run every derivation pass over silver, in dependency order.
 
-    With ``phases``, each pass is timed as ``derived.<pass>``.
+    With ``phases``, each pass is timed as ``derived.<pass>``. What the state was
+    derived from is recorded last, for :func:`refresh_stale_derived`; a refresh
+    that fails part-way leaves it unrecorded.
     """
     from .concerts import derive_concerts
     from .recordings import derive_recordings
 
+    forget_derived(session)
     with timed(phases, "derived.person_names"):
         person_names = refresh_person_names(session)
     with timed(phases, "derived.link_places"):
@@ -104,6 +113,8 @@ def refresh_derived(session: Session, phases: Phases | None = None) -> DerivedSt
         concerts = derive_concerts(session)
     with timed(phases, "derived.recordings"):
         recordings = derive_recordings(session)
+    with timed(phases, "derived.record"):
+        record_derived(session)
     return DerivedStats(
         person_names=person_names,
         places=places,
@@ -115,3 +126,17 @@ def refresh_derived(session: Session, phases: Phases | None = None) -> DerivedSt
         concerts=concerts,
         recordings=recordings,
     )
+
+
+def refresh_stale_derived(session: Session, phases: Phases | None = None) -> DerivedStats | None:
+    """:func:`refresh_derived`, unless silver is unchanged since it last ran.
+
+    Returns None when there was nothing to do. With ``phases``, the comparison
+    is timed as ``derived.check``.
+    """
+    with timed(phases, "derived.check"):
+        current = derived_is_current(session)
+    if current:
+        log.info("silver is unchanged since its derived state was refreshed; not refreshing it again")
+        return None
+    return refresh_derived(session, phases)

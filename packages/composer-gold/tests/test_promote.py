@@ -1703,6 +1703,7 @@ def test_promote_times_its_phases_and_the_callers_into_the_manifest(session: Ses
         "derived.link_work_entities",
         "derived.concerts",
         "derived.recordings",
+        "derived.record",
         "select_persons",
         "select_ensembles",
         "copy.entities",

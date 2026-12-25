@@ -231,8 +231,8 @@ with that QID (method `wikidata`). A work with a single number points
 (`part_of`, method `catalogue_range`) at the smallest work whose range or list
 holds it, so *Invention No. 1, BWV 772* is part of *15 Inventions, BWV 772-786*
 rather than of *Inventions and Sinfonias, BWV 772-801*; only sets that overlap
-without nesting leave it unlinked. It runs in `rebuild-silver` and before every
-promote. `composer-ingest work-identity` reports, per source, the share of
+without nesting leave it unlinked. It runs in `rebuild-silver` and, when silver
+changed, before a promote. `composer-ingest work-identity` reports, per source, the share of
 works with a catalogue number or external id and how many are linked to a
 parent.
 
@@ -437,8 +437,8 @@ their `place_type` (`settlement`, `region`, `country`, `historical_state`,
 lands on its one pinned entity, and two places sharing a name stay two.
 
 A source without QIDs (classicalmusiconline's countries) still creates a bare
-place by label. `places.link_places`, run automatically before every promote and
-in `rebuild-silver`, points a bare place at the one pinned place with the same
+place by label. `places.link_places`, run automatically before a promote (when silver
+changed) and in `rebuild-silver`, points a bare place at the one pinned place with the same
 name through `canonical_entity_id`, the link gold follows for duplicate persons
 too. A name two pinned places share ("Georgia") is left unlinked.
 
@@ -478,8 +478,8 @@ one ensemble.
 ## Concerts and recordings
 
 **Concerts are derived in silver** from the mentions' raw performance context
-(`composer-ingest derive-concerts`, also run automatically before every
-promote): mentions are grouped into concerts per source (berlinphil by its
+(`composer-ingest derive-concerts`, also run automatically before a
+promote when silver changed): mentions are grouped into concerts per source (berlinphil by its
 concert id, nyphil by program + date, concertgebouw by date + city, rco and
 wienerphil by their own concert ids, dates normalized to ISO) with season and
 event type. Conductors, soloists (with their instrument/voice) _and the
@@ -544,6 +544,15 @@ concerts, then recordings. It is what
 `rebuild-silver`, `composer-ingest promote` and the admin API's Promote call,
 so a pass added there reaches all three.
 
+The passes take minutes, and most promotes follow a rebuild that has just run
+them. So a refresh records a fingerprint of what it read in `derived_state`
+(`freshness.py`), and a promote skips the passes while it still matches
+(`refresh_stale_derived`). A load, a new person or work match, a review decision
+or a change to the code of `composer-warehouse`, `composer-models` or
+`composer-schema` makes it differ, and the passes run. So does a load still
+running. A row edited by hand in SQL is only noticed in the columns
+`freshness.py` lists; run `DELETE FROM derived_state` after such an edit.
+
 ## Rebuilding silver
 
 Interpretation (entity resolution, work matching) is applied when a record is
@@ -589,7 +598,7 @@ touches. Readers follow the swap without a restart.
 The manifest also records how long each phase took (`phases`, in seconds, in
 the order they ran): each source's load (`load.<source>`), the carried-over
 `person_decisions` and `work_decisions`, `dedupe_persons`, every
-`refresh_derived` pass (`derived.<pass>`) and the `swap`. A failed build keeps
+`refresh_derived` pass (`derived.<pass>`, with `derived.record` for noting what they read) and the `swap`. A failed build keeps
 the phases it got through, the last being the one it died in. The manifest
 only holds the latest build. `composer-ingest history` keeps them all (see the
 [cli](../../apps/cli/README.md#pipeline-history)). Budget roughly twice
@@ -686,6 +695,7 @@ factories) come from `composer_warehouse.testing`.
 | `test_derive_concerts.py` | Grouping mentions into concerts per source, resolving conductors, soloists and the orchestra, choirs credited as soloists, a credit resolved through an ensemble anchor's alias, re-running, each composer's concert count, and ids derived from source + key that a new concert sorting first doesn't move. |
 | `test_derive_recordings.py` | Grouping release payloads into recordings, merging one album across pages, keeping different performers or catalogue numbers apart, a page linked to two releases joining neither, IMSLP and scraper payloads, each composer's recording count, and ids derived from source + key. |
 | `test_recording_cluster_properties.py` | Property-based (Hypothesis) over generated pages: every row in exactly one cluster, never two catalogue numbers in one release, clusters unchanged when page keys are respelled (and so re-sorted), a page with another title changing nothing, and plain connected components of the performer links wherever no block has two catalogue numbers. |
+| `test_freshness.py` | Promote's refresh skipped while silver is unchanged, and run after a load (one of the same records too), a person match or link, a review decision, a changed work match, a code change, during a running load, and after a refresh that failed part-way. |
 | `test_rebuild.py` | `rebuild-silver`: replaying every bucket source and run (each load, the dedupe, the derive passes and the swap timed in the manifest), preserving human decisions (one on a performer split from a namesake too), skipping raw-page snapshots, failure keeping the old database, refusing a missing or pages-only bucket with the database and manifest untouched while one loadable source still rebuilds (#192), work links recreated on every rebuild, works split across a composer's duplicate entities folded after the dedupe (#362), the same genre entities and links as a live ingest when old label-only runs are replayed, and the cross-source caches loaded once per rebuild, not once per source (#136). Two cases also run on Postgres, one checking the rebuilt concert keeps its derived id. |
 | `test_pipeline_properties.py` | Property-based (Hypothesis) over generated sources (persons, plain, concert and recording mentions from a small shared vocabulary), comparing every silver table by content rather than by id: re-ingesting the same documents changing nothing, before and after the dedupe and derivation passes; the same silver for any source order, apart from what is first-come by design (entity labels, a work's canonical title, each mention's match status, a waiting mention's title and catalogue number counted with the work it waits on); and two `rebuild-silver` runs from one bucket building identical silver. A guard fails when a new table isn't in the comparison. |
 | `test_genres.py` | Genres and movements keyed on their QID across label changes, the record and claim paths meeting on one entity, label keys without a QID, linking label-only genres by label or alias (and not when ambiguous), relinking from scratch, the same genre set for any ingest order, and the orphan report's counts and ranking, musical forms counted apart from the orphans, and the share of person tags reached. |
