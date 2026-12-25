@@ -17,6 +17,7 @@ from __future__ import annotations
 
 import uuid
 from collections import Counter
+from collections.abc import Iterable
 from dataclasses import dataclass
 
 from composer_schema.catalogues import is_catalogue_set
@@ -317,13 +318,23 @@ def score(a: WorkFeatures, b: WorkFeatures) -> tuple[float, str]:
     return _title_score(a, b, title_ratio(a.core_title, b.core_title)), "title_fuzzy"
 
 
+@dataclass(frozen=True)
+class Best:
+    """A finished search: the best score, the method that gave it and the
+    index of its candidate (-1 when nothing scored)."""
+
+    score: float = 0.0
+    method: str = "new"
+    index: int = -1
+
+
 class _Best:
     """The best candidate so far, by index. Equal scores go to the earlier
     candidate, and nothing scoring 0 replaces "new" -- as in a plain scan
     that keeps the first strictly better score."""
 
-    def __init__(self) -> None:
-        self.score, self.method, self.index = 0.0, "new", -1
+    def __init__(self, start: Best) -> None:
+        self.score, self.method, self.index = start.score, start.method, start.index
 
     def beaten_by(self, value: float, index: int) -> bool:
         return value > self.score or (value == self.score and self.index != -1 and index < self.index)
@@ -358,8 +369,8 @@ def _compare_titles(
         best.offer(_title_score(features, other, ratio), "title_fuzzy", index)
 
 
-def best_match(features: WorkFeatures, candidates: list[Candidate]) -> tuple[float, str, uuid.UUID | None]:
-    """The highest-scoring candidate: (score, method, work_id).
+def search(features: WorkFeatures, candidates: list[Candidate], indices: Iterable[int], start: Best) -> Best:
+    """The best of ``start`` and the candidates at ``indices``.
 
     The same as taking :func:`score` against every candidate in turn, the
     first of equal best scores winning. A prolific composer has thousands of
@@ -368,10 +379,10 @@ def best_match(features: WorkFeatures, candidates: list[Candidate]) -> tuple[flo
     first (by an upper bound on their score), and only while a bound can still
     beat the best so far (#366).
     """
-    best = _Best()
+    best = _Best(start)
     bounds: list[tuple[float, int]] = []
-    for index, cand in enumerate(candidates):
-        other = cand.features
+    for index in indices:
+        other = candidates[index].features
         if (identified := _identifier_score(features, other)) is not None:
             best.offer(*identified, index)
         else:
@@ -379,6 +390,12 @@ def best_match(features: WorkFeatures, candidates: list[Candidate]) -> tuple[flo
                 (_title_score(features, other, _length_bound(features.core_title, other.core_title)), index)
             )
     _compare_titles(features, candidates, bounds, best)
+    return Best(best.score, best.method, best.index)
+
+
+def best_match(features: WorkFeatures, candidates: list[Candidate]) -> tuple[float, str, uuid.UUID | None]:
+    """The highest-scoring candidate: (score, method, work_id)."""
+    best = search(features, candidates, range(len(candidates)), Best())
     return best.score, best.method, candidates[best.index].work_id if best.index != -1 else None
 
 
@@ -489,7 +506,13 @@ def _says_more(a: WorkFeatures, b: WorkFeatures) -> bool:
 
 def resolve(features: WorkFeatures, candidates: list[Candidate]) -> MatchResult:
     """Decide what to do with a mention given its candidate works."""
-    best_score, method, work_id = best_match(features, candidates)
+    return decide(features, candidates, search(features, candidates, range(len(candidates)), Best()))
+
+
+def decide(features: WorkFeatures, candidates: list[Candidate], best: Best) -> MatchResult:
+    """What to do with a mention whose best candidate is ``best``."""
+    best_score, method = best.score, best.method
+    work_id = candidates[best.index].work_id if best.index != -1 else None
     status = classify(best_score)
     if status == "auto_matched":
         return MatchResult(status, best_score, method, work_id, work_id)
