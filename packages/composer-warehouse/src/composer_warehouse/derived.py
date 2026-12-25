@@ -21,10 +21,10 @@ import uuid
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING
 
+from composer_build import Phases, timed
 from composer_models.normalize import dedup_key
 from sqlalchemy.orm import Session
 
-from .build import Phases, timed
 from .ensembles import AnchorStats, anchor_ensembles, ensemble_match_key
 from .genres import GenreLinkStats, link_label_genres
 from .persons.names import PersonNameStats, refresh_person_names

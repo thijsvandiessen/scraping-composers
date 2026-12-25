@@ -8,6 +8,7 @@ from pathlib import Path
 import pytest
 from composer_bronze.bucket import LocalBucket, SnapshotManifest
 from composer_bronze.scraper import Scraper
+from composer_build import read_build_manifest
 from composer_models import (
     Claim,
     Concert,
@@ -26,7 +27,6 @@ from composer_models.normalize import event_uuid
 from composer_models.testing import pg_url as pg_url
 from composer_models.testing import requires_postgres
 from composer_schema import SourceClaim
-from composer_warehouse.build import read_build_manifest
 from composer_warehouse.derived import refresh_derived
 from composer_warehouse.ingestion import state as ingestion_state
 from composer_warehouse.rebuild import (

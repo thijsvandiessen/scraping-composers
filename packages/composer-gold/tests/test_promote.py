@@ -4,6 +4,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 
 import pytest
+from composer_build import Phases
 from composer_gold import (
     DEFAULT_RULE1_CONFIG_PATH,
     PersonRule1Config,
@@ -29,7 +30,6 @@ from composer_models import (
 from composer_models.db import init_db
 from composer_models.normalize import entity_uuid
 from composer_schema import EntityDocument, SourceClaim, WorkMentionDocument
-from composer_warehouse.build import Phases
 from composer_warehouse.concerts import derive_concerts
 from composer_warehouse.derived import refresh_derived
 from composer_warehouse.ensembles import anchor_ensembles

@@ -7,6 +7,7 @@ from pathlib import Path
 from typing import TypeVar
 
 from composer_bronze.bucket import Bucket
+from composer_build import BuildManifest, BuildTarget, Phases
 from composer_config import settings
 from composer_gold import (
     DEFAULT_MIN_REFERRERS,
@@ -18,7 +19,6 @@ from composer_gold import (
     gold_target,
     promote,
 )
-from composer_warehouse.build import BuildManifest, BuildTarget, Phases
 from composer_warehouse.derived import refresh_derived
 from composer_warehouse.rebuild import (
     NothingToReplayError,

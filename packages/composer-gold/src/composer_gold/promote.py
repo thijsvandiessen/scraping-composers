@@ -6,12 +6,11 @@ import logging
 from contextlib import AbstractContextManager, nullcontext
 from dataclasses import dataclass, field
 
+from composer_build import BuildManifest, BuildTarget, Phases, build_target, run_build, schema_read_lock
 from composer_config import settings
 from composer_models import Base, refresh_composer_programmes
 from composer_models.alembic_support import stamp_head
 from composer_models.db import get_engine, resync_pk_sequence
-from composer_warehouse.build import BuildManifest, BuildTarget, Phases, build_target, run_build
-from composer_warehouse.postgres import schema_read_lock
 from sqlalchemy import Connection, Engine, Integer, text
 from sqlalchemy.orm import Session
 

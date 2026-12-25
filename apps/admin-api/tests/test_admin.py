@@ -18,6 +18,7 @@ import composer_scrapers
 import pytest
 from composer_admin import admin_app
 from composer_bronze.bucket import LocalBucket, SnapshotManifest
+from composer_build import Phases
 from composer_config import settings
 from composer_models.db import init_db
 from composer_models.testing import pg_url as pg_url
@@ -27,7 +28,6 @@ from composer_schema import (
     RefreshCadence,
     SourceAdapter,
 )
-from composer_warehouse.build import Phases
 from composer_warehouse.ingestion import create_run
 from fastapi.testclient import TestClient
 from sqlalchemy import create_engine
@@ -323,7 +323,7 @@ def test_promote_builds_gold_and_reports_stats(
 def test_promote_conflicts_while_running(
     client: TestClient, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
-    from composer_warehouse.build import BuildManifest, write_build_manifest
+    from composer_build import BuildManifest, write_build_manifest
 
     gold_path = tmp_path / "gold.db"
     monkeypatch.setattr(settings, "gold_database_url", f"sqlite:///{gold_path}")
@@ -581,7 +581,7 @@ def test_rebuild_silver_refuses_a_bucket_with_nothing_to_replay(
 def test_rebuild_silver_conflicts_while_running(
     client: TestClient, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
-    from composer_warehouse.build import BuildManifest, write_build_manifest
+    from composer_build import BuildManifest, write_build_manifest
 
     silver_path = tmp_path / "silver.db"
     monkeypatch.setattr(settings, "database_url", f"sqlite:///{silver_path}")
@@ -621,7 +621,7 @@ def test_silver_status_degrades_when_postgres_is_unreachable(
 
 @requires_postgres
 def test_rebuild_silver_accepts_a_postgres_database(client: TestClient, pg_url: str) -> None:
-    from composer_warehouse.build import BuildManifest
+    from composer_build import BuildManifest
     from composer_warehouse.rebuild import silver_target
 
     # No 400 any more: Postgres is a supported backend, not a rejected one.

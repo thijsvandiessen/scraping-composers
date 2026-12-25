@@ -7,9 +7,9 @@ before the persons are linked. ``refresh_derived`` runs them again afterwards,
 which gives the same rows.
 """
 
+from composer_build import Phases, timed
 from sqlalchemy.orm import Session
 
-from .build import Phases, timed
 from .concerts import derive_concerts
 from .recordings import derive_recordings
 
