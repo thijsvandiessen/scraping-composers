@@ -6,13 +6,13 @@ import uuid
 
 import pytest
 from composer_schema import SourceClaim
-from composer_warehouse.persons import training
 from composer_warehouse.persons.compare import SURNAME_ONLY
 from composer_warehouse.persons.corpus import PersonRecord, build_corpus, candidate_pairs
-from composer_warehouse.persons.evaluation import MATCH, NON_MATCH, LabelledPair, build_labels
 from composer_warehouse.persons.extract import parse_name
 from composer_warehouse.persons.match import person_comparisons
-from composer_warehouse.persons.training import (
+from composer_warehouse.persons.research import training
+from composer_warehouse.persons.research.evaluation import MATCH, NON_MATCH, LabelledPair, build_labels
+from composer_warehouse.persons.research.training import (
     NAME_ONLY,
     PRIOR_LEVELS,
     collect_patterns,

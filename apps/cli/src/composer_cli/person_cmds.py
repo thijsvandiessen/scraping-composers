@@ -14,15 +14,14 @@ from composer_warehouse.persons import (
     performer_names,
     reset_person_links,
 )
-from composer_warehouse.persons.evaluation import (
+from composer_warehouse.persons.match import PersonScorer, default_model
+from composer_warehouse.persons.research.evaluation import (
     LabelledPair,
     downsample,
-    legacy_score,
     model_scorer,
     write_dataset,
 )
-from composer_warehouse.persons.match import PersonScorer, default_model
-from composer_warehouse.persons.training import TrainingResult
+from composer_warehouse.persons.research.training import TrainingResult
 from sqlalchemy import select
 
 # How many rows of each label provenance the committed evaluation set keeps.
@@ -101,7 +100,7 @@ def cmd_performer_names(args: argparse.Namespace) -> int:
 
 def cmd_person_train(args: argparse.Namespace) -> int:
     """Refit the linkage model and regenerate the evaluation set."""
-    from composer_warehouse.persons.training import train
+    from composer_warehouse.persons.research.training import train
 
     engine = get_engine(args.database_url)
     session_factory = init_db(engine)
@@ -125,11 +124,11 @@ def cmd_person_train(args: argparse.Namespace) -> int:
 
 
 def _contested(result: TrainingResult) -> Callable[[LabelledPair], bool]:
-    """Rows either scorer rates as a possible link, and so must be kept whole.
+    """Rows the model rates as a possible link, and so must be kept whole.
 
     These are the only rows that can ever turn into a false positive; sampling
     them would make the precision estimate a coin flip. See
-    :func:`~composer_warehouse.persons.evaluation.downsample`.
+    :func:`~composer_warehouse.persons.research.evaluation.downsample`.
     """
     scorer = PersonScorer(result.model, result.corpus)
     scored = (model_scorer(scorer), model_scorer(scorer, with_years=False))
@@ -137,14 +136,14 @@ def _contested(result: TrainingResult) -> Callable[[LabelledPair], bool]:
     def contested(pair: LabelledPair) -> bool:
         # Every scorer person-eval reports on, so each one's false positives are
         # counted exactly rather than extrapolated from a sample.
-        return any(score(pair) >= 0.5 for score in scored) or legacy_score(pair) >= 0.70
+        return any(score(pair) >= 0.5 for score in scored)
 
     return contested
 
 
 def cmd_person_eval(args: argparse.Namespace) -> int:
-    """Score the model and the pre-#173 baseline against the labelled set."""
-    from composer_warehouse.persons.evaluation import evaluate, read_dataset, split
+    """Score the model, with and without the dates, against the labelled set."""
+    from composer_warehouse.persons.research.evaluation import evaluate, read_dataset, split
 
     pairs = read_dataset(Path(args.dataset))
     if not args.all:
@@ -154,13 +153,12 @@ def cmd_person_eval(args: argparse.Namespace) -> int:
     print(f"{len(pairs)} labelled pair(s) ({'full set' if args.all else 'held-out test split'})")
     scorer = PersonScorer(default_model())
     runs = (
-        ("fellegi-sunter", model_scorer(scorer), args.threshold),
-        ("fellegi-sunter (names only)", model_scorer(scorer, with_years=False), args.threshold),
-        ("legacy scorer (baseline)", legacy_score, 0.90),
+        ("fellegi-sunter", model_scorer(scorer)),
+        ("fellegi-sunter (names only)", model_scorer(scorer, with_years=False)),
     )
-    for name, score_fn, threshold in runs:
-        print(f"\n{name} @ {threshold}")
-        for provenance, metrics in sorted(evaluate(pairs, score_fn, threshold).items()):
+    for name, score_fn in runs:
+        print(f"\n{name} @ {args.threshold}")
+        for provenance, metrics in sorted(evaluate(pairs, score_fn, args.threshold).items()):
             print(
                 f"  {provenance:22s} precision={metrics.precision:.4f} recall={metrics.recall:.4f}"
                 f" f1={metrics.f1:.4f} fp={metrics.false_positive:.0f}"

@@ -27,8 +27,8 @@ The pipeline is four layers, each testable on its own:
     derives the cannot-links from authority ids — two Wikidata QIDs are two
     people unless corroboration says otherwise.
 
-``training`` fits the model offline, ``evaluation`` builds an automatically
-labelled holdout and measures any scorer against it. See ``MODEL.md`` for the
+The ``research`` subpackage fits and measures the model offline; nothing here
+imports it. See ``MODEL.md`` for the
 current parameters and their measured operating points.
 """
 
@@ -54,7 +54,6 @@ from .match import (
     score,
 )
 from .performing import performer_names
-from .training import train
 
 __all__ = [
     "AUTO_THRESHOLD",
@@ -95,6 +94,5 @@ __all__ = [
     "probability",
     "reset_person_links",
     "score",
-    "train",
     "year_level",
 ]

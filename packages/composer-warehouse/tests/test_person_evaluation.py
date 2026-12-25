@@ -1,16 +1,20 @@
 """Tests for the automatically labelled evaluation set and its metrics.
 
-The last test is the one that matters: it pins the shipped model's measured
-advantage over the pre-#173 scorer on the committed dataset, so a change that
-quietly makes matching worse fails CI instead of being argued about.
+The two floor tests are the ones that matter: they hold the shipped model to
+its measured quality on the committed dataset, so a change that quietly makes
+matching worse fails CI instead of being argued about.
 """
 
+import subprocess
+import sys
 import uuid
 from pathlib import Path
 
 import pytest
 from composer_warehouse.persons.corpus import PersonRecord
-from composer_warehouse.persons.evaluation import (
+from composer_warehouse.persons.extract import parse_name
+from composer_warehouse.persons.match import AUTO_THRESHOLD, PersonScorer, default_model
+from composer_warehouse.persons.research.evaluation import (
     MATCH,
     NON_MATCH,
     LabelledPair,
@@ -18,14 +22,11 @@ from composer_warehouse.persons.evaluation import (
     downsample,
     evaluate,
     label_pair,
-    legacy_score,
     model_scorer,
     read_dataset,
     split,
     write_dataset,
 )
-from composer_warehouse.persons.extract import parse_name
-from composer_warehouse.persons.match import AUTO_THRESHOLD, PersonScorer, default_model
 
 DATASET = Path(__file__).parent / "data" / "person_eval_pairs.jsonl.gz"
 
@@ -165,33 +166,39 @@ def test_the_committed_dataset_is_present_and_labelled_from_four_rules() -> None
     assert {p.label for p in pairs} == {MATCH, NON_MATCH}
 
 
-def test_the_model_beats_the_pre_173_scorer_on_precision_and_recall() -> None:
-    """The acceptance criterion of #173, as a test.
+def test_the_shipped_model_keeps_its_precision_and_recall() -> None:
+    """Measured on the held-out split only, against fixed floors.
 
-    Measured on the held-out split only. The baseline is the old scorer, bug
-    intact, at the threshold it actually shipped with.
+    The floors come from the scorer #173 replaced: it recalled 0.7928 of the
+    matches with 1,048 false positives, and the model has to recall at least as
+    many with under a fifth of the mistakes.
     """
     _, test = split(read_dataset(DATASET))
     scorer = PersonScorer(default_model())
 
     model = evaluate(test, model_scorer(scorer), AUTO_THRESHOLD)["overall"]
-    baseline = evaluate(test, legacy_score, 0.90)["overall"]
 
-    assert model.precision > baseline.precision
-    assert model.recall >= baseline.recall
     assert model.precision >= 0.95
-    # The old scorer's false positives were the whole complaint; most must go.
-    assert model.false_positive < baseline.false_positive / 5
+    assert model.recall >= 0.7928
+    assert model.false_positive < 210
 
 
-def test_the_name_comparison_alone_is_far_better_than_the_old_one() -> None:
+def test_the_name_comparison_alone_keeps_its_precision() -> None:
     """With the dates hidden, the labels are independent of everything the
-    scorer sees — the cleanest measure of the given-name defect itself."""
+    scorer sees, which is the cleanest measure of the name comparison itself."""
     _, test = split(read_dataset(DATASET))
     scorer = PersonScorer(default_model())
 
     model = evaluate(test, model_scorer(scorer, with_years=False), AUTO_THRESHOLD)["overall"]
-    baseline = evaluate(test, lambda p: legacy_score(p, with_years=False), 0.90)["overall"]
 
-    assert baseline.precision < 0.25  # the defect: most auto-links were wrong
     assert model.precision > 0.85
+
+
+def test_production_does_not_load_the_research_code() -> None:
+    """A fresh interpreter, because this one has imported it already."""
+    check = (
+        "import sys, composer_warehouse.persons, composer_warehouse.rebuild; "
+        "print([m for m in sys.modules if m.startswith('composer_warehouse.persons.research')])"
+    )
+    done = subprocess.run([sys.executable, "-c", check], capture_output=True, text=True, check=True)
+    assert done.stdout.strip() == "[]"

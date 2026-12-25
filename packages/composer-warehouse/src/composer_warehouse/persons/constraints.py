@@ -4,7 +4,7 @@ Wikidata QIDs and MusicBrainz ids are *authority* identifiers: two distinct
 ones are two distinct items, and usually two distinct people. The warehouse has
 had that evidence all along and the dedupe pass threw it away at decision time
 — it trains on ``distinct_musicbrainz`` as a negative label (see
-:mod:`evaluation`) and then let 862 canonical clusters span two or more QIDs
+:mod:`research.evaluation`) and then let 862 canonical clusters span two or more QIDs
 on the 2026-08-25 database.
 
 A distinct QID is strong evidence, not proof. Wikidata holds duplicate items,
@@ -43,7 +43,7 @@ MUSICBRAINZ = "musicbrainz"
 
 # Birth years this close agree: sources routinely disagree by a year, and a
 # corroborated duplicate should not turn on which of them was read first.
-# Deliberately its own constant rather than ``evaluation.YEAR_TOLERANCE`` —
+# Deliberately its own constant rather than ``research.evaluation.YEAR_TOLERANCE`` —
 # that one decides a training label, this one refuses a merge, and the two are
 # free to move apart.
 BIRTH_YEAR_TOLERANCE = 1

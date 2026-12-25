@@ -43,10 +43,11 @@ from composer_models.db import get_engine, init_db
 from composer_schema import SourceClaim
 from composer_warehouse.build import Phases
 from composer_warehouse.concerts import derive_concerts
-from composer_warehouse.persons import AUTO_THRESHOLD, training
-from composer_warehouse.persons.evaluation import read_dataset
+from composer_warehouse.persons import AUTO_THRESHOLD
 from composer_warehouse.persons.fellegi_sunter import LinkageModel
-from composer_warehouse.persons.training import sample_non_match_levels
+from composer_warehouse.persons.research import training
+from composer_warehouse.persons.research.evaluation import read_dataset
+from composer_warehouse.persons.research.training import sample_non_match_levels
 from composer_warehouse.testing import (
     FakeSource,
     ensemble,
@@ -517,15 +518,15 @@ def test_cmd_person_train_writes_no_dataset_unless_asked(tmp_path: Path) -> None
     assert sorted(p.name for p in tmp_path.iterdir()) == ["m.json", "test.db"]
 
 
-def test_cmd_person_eval_reports_the_model_against_the_baseline(
+def test_cmd_person_eval_reports_the_model_with_and_without_dates(
     capsys: pytest.CaptureFixture[str],
 ) -> None:
     dataset = REPO_ROOT / "packages/composer-warehouse/tests/data/person_eval_pairs.jsonl.gz"
     assert cmd_person_eval(_ns(dataset=str(dataset), threshold=AUTO_THRESHOLD, all=False)) == 0
     out = capsys.readouterr().out
     assert "held-out test split" in out
-    assert "fellegi-sunter" in out
-    assert "legacy scorer (baseline)" in out
+    assert f"fellegi-sunter @ {AUTO_THRESHOLD}" in out
+    assert f"fellegi-sunter (names only) @ {AUTO_THRESHOLD}" in out
 
 
 def test_cmd_person_review_lists_and_accepts(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:

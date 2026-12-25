@@ -17,6 +17,8 @@ given-name level in two.
 
 Held-out test split, 31,986 labelled pairs. "Names only" hides the birth and
 death years from the scorer but keeps the term-frequency adjustment.
+The pre-#173 rows are a record: that scorer is gone from the code (#288), and
+`tests/test_person_evaluation.py` holds the model to floors taken from them.
 
 | scorer | threshold | precision | recall | F1 | false positives |
 |---|---|---|---|---|---|
@@ -71,7 +73,7 @@ The fit says what intuition does: a bare surname, on its own, is no evidence
 for identity. What still moves such a pair is the surname's rarity
 (`tf_bits`) and any years.
 
-They are kept out of the prior's moment bound (`training.PRIOR_LEVELS`):
+They are kept out of the prior's moment bound (`research.training.PRIOR_LEVELS`):
 whether a record has given names at all is not distributed alike over random
 and blocked pairs, matches or not, so the prior is recovered from the four
 levels that compare two given-name sequences, exactly as before.

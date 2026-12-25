@@ -326,7 +326,7 @@ def _add_person_parsers(sub: _SubParsers) -> None:
     p_train.set_defaults(func=cmd_person_train)
 
     p_eval = sub.add_parser(
-        "person-eval", help="precision/recall for the linkage model and the pre-#173 baseline"
+        "person-eval", help="precision/recall for the linkage model, with and without the dates"
     )
     p_eval.add_argument("dataset", help="path to the labelled evaluation set (.jsonl.gz)")
     p_eval.add_argument(
