@@ -51,7 +51,7 @@ before opening a PR:
 
 ```
 for m in packages/composer-schema packages/composer-models packages/composer-http packages/composer-bronze \
-         packages/composer-scrapers packages/composer-warehouse packages/composer-gold packages/composer-graph packages/composer-config \
+         packages/composer-scrapers packages/composer-build packages/composer-warehouse packages/composer-gold packages/composer-graph packages/composer-config \
          apps/consumer-api apps/admin-api apps/cli apps/dashboard tests/e2e; do
   uv run --directory "$m" pytest --rootdir . -q
 done
@@ -97,7 +97,7 @@ them. Check its table by eye when adding a source.
 
 ## Postgres-backed tests
 
-Five members (`composer-models`, `composer-warehouse`, `composer-gold`,
+Six members (`composer-models`, `composer-build`, `composer-warehouse`, `composer-gold`,
 `admin-api`, `consumer-api`) have tests that need a real Postgres; CI runs them
 in a separate `test-postgres` job. They **skip silently** when
 `COMPOSER_TEST_POSTGRES_URL` is unset, so the matrix above passes without
@@ -107,7 +107,7 @@ set it:
 ```
 docker compose up -d postgres
 export COMPOSER_TEST_POSTGRES_URL=postgresql+psycopg://composers:composers@localhost:5433/composers
-for m in packages/composer-models packages/composer-warehouse packages/composer-gold \
+for m in packages/composer-models packages/composer-build packages/composer-warehouse packages/composer-gold \
          apps/admin-api apps/consumer-api; do
   uv run --directory "$m" pytest --rootdir . -q
 done

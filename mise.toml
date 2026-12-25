@@ -106,6 +106,7 @@ packages/composer-models|--cov=composer_models --cov-fail-under=86
 packages/composer-http|--cov=composer_http --cov-fail-under=91
 packages/composer-bronze|--cov=composer_bronze --cov-fail-under=96
 packages/composer-scrapers|--cov=composer_scrapers --cov-fail-under=93
+packages/composer-build|--cov=composer_build --cov-fail-under=64
 packages/composer-warehouse|--cov=composer_warehouse --cov-fail-under=93
 packages/composer-gold|--cov=composer_gold --cov-fail-under=94
 packages/composer-graph|--cov=composer_graph --cov-fail-under=67
@@ -138,7 +139,7 @@ run = '''
 set -uo pipefail
 docker compose up -d --wait postgres || exit 1
 failed=""
-for m in packages/composer-models packages/composer-warehouse packages/composer-gold apps/admin-api apps/consumer-api; do
+for m in packages/composer-models packages/composer-build packages/composer-warehouse packages/composer-gold apps/admin-api apps/consumer-api; do
   echo "=== $m"
   uv run --directory "$m" pytest --rootdir . -q || failed="$failed $m"
 done

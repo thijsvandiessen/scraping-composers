@@ -11,6 +11,7 @@ import sys
 from pathlib import Path
 
 import pytest
+from composer_build import Phases
 from composer_cli import _log_level, main
 from composer_cli.export_cmds import cmd_export_kumu
 from composer_cli.genre_cmds import cmd_genres, cmd_link_genres
@@ -41,7 +42,6 @@ from composer_cli.work_cmds import cmd_rematch, cmd_review, cmd_work_identity, c
 from composer_models import Concert, Entity, EntityRecord, PersonMatch, RawWorkMention, Work, WorkIdentifier
 from composer_models.db import get_engine, init_db
 from composer_schema import SourceClaim
-from composer_warehouse.build import Phases
 from composer_warehouse.concerts import derive_concerts
 from composer_warehouse.persons import AUTO_THRESHOLD
 from composer_warehouse.persons.fellegi_sunter import LinkageModel

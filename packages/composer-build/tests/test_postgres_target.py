@@ -8,14 +8,11 @@ from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 
 import pytest
+from composer_build import BuildTarget, Phases, build_target, postgres, run_build, schema_read_lock
 from composer_config import settings
 from composer_models.db import get_engine
 from composer_models.testing import pg_url as pg_url
 from composer_models.testing import requires_postgres
-from composer_warehouse import postgres
-from composer_warehouse.build import Phases, build_target, run_build
-from composer_warehouse.postgres import schema_read_lock
-from composer_warehouse.rebuild import silver_target
 from sqlalchemy import Engine, make_url, text
 
 pytestmark = requires_postgres
@@ -24,6 +21,11 @@ pytestmark = requires_postgres
 @dataclass(frozen=True)
 class _Stats:
     rows: int = 0
+
+
+def _silver(url: str) -> BuildTarget:
+    """The swap target ``rebuild-silver`` uses."""
+    return build_target(url, settings.silver_schema)
 
 
 def _write(engine: Engine, value: str) -> None:
@@ -66,15 +68,15 @@ def _build_writing(value: str):
 def test_first_build_on_an_empty_database(pg_url: str) -> None:
     # Nothing to demote yet: commit() must not try to rename a schema that
     # isn't there.
-    stats = run_build(silver_target(pg_url), _build_writing("first"))
+    stats = run_build(_silver(pg_url), _build_writing("first"))
 
     assert stats == _Stats(rows=1)
     assert _live_marker(pg_url) == "first"
 
 
 def test_swap_replaces_the_live_schema(pg_url: str) -> None:
-    run_build(silver_target(pg_url), _build_writing("old"))
-    run_build(silver_target(pg_url), _build_writing("new"))
+    run_build(_silver(pg_url), _build_writing("old"))
+    run_build(_silver(pg_url), _build_writing("new"))
 
     assert _live_marker(pg_url) == "new"
     # The demoted copy is cleaned up rather than accumulating.
@@ -82,13 +84,13 @@ def test_swap_replaces_the_live_schema(pg_url: str) -> None:
 
 
 def test_failed_build_leaves_the_live_schema_untouched(pg_url: str) -> None:
-    run_build(silver_target(pg_url), _build_writing("good"))
+    run_build(_silver(pg_url), _build_writing("good"))
 
     def failing(engine: Engine) -> _Stats:
         _write(engine, "half-built")
         raise RuntimeError("boom")
 
-    target = silver_target(pg_url)
+    target = _silver(pg_url)
     with pytest.raises(RuntimeError, match="boom"):
         run_build(target, failing)
 
@@ -111,7 +113,7 @@ def test_readers_survive_the_swap(pg_url: str) -> None:
     branch in consumer-api provides for SQLite, where the swap replaces the
     file under an already-open handle; Postgres needs no such workaround.
     """
-    run_build(silver_target(pg_url), _build_writing("before"))
+    run_build(_silver(pg_url), _build_writing("before"))
 
     reader = get_engine(pg_url)
     try:
@@ -121,7 +123,7 @@ def test_readers_survive_the_swap(pg_url: str) -> None:
             for _ in range(10):
                 assert conn.scalar(text("SELECT value FROM marker")) == "before"
 
-            run_build(silver_target(pg_url), _build_writing("after"))
+            run_build(_silver(pg_url), _build_writing("after"))
 
             conn.rollback()  # end the snapshot the reader has been holding
             assert conn.scalar(text("SELECT value FROM marker")) == "after"
@@ -132,10 +134,10 @@ def test_readers_survive_the_swap(pg_url: str) -> None:
 def test_manifest_survives_the_schema_it_describes(pg_url: str) -> None:
     # The manifest lives in composer_meta, outside everything the swap touches,
     # so it cannot be destroyed by the build it is recording.
-    run_build(silver_target(pg_url), _build_writing("one"))
-    run_build(silver_target(pg_url), _build_writing("two"))
+    run_build(_silver(pg_url), _build_writing("one"))
+    run_build(_silver(pg_url), _build_writing("two"))
 
-    manifest = silver_target(pg_url).read_manifest()
+    manifest = _silver(pg_url).read_manifest()
     assert manifest is not None
     assert manifest.status == "completed"
     assert manifest.stats == {"rows": 1}
@@ -154,7 +156,7 @@ def test_builds_starting_together_on_a_fresh_server_share_one_manifest_table(
     start = threading.Barrier(workers)
 
     def read() -> None:
-        target = silver_target(pg_url)
+        target = _silver(pg_url)
         start.wait()
         assert target.read_manifest() is None
 
@@ -170,16 +172,16 @@ def test_builds_starting_together_on_a_fresh_server_share_one_manifest_table(
 
 
 def test_concurrent_rebuild_is_rejected(pg_url: str) -> None:
-    first = silver_target(pg_url)
+    first = _silver(pg_url)
     first.begin()
     try:
         with pytest.raises(RuntimeError, match="already in progress"):
-            silver_target(pg_url).begin()
+            _silver(pg_url).begin()
     finally:
         first.abort()
 
     # Once the first build releases the lock, a new one can start.
-    second = silver_target(pg_url)
+    second = _silver(pg_url)
     second.begin()
     second.abort()
 
@@ -187,20 +189,20 @@ def test_concurrent_rebuild_is_rejected(pg_url: str) -> None:
 def test_a_reader_lock_holds_off_a_rebuild_of_that_schema_only(pg_url: str) -> None:
     with schema_read_lock(make_url(pg_url), settings.silver_schema):
         with pytest.raises(RuntimeError, match="already in progress"):
-            silver_target(pg_url).begin()
+            _silver(pg_url).begin()
         # Locks are per schema: gold on the same server builds regardless.
         other = build_target(pg_url, settings.gold_schema)
         other.begin()
         other.abort()
 
     # Released with the block: the rebuild can start now.
-    rebuild = silver_target(pg_url)
+    rebuild = _silver(pg_url)
     rebuild.begin()
     rebuild.abort()
 
 
 def test_a_running_rebuild_refuses_a_reader(pg_url: str) -> None:
-    rebuild = silver_target(pg_url)
+    rebuild = _silver(pg_url)
     rebuild.begin()
     try:
         with pytest.raises(RuntimeError, match="being rebuilt"):
@@ -211,13 +213,13 @@ def test_a_running_rebuild_refuses_a_reader(pg_url: str) -> None:
 
 
 def test_exists_reports_a_built_database_not_a_bare_schema(pg_url: str) -> None:
-    target = silver_target(pg_url)
+    target = _silver(pg_url)
     assert target.exists() is False
 
-    run_build(silver_target(pg_url), lambda engine: _Stats(rows=0))
+    run_build(_silver(pg_url), lambda engine: _Stats(rows=0))
     # The schema exists now but holds no silver tables, which is not a
     # database anyone can read.
-    assert silver_target(pg_url).exists() is False
+    assert _silver(pg_url).exists() is False
 
 
 def test_manifest_phases_round_trip(pg_url: str) -> None:
@@ -227,8 +229,8 @@ def test_manifest_phases_round_trip(pg_url: str) -> None:
         with phases.phase("write"):
             return _build_writing("timed")(engine)
 
-    run_build(silver_target(pg_url), build, phases)
+    run_build(_silver(pg_url), build, phases)
 
-    manifest = silver_target(pg_url).read_manifest()
+    manifest = _silver(pg_url).read_manifest()
     assert manifest is not None
     assert list(manifest.phases) == ["write", "swap"]

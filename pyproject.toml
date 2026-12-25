@@ -10,6 +10,7 @@ composer-models = { workspace = true }
 composer-http = { workspace = true }
 composer-bronze = { workspace = true }
 composer-scrapers = { workspace = true }
+composer-build = { workspace = true }
 composer-warehouse = { workspace = true }
 composer-gold = { workspace = true }
 composer-graph = { workspace = true }
@@ -86,6 +87,8 @@ extraPaths = [
     "packages/composer-bronze/tests",
     "packages/composer-scrapers/src",
     "packages/composer-scrapers/tests",
+    "packages/composer-build/src",
+    "packages/composer-build/tests",
     "packages/composer-warehouse/src",
     "packages/composer-warehouse/tests",
     "packages/composer-gold/src",
@@ -173,6 +176,16 @@ reportUnusedFunction = false
 
 [[tool.pyright.executionEnvironments]]
 root = "packages/composer-scrapers/tests"
+reportUnknownMemberType = false
+reportUnknownVariableType = false
+reportUnknownArgumentType = false
+reportUnknownParameterType = false
+reportUnknownLambdaType = false
+reportPrivateUsage = false
+reportUnusedFunction = false
+
+[[tool.pyright.executionEnvironments]]
+root = "packages/composer-build/tests"
 reportUnknownMemberType = false
 reportUnknownVariableType = false
 reportUnknownArgumentType = false

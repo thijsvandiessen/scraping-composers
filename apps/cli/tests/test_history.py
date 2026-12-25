@@ -8,9 +8,9 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+from composer_build import BuildManifest, write_build_manifest
 from composer_cli.history import cmd_history, read_history, run_recorded
 from composer_config import settings
-from composer_warehouse.build import BuildManifest, write_build_manifest
 
 
 def _history() -> list[dict[str, Any]]:

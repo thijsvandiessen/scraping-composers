@@ -6,10 +6,10 @@ from pathlib import Path
 from composer_bronze.bucket import LocalBucket, all_document_run_ids
 from composer_bronze.compact import CompactionResult, compact_bucket, compact_source
 from composer_bronze.scraper import Scraper, iter_all_from_bucket, iter_from_bucket
+from composer_build import Phases
 from composer_gold import PromoteConfig, Rule1Config, gold_target, promote
 from composer_models.db import get_engine, init_db
 from composer_scrapers import REGISTRY, source_base_url
-from composer_warehouse.build import Phases
 from composer_warehouse.concerts import derive_concerts
 from composer_warehouse.derived import refresh_derived
 from composer_warehouse.ensembles import anchor_ensembles

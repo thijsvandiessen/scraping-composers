@@ -5,6 +5,7 @@ description = "Warehouse (silver) tier: ingestion and person/work matching over 
 requires-python = ">=3.12"
 dependencies = [
     "composer-bronze",
+    "composer-build",
     "composer-config",
     "composer-models",
     "composer-schema",

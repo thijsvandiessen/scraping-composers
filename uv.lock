@@ -6,6 +6,7 @@ requires-python = ">=3.12"
 members = [
     "composer-admin-api",
     "composer-bronze",
+    "composer-build",
     "composer-cli",
     "composer-config",
     "composer-consumer-api",
@@ -253,6 +254,7 @@ version = "0.1.0"
 source = { editable = "apps/admin-api" }
 dependencies = [
     { name = "composer-bronze" },
+    { name = "composer-build" },
     { name = "composer-config" },
     { name = "composer-gold" },
     { name = "composer-models" },
@@ -266,6 +268,7 @@ dependencies = [
 [package.metadata]
 requires-dist = [
     { name = "composer-bronze", editable = "packages/composer-bronze" },
+    { name = "composer-build", editable = "packages/composer-build" },
     { name = "composer-config", editable = "packages/composer-config" },
     { name = "composer-gold", editable = "packages/composer-gold" },
     { name = "composer-models", editable = "packages/composer-models" },
@@ -292,11 +295,27 @@ requires-dist = [
 ]
 
 [[package]]
+name = "composer-build"
+version = "0.1.0"
+source = { editable = "packages/composer-build" }
+dependencies = [
+    { name = "composer-models" },
+    { name = "sqlalchemy" },
+]
+
+[package.metadata]
+requires-dist = [
+    { name = "composer-models", editable = "packages/composer-models" },
+    { name = "sqlalchemy", specifier = ">=2.1.10" },
+]
+
+[[package]]
 name = "composer-cli"
 version = "0.1.0"
 source = { editable = "apps/cli" }
 dependencies = [
     { name = "composer-bronze" },
+    { name = "composer-build" },
     { name = "composer-config" },
     { name = "composer-gold" },
     { name = "composer-graph" },
@@ -310,6 +329,7 @@ dependencies = [
 [package.metadata]
 requires-dist = [
     { name = "composer-bronze", editable = "packages/composer-bronze" },
+    { name = "composer-build", editable = "packages/composer-build" },
     { name = "composer-config", editable = "packages/composer-config" },
     { name = "composer-gold", editable = "packages/composer-gold" },
     { name = "composer-graph", editable = "packages/composer-graph" },
@@ -399,6 +419,7 @@ name = "composer-gold"
 version = "0.1.0"
 source = { editable = "packages/composer-gold" }
 dependencies = [
+    { name = "composer-build" },
     { name = "composer-config" },
     { name = "composer-models" },
     { name = "composer-warehouse" },
@@ -407,6 +428,7 @@ dependencies = [
 
 [package.metadata]
 requires-dist = [
+    { name = "composer-build", editable = "packages/composer-build" },
     { name = "composer-config", editable = "packages/composer-config" },
     { name = "composer-models", editable = "packages/composer-models" },
     { name = "composer-warehouse", editable = "packages/composer-warehouse" },
@@ -520,6 +542,7 @@ version = "0.1.0"
 source = { editable = "packages/composer-warehouse" }
 dependencies = [
     { name = "composer-bronze" },
+    { name = "composer-build" },
     { name = "composer-config" },
     { name = "composer-models" },
     { name = "composer-schema" },
@@ -535,6 +558,7 @@ testing = [
 [package.metadata]
 requires-dist = [
     { name = "composer-bronze", editable = "packages/composer-bronze" },
+    { name = "composer-build", editable = "packages/composer-build" },
     { name = "composer-config", editable = "packages/composer-config" },
     { name = "composer-models", editable = "packages/composer-models" },
     { name = "composer-schema", editable = "packages/composer-schema" },
