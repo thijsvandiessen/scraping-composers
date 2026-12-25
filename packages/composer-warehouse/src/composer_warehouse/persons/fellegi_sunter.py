@@ -39,7 +39,7 @@ draws). The Bayes factor is therefore 1/p_v: rarity *is* the evidence. See
 :class:`TermFrequencyTable` for how that is folded in without double-counting.
 
 Parameters come from :func:`fit_supervised`, counting levels over the
-automatically labelled pairs :mod:`evaluation` derives from external evidence
+automatically labelled pairs :mod:`research.evaluation` derives from external evidence
 (MusicBrainz ids, curated aliases, multi-source dates). The prior is estimated
 separately and without labels by :func:`estimate_prior_by_moments`.
 

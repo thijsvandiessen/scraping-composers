@@ -251,7 +251,7 @@ def alias_identity(a: PersonRecord, b: PersonRecord) -> bool:
     differently.
 
     Wikidata's own alias curation, which is why it serves two callers: it
-    labels a match for :mod:`evaluation`, and it is half of what discharges an
+    labels a match for :mod:`research.evaluation`, and it is half of what discharges an
     authority-id cannot-link in :mod:`constraints`.
 
     Pairs whose names differ only in word order are excluded along with exactly
