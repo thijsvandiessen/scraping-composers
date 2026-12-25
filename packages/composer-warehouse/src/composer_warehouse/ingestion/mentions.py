@@ -133,10 +133,10 @@ def apply_premiere(state: IngestState, work_id: uuid.UUID, raw: dict[str, Any]) 
     state.caches.work_premieres[work_id] = date
 
 
-def ingest_mention(state: IngestState, mention: WorkMentionDocument) -> tuple[int, str]:
+def ingest_mention(state: IngestState, mention: WorkMentionDocument) -> None:
     """Resolve one work mention to a canonical work (match/review/create), store
-    the mention with the decision, and save its title as an alias. Returns the
-    new mention's (id, content hash)."""
+    the mention with the decision, and save its title as an alias. The row is written
+    with its batch (see :meth:`IngestState.settle`)."""
     session = state.session
     composer_id: uuid.UUID | None = None
     if mention.composer and not is_placeholder_person(mention.composer):
@@ -163,11 +163,12 @@ def ingest_mention(state: IngestState, mention: WorkMentionDocument) -> tuple[in
         last_run_id=state.run.id,
     )
     session.add(mention_row)
-    session.flush()
+    state.unflushed_mentions[mention.id] = (
+        mention_row,
+        content_hash(mention.title, mention.composer, raw_json),
+    )
 
     if matched_work_id is not None:
         add_work_title_alias(state, matched_work_id, mention.title, features)
         add_work_identifiers(state, composer_id, matched_work_id, features)
         apply_premiere(state, matched_work_id, mention.raw)
-
-    return mention_row.id, content_hash(mention.title, mention.composer, raw_json)

@@ -143,10 +143,34 @@ class IngestState:
     existing_work_identifiers: set[tuple[uuid.UUID, str, str]] = field(
         default_factory=set[tuple[uuid.UUID, str, str]]
     )
+    # external_id -> (row, content hash) for the rows this batch added, which
+    # have no id until they are flushed (see :meth:`settle`)
+    unflushed_records: dict[str, tuple[EntityRecord, str]] = field(
+        default_factory=dict[str, tuple[EntityRecord, str]]
+    )
+    unflushed_mentions: dict[str, tuple[RawWorkMention, str]] = field(
+        default_factory=dict[str, tuple[RawWorkMention, str]]
+    )
     seen: int = 0
     new: int = 0
     seen_entity_ids: set[uuid.UUID] = field(default_factory=set[uuid.UUID])
     edited_entity_ids: set[uuid.UUID] = field(default_factory=set[uuid.UUID])
+
+    def settle(self) -> None:
+        """Write the rows added since the last call in one go, and know them by
+        the ids that gives them.
+
+        Flushing every new row on its own to learn its id was up to 30% of a
+        load (#386). Only a batch's worth of rows is held, as they carry their
+        raw payload.
+        """
+        self.session.flush()
+        for external_id, (record, fingerprint) in self.unflushed_records.items():
+            self.existing_records[external_id] = (record.id, record.entity_id, fingerprint)
+        for external_id, (mention, fingerprint) in self.unflushed_mentions.items():
+            self.existing_mentions[external_id] = (mention.id, fingerprint)
+        self.unflushed_records.clear()
+        self.unflushed_mentions.clear()
 
 
 def load_state(

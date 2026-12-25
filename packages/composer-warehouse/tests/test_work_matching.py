@@ -3,7 +3,6 @@
 import random
 import uuid
 from dataclasses import replace
-from difflib import SequenceMatcher
 
 import pytest
 from composer_warehouse.works import match
@@ -16,6 +15,7 @@ from composer_warehouse.works.match import (
     resolve,
     score,
 )
+from cydifflib import SequenceMatcher
 
 
 def _candidate(title: str) -> Candidate:
@@ -228,7 +228,7 @@ def test_best_match_compares_few_titles_against_a_large_catalogue(monkeypatch: p
     # of them made re-ingesting the Vienna Philharmonic take 44 minutes (#366).
     compared: list[str] = []
 
-    def counting(junk: None, a: str, b: str) -> SequenceMatcher[str]:
+    def counting(junk: None, a: str, b: str) -> SequenceMatcher:
         compared.append(b)
         return SequenceMatcher(junk, a, b)
 

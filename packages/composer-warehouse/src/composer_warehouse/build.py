@@ -28,7 +28,8 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any, ClassVar, Protocol, TypeVar
 
-from sqlalchemy import Engine, create_engine, make_url
+from sqlalchemy import Engine, create_engine, event, make_url
+from sqlalchemy.engine.interfaces import DBAPIConnection
 
 log = logging.getLogger(__name__)
 
@@ -162,6 +163,26 @@ class BuildTarget(Protocol):
         ...
 
 
+#: How a staging file is written. Nobody reads it before the swap and a crashed
+#: build is thrown away, so it needs no protection against power loss while it
+#: is being built; :meth:`SqliteFileTarget.commit` syncs the finished file once.
+#: The cache (in KiB) keeps the random-order UUID indexes of a multi-GB build in
+#: memory instead of re-reading their pages.
+_STAGING_PRAGMAS = ("synchronous = OFF", "journal_mode = MEMORY", "cache_size = -512000")
+
+
+def _use_staging_pragmas(connection: DBAPIConnection, _record: object) -> None:
+    cursor = connection.cursor()
+    for pragma in _STAGING_PRAGMAS:
+        cursor.execute(f"PRAGMA {pragma}")
+    cursor.close()
+
+
+def _sync_to_disk(path: Path) -> None:
+    with path.open("rb+") as file:
+        os.fsync(file.fileno())
+
+
 @dataclass
 class SqliteFileTarget:
     """A SQLite file swapped in with :func:`os.replace`."""
@@ -191,10 +212,12 @@ class SqliteFileTarget:
     def begin(self) -> Engine:
         self._tmp.unlink(missing_ok=True)
         self._engine = create_engine(f"sqlite:///{self._tmp}")
+        event.listen(self._engine, "connect", _use_staging_pragmas)
         return self._engine
 
     def commit(self) -> None:
         self._dispose()
+        _sync_to_disk(self._tmp)
         os.replace(self._tmp, self.path)
 
     def abort(self) -> None:

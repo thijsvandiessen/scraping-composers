@@ -1,5 +1,6 @@
 """Tests for the shared atomic-swap build helper."""
 
+import os
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -55,6 +56,38 @@ def test_run_build_swaps_result_in_and_writes_manifest(tmp_path: Path) -> None:
     assert manifest.status == "completed"
     assert manifest.finished_at is not None
     assert manifest.stats == {"rows": 3}
+
+
+def test_run_build_syncs_the_staging_file_before_the_swap(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The staging file is built without syncs, so it must reach the disk whole
+    before it replaces the live database."""
+    db_path = tmp_path / "out.db"
+    steps: list[str] = []
+    fsync, swap = os.fsync, os.replace
+
+    def recording_fsync(fd: int) -> None:
+        steps.append("sync")
+        fsync(fd)
+
+    def recording_swap(source: Path, target: Path) -> None:
+        steps.append("swap")
+        swap(source, target)
+
+    monkeypatch.setattr(os, "fsync", recording_fsync)
+    monkeypatch.setattr(os, "replace", recording_swap)
+
+    def build(engine: Engine) -> _Stats:
+        with engine.connect() as conn:
+            assert conn.execute(text("PRAGMA synchronous")).scalar() == 0
+        _write(engine, "built")
+        return _Stats(rows=1)
+
+    run_build(SqliteFileTarget(db_path), build)
+
+    assert steps == ["sync", "swap"]
+    assert _read(db_path) == "built"
 
 
 def test_run_build_failure_keeps_previous_database(tmp_path: Path) -> None:

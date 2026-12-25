@@ -130,3 +130,5 @@ class RejectedClaim(Base):
     source_id: Mapped[int] = mapped_column(ForeignKey("sources.id"))
     record_id: Mapped[int | None] = mapped_column(ForeignKey("entity_records.id"))
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+    record: Mapped[EntityRecord | None] = relationship()
