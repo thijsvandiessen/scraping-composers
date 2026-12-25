@@ -396,8 +396,9 @@ def snapshot(session: Session, *, arrival: bool = True) -> dict[str, list[Row]]:
 
 
 # ingest_runs is provenance; entity_connections is the graph snapshot that
-# export-neo4j writes, never part of a silver build.
-_NOT_CONTENT = {"ingest_runs", "entity_connections"}
+# export-neo4j writes, never part of a silver build; derived_state fingerprints a
+# build by its run times.
+_NOT_CONTENT = {"ingest_runs", "entity_connections", "derived_state"}
 
 
 def test_snapshot_covers_every_silver_table() -> None:

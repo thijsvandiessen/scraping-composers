@@ -64,7 +64,8 @@ fetches every namesake of the people credited, famous ones included.
 Silver is never modified by promotion, so it is repeatable at any time. Status,
 stats and per-phase seconds land in `gold.db.manifest.json` (on Postgres, a row
 in `composer_meta.build_manifest`). The phases are the `refresh_derived` passes
-every caller runs first (`derived.<pass>`), then `select_persons`,
+every caller runs first (`derived.<pass>`, or only `derived.check` when silver is
+unchanged since they last ran), then `select_persons`,
 `select_ensembles`, the `copy.*` steps, `analyze` (Postgres only) and the
 `swap`. Concert and recording tables are derived in
 silver ([`composer-warehouse`](../composer-warehouse/README.md#concerts-and-recordings))

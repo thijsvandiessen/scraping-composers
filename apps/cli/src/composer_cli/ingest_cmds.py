@@ -11,7 +11,7 @@ from composer_gold import PromoteConfig, Rule1Config, gold_target, promote
 from composer_models.db import get_engine, init_db
 from composer_scrapers import REGISTRY, source_base_url
 from composer_warehouse.concerts import derive_concerts
-from composer_warehouse.derived import refresh_derived
+from composer_warehouse.derived import refresh_stale_derived
 from composer_warehouse.ensembles import anchor_ensembles
 from composer_warehouse.ingestion import ingest_documents
 from composer_warehouse.rebuild import rebuild_silver
@@ -136,10 +136,10 @@ def cmd_promote(args: argparse.Namespace) -> int:
     with session_factory() as session:
         try:
             # Place, genre and work links, ensemble anchors, concerts and recordings are silver-derived
-            # state the gold build reads; refresh them first so promote-after-load
+            # state the gold build reads; refresh them first if silver changed, so promote-after-load
             # never publishes stale derivations.
             phases = Phases()
-            refresh_derived(session, phases=phases)
+            refresh_stale_derived(session, phases=phases)
             config = PromoteConfig(
                 rule1=Rule1Config.from_json(args.rule1_config),
                 min_referrers=args.min_referrers,
