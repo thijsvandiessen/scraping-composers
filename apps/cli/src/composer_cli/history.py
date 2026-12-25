@@ -27,9 +27,9 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
+from composer_build import BuildManifest
 from composer_config import settings
 from composer_gold import gold_target
-from composer_warehouse.build import BuildManifest
 from composer_warehouse.rebuild import silver_target
 
 log = logging.getLogger(__name__)

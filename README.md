@@ -124,6 +124,7 @@ the tiers below them.
 | [`composer-http`](packages/composer-http/README.md) | polite, retrying HTTP, the `SourceSession`, and the page mirror |
 | [`composer-bronze`](packages/composer-bronze/README.md) | the raw NDJSON bucket and the fetch workflow |
 | [`composer-scrapers`](packages/composer-scrapers/README.md) | the per-source adapters and `REGISTRY` |
+| [`composer-build`](packages/composer-build/README.md) | atomic database builds: staging, swap, manifest and phase timings, for silver and gold |
 | [`composer-warehouse`](packages/composer-warehouse/README.md) | silver: ingest, work matching, person dedupe, concerts and recordings, `rebuild-silver` |
 | [`composer-gold`](packages/composer-gold/README.md) | promotion into gold, and the Kumu export |
 | [`composer-graph`](packages/composer-graph/README.md) | loading gold into Neo4j |

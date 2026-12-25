@@ -3,9 +3,9 @@
 from collections.abc import Callable
 
 import pytest
+from composer_build import Phases
 from composer_models import DerivedState, Entity, IngestRun, PersonMatch, RawWorkMention, Source
 from composer_warehouse import derived, freshness
-from composer_warehouse.build import Phases
 from composer_warehouse.derived import refresh_derived, refresh_stale_derived
 from composer_warehouse.testing import FakeSource, ingest_source, perf_mention, person
 from sqlalchemy import select

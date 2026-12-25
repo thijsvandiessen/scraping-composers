@@ -112,6 +112,7 @@ jobs:
           - { member: packages/composer-http,      cov: "--cov=composer_http --cov-fail-under=91" }
           - { member: packages/composer-bronze,    cov: "--cov=composer_bronze --cov-fail-under=96" }
           - { member: packages/composer-scrapers,  cov: "--cov=composer_scrapers --cov-fail-under=93" }
+          - { member: packages/composer-build,     cov: "--cov=composer_build --cov-fail-under=64" }
           - { member: packages/composer-warehouse, cov: "--cov=composer_warehouse --cov-fail-under=93" }
           - { member: packages/composer-gold,      cov: "--cov=composer_gold --cov-fail-under=94" }
           - { member: packages/composer-graph,     cov: "--cov=composer_graph --cov-fail-under=67" }
@@ -138,12 +139,13 @@ jobs:
       fail-fast: false
       matrix:
         # Only the members with a Postgres-specific surface: the schema and its
-        # migrations, the silver and gold schema swaps, the admin API that
+        # migrations, the schema swap and its use by silver and gold, the admin API that
         # reports on them, and the consumer API served from a Postgres gold.
         # Everything else is dialect-agnostic and covered by the matrix above,
         # which runs on SQLite.
         include:
           - { member: packages/composer-models,    cov: "--cov=composer_models" }
+          - { member: packages/composer-build,     cov: "--cov=composer_build" }
           - { member: packages/composer-warehouse, cov: "--cov=composer_warehouse" }
           - { member: packages/composer-gold,      cov: "--cov=composer_gold" }
           - { member: apps/admin-api,              cov: "--cov=composer_admin" }

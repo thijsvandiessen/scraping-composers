@@ -30,7 +30,7 @@ database first and re-applied after the replay:
   it.
 
 The swap is atomic on both backends: a file replace on SQLite, a schema
-rename on Postgres (see :mod:`composer_warehouse.postgres`).
+rename on Postgres (see :mod:`composer_build.postgres`).
 """
 
 from __future__ import annotations
@@ -42,13 +42,13 @@ from dataclasses import dataclass
 
 from composer_bronze.bucket import Bucket, all_document_run_ids
 from composer_bronze.scraper import iter_all_from_bucket
+from composer_build import BuildTarget, Phases, build_target, run_build
 from composer_models import Base, Entity, PersonMatch, RawWorkMention, Source, Work
 from composer_models.alembic_support import stamp_head
 from composer_models.db import get_engine, init_db
 from sqlalchemy import Engine, inspect, select
 from sqlalchemy.orm import Session
 
-from .build import BuildTarget, Phases, build_target, run_build
 from .credits import derive_credits
 from .derived import refresh_derived
 from .ingestion import ingest_documents, load_caches, new_work
@@ -106,7 +106,7 @@ class WorkDecision:
 def silver_target(database_url: str | None = None) -> BuildTarget:
     """The swap target for the silver database at ``database_url``.
 
-    See :func:`~composer_warehouse.build.build_target`; on Postgres the swapped
+    See :func:`~composer_build.build.build_target`; on Postgres the swapped
     schema is ``settings.silver_schema``.
     """
     from composer_config import settings
