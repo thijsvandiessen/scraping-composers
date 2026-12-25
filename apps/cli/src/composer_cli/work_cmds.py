@@ -140,9 +140,7 @@ def cmd_rematch(args: argparse.Namespace) -> int:
             select(RawWorkMention).where(RawWorkMention.match_status.in_(["unmatched", "needs_review"]))
         ).all()
         for mention in pending:
-            features = mention_features(
-                mention.source.name, mention.raw_title, mention.raw_composer, json.loads(mention.raw)
-            )
+            features = mention_features(mention.raw_title, mention.raw_composer, json.loads(mention.raw))
             composer_candidates = candidates.of(mention.composer_entity_id)
             result = resolve(features, composer_candidates)
             if result.status == "created":
