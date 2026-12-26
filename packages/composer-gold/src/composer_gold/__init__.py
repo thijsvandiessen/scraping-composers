@@ -16,8 +16,6 @@ consumers want:
 for mapping the performer/composer network visually.
 """
 
-from composer_config import settings
-
 from ._rule1_config import DEFAULT_RULE1_CONFIG_PATH, EnsembleRule1Config, PersonRule1Config, Rule1Config
 from .kumu import (
     DEFAULT_PERFORMER_LIMIT,
@@ -28,28 +26,18 @@ from .kumu import (
     export_kumu,
 )
 from .promote import (
-    GoldManifest,
     PromoteConfig,
     PromoteStats,
-    gold_engine,
-    gold_target,
     promote,
-    read_gold_manifest,
 )
 from .queries import entity_sources, literal_claims, object_claims
 
-# Rule 3 threshold: keep entities referenced by at least this many distinct kept
-# persons. Defaults to 1, i.e. keep anything referenced at all.
-DEFAULT_MIN_REFERRERS: int = settings.gold_min_referrers
-
 __all__ = [
-    "DEFAULT_MIN_REFERRERS",
     "DEFAULT_PERFORMER_LIMIT",
     "DEFAULT_RULE1_CONFIG_PATH",
     "Blueprint",
     "EnsembleRule1Config",
     "ExportStats",
-    "GoldManifest",
     "KumuConfig",
     "PersonRule1Config",
     "PromoteConfig",
@@ -58,10 +46,7 @@ __all__ = [
     "build_blueprint",
     "entity_sources",
     "export_kumu",
-    "gold_engine",
-    "gold_target",
     "literal_claims",
     "object_claims",
     "promote",
-    "read_gold_manifest",
 ]

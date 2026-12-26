@@ -4,7 +4,7 @@ import uuid
 from dataclasses import dataclass
 
 from composer_models import Entity, RawWorkMention, Source, Work, WorkIdentifier, WorkLink, WorkTitle
-from composer_models.db import get_engine, init_db
+from composer_models.db import init_db
 from composer_warehouse.ingestion import new_work
 from composer_warehouse.works import (
     EXTERNAL_SCHEMES,
@@ -21,6 +21,8 @@ from composer_warehouse.works import (
 from sqlalchemy import func, or_, select
 from sqlalchemy.orm import Session, aliased
 
+from .from_settings import silver_engine
+
 
 def _work_features_line(work: Work) -> str:
     catalogue = f"{work.catalogue_prefix or ''} {work.catalogue_number or ''}".strip()
@@ -35,7 +37,7 @@ def _work_features_line(work: Work) -> str:
 
 
 def cmd_works(args: argparse.Namespace) -> int:
-    engine = get_engine(args.database_url)
+    engine = silver_engine(args.database_url)
     session_factory = init_db(engine)
     with session_factory() as session:
         composer = aliased(Entity)
@@ -75,7 +77,7 @@ def cmd_works(args: argparse.Namespace) -> int:
 
 
 def cmd_review(args: argparse.Namespace) -> int:
-    engine = get_engine(args.database_url)
+    engine = silver_engine(args.database_url)
     session_factory = init_db(engine)
     with session_factory() as session:
         if args.accept is not None:
@@ -132,7 +134,7 @@ def cmd_review(args: argparse.Namespace) -> int:
 
 
 def cmd_rematch(args: argparse.Namespace) -> int:
-    engine = get_engine(args.database_url)
+    engine = silver_engine(args.database_url)
     session_factory = init_db(engine)
     with session_factory() as session:
         candidates = load_candidates(session)
@@ -219,7 +221,7 @@ def work_identity(session: Session) -> list[IdentityRow]:
 
 
 def cmd_work_identity(args: argparse.Namespace) -> int:
-    engine = get_engine(args.database_url)
+    engine = silver_engine(args.database_url)
     session_factory = init_db(engine)
     with session_factory() as session:
         rows = work_identity(session)

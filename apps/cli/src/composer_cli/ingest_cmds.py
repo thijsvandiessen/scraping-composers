@@ -7,9 +7,10 @@ from composer_bronze.bucket import LocalBucket, all_document_run_ids
 from composer_bronze.compact import CompactionResult, compact_bucket, compact_source
 from composer_bronze.scraper import Scraper, iter_all_from_bucket, iter_from_bucket
 from composer_build import Phases
-from composer_gold import PromoteConfig, Rule1Config, gold_target, promote
-from composer_models.db import get_engine, init_db
-from composer_scrapers import REGISTRY, source_base_url
+from composer_config import settings
+from composer_gold import PromoteConfig, Rule1Config, promote
+from composer_models.db import init_db
+from composer_scrapers import REGISTRY, configured, source_base_url
 from composer_warehouse.concerts import derive_concerts
 from composer_warehouse.derived import refresh_stale_derived
 from composer_warehouse.ensembles import anchor_ensembles
@@ -17,11 +18,13 @@ from composer_warehouse.ingestion import ingest_documents
 from composer_warehouse.rebuild import rebuild_silver
 from composer_warehouse.recordings import derive_recordings
 
+from .from_settings import fetch_options, gold_target, silver_engine
+
 log = logging.getLogger(__name__)
 
 
 def cmd_fetch(args: argparse.Namespace) -> int:
-    adapter = REGISTRY[args.source]
+    adapter = configured(REGISTRY[args.source], fetch_options())
     bucket = LocalBucket(args.bucket_path)
     try:
         run_id = Scraper(adapter).fetch_to_bucket(bucket, max_pages=args.max_pages)
@@ -96,7 +99,7 @@ def cmd_compact(args: argparse.Namespace) -> int:
 
 
 def cmd_derive_concerts(args: argparse.Namespace) -> int:
-    engine = get_engine(args.database_url)
+    engine = silver_engine(args.database_url)
     session_factory = init_db(engine)
     with session_factory() as session:
         stats = derive_concerts(session)
@@ -108,7 +111,7 @@ def cmd_derive_concerts(args: argparse.Namespace) -> int:
 
 
 def cmd_anchor_ensembles(args: argparse.Namespace) -> int:
-    engine = get_engine(args.database_url)
+    engine = silver_engine(args.database_url)
     session_factory = init_db(engine)
     with session_factory() as session:
         stats = anchor_ensembles(session)
@@ -121,7 +124,7 @@ def cmd_anchor_ensembles(args: argparse.Namespace) -> int:
 
 
 def cmd_derive_recordings(args: argparse.Namespace) -> int:
-    engine = get_engine(args.database_url)
+    engine = silver_engine(args.database_url)
     session_factory = init_db(engine)
     with session_factory() as session:
         stats = derive_recordings(session)
@@ -134,10 +137,11 @@ def cmd_derive_recordings(args: argparse.Namespace) -> int:
 
 
 def cmd_promote(args: argparse.Namespace) -> int:
-    engine = get_engine(args.database_url)
+    engine = silver_engine(args.database_url)
     session_factory = init_db(engine)
     with session_factory() as session:
         try:
+            gold = gold_target(args.gold_url)
             # Place, genre and work links, ensemble anchors, concerts and recordings are silver-derived
             # state the gold build reads; refresh them first if silver changed, so promote-after-load
             # never publishes stale derivations.
@@ -150,11 +154,11 @@ def cmd_promote(args: argparse.Namespace) -> int:
                 collapse_duplicates=args.collapse_duplicates,
                 prune_unreferenced=args.prune_unreferenced,
             )
-            stats = promote(session, args.gold_url, config, phases=phases)
+            stats = promote(session, gold, config, phases=phases)
         except Exception:
             log.exception("promote failed")
             return 1
-    print(f"gold rebuilt at {gold_target(args.gold_url).describe()}")
+    print(f"gold rebuilt at {gold.describe()}")
     for key, value in asdict(stats).items():
         print(f"  {key.replace('_', ' '):<22} {value}")
     return 0
@@ -169,7 +173,7 @@ def _source_identity(source: str) -> tuple[str, str]:
 def cmd_rebuild_silver(args: argparse.Namespace) -> int:
     bucket = LocalBucket(args.bucket_path)
     try:
-        stats = rebuild_silver(bucket, source_base_url, args.database_url)
+        stats = rebuild_silver(bucket, args.database_url, settings.silver_schema, source_base_url)
     except ValueError as exc:
         print(exc)
         return 1
@@ -194,7 +198,7 @@ def cmd_load(args: argparse.Namespace) -> int:
             return 1
         print(f"using {len(run_ids)} run(s): {', '.join(run_ids)}")
         records = iter_all_from_bucket(source_name, run_ids, bucket)
-    engine = get_engine(args.database_url)
+    engine = silver_engine(args.database_url)
     session_factory = init_db(engine)
     with session_factory() as session:
         run = ingest_documents(session, source_name, base_url, records)

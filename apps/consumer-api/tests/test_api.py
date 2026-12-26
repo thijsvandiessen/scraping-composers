@@ -14,12 +14,12 @@ from typing import Any
 import pytest
 from composer_api import create_app
 from composer_api.crud.common import deep_link
-from composer_gold import gold_engine, promote
+from composer_gold import promote
 from composer_graph import load_graph, snapshot_connections
 from composer_graph.testing import exclusive_neo4j
 from composer_models import ConnectionEdge, EntityConnections
 from composer_models.db import init_db
-from composer_models.testing import pg_url as pg_url
+from composer_models.testing import pg_database as pg_database
 from composer_models.testing import requires_postgres
 from composer_schema import EntityDocument, SourceAdapter, SourceClaim, WorkMentionDocument
 from composer_warehouse.concerts import derive_concerts
@@ -27,6 +27,7 @@ from composer_warehouse.recordings import derive_recordings
 from composer_warehouse.testing import FakeSource, ingest_source, mention, perf_mention
 from composer_warehouse.works.links import link_works
 from fastapi.testclient import TestClient
+from gold_database import GoldDatabase, postgres_gold, sqlite_gold  # pyright: ignore[reportImplicitRelativeImport]
 from neo4j import Driver, GraphDatabase
 from sqlalchemy import Engine, create_engine
 from sqlalchemy.orm import Session, sessionmaker
@@ -121,31 +122,30 @@ def client() -> Iterator[TestClient]:
 
 
 @pytest.fixture(params=["sqlite", pytest.param("postgres", marks=requires_postgres)])
-def gold_url(request: pytest.FixtureRequest, tmp_path: Path) -> str:
+def gold_database(request: pytest.FixtureRequest, tmp_path: Path) -> GoldDatabase:
     """Where the gold fixtures promote to: a SQLite file, or Postgres."""
     if request.param == "sqlite":
-        return f"sqlite:///{tmp_path / 'gold.db'}"
-    # pg_url gives this test its own gold schema on the test server.
-    return request.getfixturevalue("pg_url")
+        return sqlite_gold(tmp_path)
+    return postgres_gold(request)
 
 
 PromoteGold = Callable[[Session], sessionmaker[Session]]
 
 
 @pytest.fixture
-def promote_gold(gold_url: str) -> Iterator[PromoteGold]:
-    """Promote a silver session into ``gold_url``; a factory reading the result
+def promote_gold(gold_database: GoldDatabase) -> Iterator[PromoteGold]:
+    """Promote a silver session into ``gold_database``; a factory reading the result
     the way ``gold_app`` does."""
     engines: list[Engine] = []
 
     def _promote(silver: Session) -> sessionmaker[Session]:
-        promote(silver, gold_url)
-        engines.append(engine := gold_engine(gold_url))
+        promote(silver, gold_database.target())
+        engines.append(engine := gold_database.engine())
         return init_db(engine)
 
     yield _promote
     for engine in engines:
-        engine.dispose()  # before pg_url drops the schema under them
+        engine.dispose()  # before pg_database drops the schema under them
 
 
 @pytest.fixture

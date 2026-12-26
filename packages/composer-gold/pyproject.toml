@@ -5,7 +5,6 @@ description = "Gold tier: promote the warehouse staging DB into a curated, dedup
 requires-python = ">=3.12"
 dependencies = [
     "composer-build",
-    "composer-config",
     "composer-models",
     "composer-warehouse",
     "sqlalchemy>=2.1.10",
@@ -22,4 +21,3 @@ packages = ["src/composer_gold"]
 testpaths = ["tests"]
 
 [tool.uv.sources]
-composer-config = { workspace = true }

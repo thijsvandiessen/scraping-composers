@@ -4,7 +4,6 @@ version = "0.1.0"
 description = "Polite HTTP plumbing shared by the scrapers and the crawler: contact identity and retrying requests"
 requires-python = ">=3.12"
 dependencies = [
-    "composer-config",
     "httpcore>=1.0",
     "httpx>=0.29.0",
 ]
@@ -20,4 +19,3 @@ packages = ["src/composer_http"]
 testpaths = ["tests"]
 
 [tool.uv.sources]
-composer-config = { workspace = true }

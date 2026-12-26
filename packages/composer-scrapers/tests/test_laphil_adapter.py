@@ -6,6 +6,7 @@ from __future__ import annotations
 import pytest
 from composer_scrapers import REGISTRY
 from composer_scrapers.laphil import LaPhilAdapter
+from composer_scrapers.testing import TEST_OPTIONS
 
 BASE = "https://www.laphil.com"
 
@@ -86,7 +87,7 @@ def test_laphil_is_registered() -> None:
 
 def test_walk_reaches_composers_the_home_page_never_lists(monkeypatch: pytest.MonkeyPatch) -> None:
     _stub_site(monkeypatch, SITE)
-    docs = list(LaPhilAdapter().fetch())
+    docs = list(LaPhilAdapter(TEST_OPTIONS).fetch())
     assert [d.name for d in docs] == ["Ludwig van Beethoven", "Johannes Brahms"]
 
 
@@ -94,14 +95,14 @@ def test_only_programme_credits_make_a_composer(monkeypatch: pytest.MonkeyPatch)
     """The conductor is linked from the same event page and is not emitted; the
     unlinked "EWALD" credit has no page to stand on and is not either."""
     _stub_site(monkeypatch, SITE)
-    names = [d.name for d in LaPhilAdapter().fetch()]
+    names = [d.name for d in LaPhilAdapter(TEST_OPTIONS).fetch()]
     assert "Jhoanna Sierralta" not in names
     assert "EWALD" not in names
 
 
 def test_document_fields_and_claims(monkeypatch: pytest.MonkeyPatch) -> None:
     _stub_site(monkeypatch, SITE)
-    (beethoven, _brahms) = list(LaPhilAdapter().fetch())
+    (beethoven, _brahms) = list(LaPhilAdapter(TEST_OPTIONS).fetch())
     assert beethoven.id == "/people/ludwig-van-beethoven"
     assert beethoven.url == f"{BASE}/people/ludwig-van-beethoven"
     assert beethoven.source_name == "laphil"
@@ -118,7 +119,7 @@ def test_document_fields_and_claims(monkeypatch: pytest.MonkeyPatch) -> None:
 
 def test_a_composer_with_no_dates_claims_only_the_profession(monkeypatch: pytest.MonkeyPatch) -> None:
     _stub_site(monkeypatch, SITE)
-    (_beethoven, brahms) = list(LaPhilAdapter().fetch())
+    (_beethoven, brahms) = list(LaPhilAdapter(TEST_OPTIONS).fetch())
     assert [c.predicate for c in brahms.claims] == ["has_profession", "also_known_as"]
 
 
@@ -130,7 +131,7 @@ def test_a_programme_name_differing_only_in_case_is_not_an_alias(
         f"{BASE}/people/jessie-montgomery": _person("Jessie Montgomery"),
     }
     _stub_site(monkeypatch, site, _home("/events/e"))
-    (doc,) = list(LaPhilAdapter().fetch())
+    (doc,) = list(LaPhilAdapter(TEST_OPTIONS).fetch())
     assert [c.predicate for c in doc.claims] == ["has_profession"]
 
 
@@ -142,7 +143,7 @@ def test_a_composer_credited_twice_is_read_and_emitted_once(monkeypatch: pytest.
     }
     home = _home("/events/one", "/events/two")
     fetched = _stub_site(monkeypatch, site, home)
-    docs = list(LaPhilAdapter().fetch())
+    docs = list(LaPhilAdapter(TEST_OPTIONS).fetch())
     assert len(docs) == 1
     assert fetched.count(f"{BASE}/people/ludwig-van-beethoven") == 1
 
@@ -157,7 +158,7 @@ def test_a_page_that_calls_itself_a_composer_is_taken_at_its_word(
     }
     home = _home("/people/saad-haddad", "/people/andrea-caputo")
     _stub_site(monkeypatch, site, home)
-    assert [d.name for d in LaPhilAdapter().fetch()] == ["Saad Haddad"]
+    assert [d.name for d in LaPhilAdapter(TEST_OPTIONS).fetch()] == ["Saad Haddad"]
 
 
 def test_an_ensemble_credited_as_composer_is_not_stored_as_a_person(
@@ -168,7 +169,7 @@ def test_an_ensemble_credited_as_composer_is_not_stored_as_a_person(
         f"{BASE}/people/escher-string-quartet": _person("Escher String Quartet"),
     }
     _stub_site(monkeypatch, site, _home("/events/e"))
-    (doc,) = list(LaPhilAdapter().fetch())
+    (doc,) = list(LaPhilAdapter(TEST_OPTIONS).fetch())
     assert doc.kind == "ensemble"
 
 
@@ -182,12 +183,12 @@ def test_an_unfetchable_page_does_not_end_the_walk(monkeypatch: pytest.MonkeyPat
     }
     home = _home("/events/one", "/events/two")
     _stub_site(monkeypatch, site, home)
-    assert [d.name for d in LaPhilAdapter().fetch()] == ["Johannes Brahms"]
+    assert [d.name for d in LaPhilAdapter(TEST_OPTIONS).fetch()] == ["Johannes Brahms"]
 
 
 def test_max_pages_caps_the_walk(monkeypatch: pytest.MonkeyPatch) -> None:
     fetched = _stub_site(monkeypatch, SITE)
-    docs = list(LaPhilAdapter().fetch(max_pages=2))
+    docs = list(LaPhilAdapter(TEST_OPTIONS).fetch(max_pages=2))
     assert [d.name for d in docs] == ["Ludwig van Beethoven"]
     assert len(fetched) == 2
 
@@ -196,7 +197,7 @@ def test_a_home_page_with_no_seeds_fails_the_run(monkeypatch: pytest.MonkeyPatch
     """A redesign must fail the run, not complete it with zero records."""
     _stub_site(monkeypatch, {}, "<html>redesigned</html>")
     with pytest.raises(RuntimeError, match="links no event or person pages"):
-        list(LaPhilAdapter().fetch())
+        list(LaPhilAdapter(TEST_OPTIONS).fetch())
 
 
 def test_the_walk_follows_the_home_page_order_not_the_alphabet(
@@ -207,5 +208,5 @@ def test_the_walk_follows_the_home_page_order_not_the_alphabet(
     site = {f"{BASE}/events/{name}": _event() for name in ("zebra", "alpha")}
     home = _home("/events/zebra", "/events/alpha")
     fetched = _stub_site(monkeypatch, site, home)
-    list(LaPhilAdapter().fetch())
+    list(LaPhilAdapter(TEST_OPTIONS).fetch())
     assert fetched == [f"{BASE}/events/zebra", f"{BASE}/events/alpha"]

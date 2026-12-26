@@ -7,16 +7,14 @@ from pathlib import Path
 from typing import TypeVar
 
 from composer_bronze.bucket import Bucket
-from composer_build import BuildManifest, BuildTarget, Phases
+from composer_build import BuildManifest, BuildTarget, Phases, build_target
 from composer_config import settings
 from composer_gold import (
-    DEFAULT_MIN_REFERRERS,
     DEFAULT_RULE1_CONFIG_PATH,
     EnsembleRule1Config,
     PersonRule1Config,
     PromoteConfig,
     Rule1Config,
-    gold_target,
     promote,
 )
 from composer_warehouse.derived import refresh_stale_derived
@@ -24,7 +22,6 @@ from composer_warehouse.rebuild import (
     NothingToReplayError,
     rebuild_silver,
     require_replayable_sources,
-    silver_target,
 )
 from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, status
 from sqlalchemy.exc import SQLAlchemyError
@@ -43,7 +40,7 @@ _ACTIVE_BUILDS: set[str] = set()
 builds = APIRouter(prefix="/admin/v1", dependencies=[Depends(require_admin_key)])
 
 
-def _promote_in_background(gold_url: str, config: PromoteConfig, build_key: str) -> None:
+def _promote_in_background(gold: BuildTarget, config: PromoteConfig, build_key: str) -> None:
     """Rebuild the gold database; status lives in the gold manifest."""
     try:
         with session_scope() as session:
@@ -57,14 +54,12 @@ def _promote_in_background(gold_url: str, config: PromoteConfig, build_key: str)
                 # refresh_stale_derived ran before promote(), so promote() never wrote a
                 # failed manifest; record the failure here so GET /admin/v1/gold surfaces it.
                 log.exception("background promote failed during refresh_stale_derived")
-                target = _gold_target(gold_url)
-                if target is not None:
-                    target.write_manifest(
-                        BuildManifest.start().failed(f"{type(exc).__name__}: {exc}", phases.seconds)
-                    )
+                gold.write_manifest(
+                    BuildManifest.start().failed(f"{type(exc).__name__}: {exc}", phases.seconds)
+                )
                 return
             try:
-                promote(session, gold_url, config, phases=phases)
+                promote(session, gold, config, phases=phases)
             except Exception:
                 # Recorded as a failed manifest by promote; log for the server console.
                 log.exception("background promote failed")
@@ -96,7 +91,9 @@ def _promote_config(options: PromoteOptions | None) -> tuple[str, PromoteConfig]
     """
     opts = options or PromoteOptions()
     gold_url = opts.gold_url or settings.gold_database_url
-    min_referrers = opts.min_referrers if "min_referrers" in opts.model_fields_set else DEFAULT_MIN_REFERRERS
+    min_referrers = (
+        opts.min_referrers if "min_referrers" in opts.model_fields_set else settings.gold_min_referrers
+    )
     config = PromoteConfig(
         rule1=_current_rule1_config(),
         min_referrers=min_referrers,
@@ -145,22 +142,22 @@ def _target_status(target: BuildTarget | None, model: type[StatusT]) -> StatusT:
     )
 
 
-def _gold_target(gold_url: str | None = None) -> BuildTarget | None:
+def _gold_target(gold_url: str) -> BuildTarget | None:
     """The gold build target, or None when the URL supports no swap."""
     try:
-        return gold_target(gold_url)
+        return build_target(gold_url, settings.gold_schema)
     except ValueError:
         return None
 
 
-def _gold_status(gold_url: str | None = None) -> GoldStatus:
+def _gold_status(gold_url: str) -> GoldStatus:
     return _target_status(_gold_target(gold_url), GoldStatus)
 
 
 @builds.get("/gold")
 def gold_status() -> GoldStatus:
     """State of the gold database: last promote, its stats, current activity."""
-    return _gold_status()
+    return _gold_status(settings.gold_database_url)
 
 
 @builds.post("/promote", status_code=status.HTTP_202_ACCEPTED)
@@ -183,7 +180,7 @@ def start_promote(background: BackgroundTasks, options: PromoteOptions | None = 
         if build_key in _ACTIVE_BUILDS or (manifest is not None and manifest.status == "running"):
             raise HTTPException(status.HTTP_409_CONFLICT, "a promote is already in progress")
         _ACTIVE_BUILDS.add(build_key)
-    background.add_task(_promote_in_background, gold_url, config, build_key)
+    background.add_task(_promote_in_background, target, config, build_key)
     current = _gold_status(gold_url)
     current.status = "running"
     return current
@@ -209,7 +206,7 @@ def update_rule1_config(body: Rule1ConfigBody) -> Rule1ConfigBody:
 def _silver_target() -> BuildTarget | None:
     """The silver build target, or None when DATABASE_URL supports no swap."""
     try:
-        return silver_target(settings.database_url)
+        return build_target(settings.database_url, settings.silver_schema)
     except ValueError:
         return None
 
@@ -226,7 +223,13 @@ def _rebuild_silver_in_background(
     # documents in the bucket. The bucket and the base-URL lookup are reached
     # through the module that owns them so tests can swap them.
     try:
-        rebuild_silver(bucket, snapshots.source_base_url, sources=sources)
+        rebuild_silver(
+            bucket,
+            settings.database_url,
+            settings.silver_schema,
+            base_url_for=snapshots.source_base_url,
+            sources=sources,
+        )
     except Exception:
         # Recorded as a failed manifest by rebuild_silver; log for the console.
         log.exception("background silver rebuild failed")

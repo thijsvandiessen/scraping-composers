@@ -11,7 +11,7 @@ import sys
 from pathlib import Path
 
 import pytest
-from composer_build import Phases
+from composer_build import BuildTarget, Phases
 from composer_cli import _log_level, main
 from composer_cli.export_cmds import cmd_export_kumu
 from composer_cli.genre_cmds import cmd_genres, cmd_link_genres
@@ -1219,13 +1219,32 @@ def test_main_routes_to_runs_subcommand(
     assert "wikidata" in capsys.readouterr().out
 
 
-def test_get_engine_reads_database_url_env_var(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    db_url = f"sqlite:///{tmp_path}/env.db"
+def test_the_database_url_defaults_to_the_setting(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     from composer_config import settings
 
-    monkeypatch.setattr(settings, "database_url", db_url)
-    engine = get_engine()  # no explicit URL — falls back to env var
-    assert str(engine.url) == db_url
+    db_path = tmp_path / "env.db"
+    monkeypatch.setattr(settings, "database_url", f"sqlite:///{db_path}")
+    monkeypatch.setattr(sys, "argv", ["composer-ingest", "stats"])  # no --database-url
+    with pytest.raises(SystemExit) as exc:
+        main()
+    assert exc.value.code == 0
+    assert db_path.exists()
+
+
+def test_fetch_options_come_from_the_settings(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    from composer_cli.from_settings import fetch_options
+    from composer_config import settings
+
+    monkeypatch.setattr(settings, "scraper_contact_email", "someone@example.org")
+    monkeypatch.setattr(settings, "page_cache_path", str(tmp_path / "pages.db"))
+    monkeypatch.setattr(settings, "performer_names_path", str(tmp_path / "names.txt"))
+    options = fetch_options()
+    assert options.contact_email == "someone@example.org"
+    assert options.page_cache_path == tmp_path / "pages.db"
+    assert options.performer_names_path == tmp_path / "names.txt"
+
+    monkeypatch.setattr(settings, "page_cache_enabled", False)
+    assert fetch_options().page_cache_path is None
 
 
 def test_promote_cli_passes_thresholds(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -1239,7 +1258,7 @@ def test_promote_cli_passes_thresholds(tmp_path: Path, monkeypatch: pytest.Monke
     timed: list[str] = []
 
     def fake_promote(
-        session: object, gold_url: str, config: PromoteConfig, phases: Phases | None = None
+        session: object, gold: BuildTarget, config: PromoteConfig, phases: Phases | None = None
     ) -> PromoteStats:
         captured.append(config)
         timed.extend(phases.seconds if phases is not None else [])

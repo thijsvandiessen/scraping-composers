@@ -4,11 +4,10 @@ A run that dies partway has committed part of its work; the rows it touched
 must not end up pointing at a run that is then marked ``failed``.
 """
 
-from composer_config import settings
 from composer_models import Base, EntityRecord, IngestRun, RawWorkMention
 from composer_models.db import get_engine, init_db
-from composer_models.testing import pg_url as pg_url
-from composer_models.testing import requires_postgres
+from composer_models.testing import PostgresTestDatabase, requires_postgres
+from composer_models.testing import pg_database as pg_database
 from composer_warehouse.ingestion import unconfirmed_counts
 from composer_warehouse.testing import FakeSource, ingest_source, mention, person
 from sqlalchemy import select, text
@@ -93,13 +92,13 @@ def test_completed_run_confirms_only_its_own_source(session: Session) -> None:
 
 
 @requires_postgres
-def test_confirmation_on_postgres(pg_url: str) -> None:
+def test_confirmation_on_postgres(pg_database: PostgresTestDatabase) -> None:
     """The confirming UPDATE compares timestamptz on Postgres, text on SQLite."""
-    admin = get_engine(pg_url, schema="public")
+    admin = get_engine(pg_database.url, schema="public")
     with admin.begin() as conn:
-        conn.execute(text(f'CREATE SCHEMA "{settings.silver_schema}"'))
+        conn.execute(text(f'CREATE SCHEMA "{pg_database.silver_schema}"'))
     admin.dispose()
-    engine = get_engine()
+    engine = get_engine(pg_database.url, schema=pg_database.silver_schema)
     Base.metadata.create_all(engine)
     try:
         with init_db(engine)() as session:

@@ -8,7 +8,7 @@ from pathlib import Path
 import pytest
 from composer_bronze.bucket import LocalBucket, SnapshotManifest
 from composer_bronze.scraper import Scraper
-from composer_build import read_build_manifest
+from composer_build import build_target, read_build_manifest
 from composer_models import (
     Claim,
     Concert,
@@ -24,8 +24,8 @@ from composer_models import (
 )
 from composer_models.db import get_engine, init_db
 from composer_models.normalize import event_uuid
-from composer_models.testing import pg_url as pg_url
-from composer_models.testing import requires_postgres
+from composer_models.testing import PostgresTestDatabase, requires_postgres
+from composer_models.testing import pg_database as pg_database
 from composer_schema import SourceClaim
 from composer_warehouse.derived import refresh_derived
 from composer_warehouse.ingestion import state as ingestion_state
@@ -33,7 +33,6 @@ from composer_warehouse.rebuild import (
     NothingToReplayError,
     rebuild_silver,
     replayable_sources,
-    silver_target,
 )
 from composer_warehouse.testing import FakeSource, genre, ingest_source, mention, perf_mention, person
 from sqlalchemy import create_engine, delete, select, text
@@ -107,7 +106,7 @@ def test_rebuild_replays_bucket_with_full_fidelity(tmp_path: Path) -> None:
     _seed_bucket(bucket)
     db_path = tmp_path / "silver.db"
 
-    stats = rebuild_silver(bucket, base_url_for, f"sqlite:///{db_path}")
+    stats = rebuild_silver(bucket, f"sqlite:///{db_path}", "silver", base_url_for)
 
     assert stats.sources_replayed == 2
     assert stats.records_seen == 10
@@ -137,7 +136,7 @@ def test_rebuild_preserves_human_decisions(tmp_path: Path) -> None:
     bucket = LocalBucket(tmp_path / "bucket")
     _seed_bucket(bucket)
     db_path = tmp_path / "silver.db"
-    rebuild_silver(bucket, base_url_for, f"sqlite:///{db_path}")
+    rebuild_silver(bucket, f"sqlite:///{db_path}", "silver", base_url_for)
 
     # simulate the human review decisions the CLI records
     with _session(db_path) as silver:
@@ -172,7 +171,7 @@ def test_rebuild_preserves_human_decisions(tmp_path: Path) -> None:
         flagged.match_method = "manual"
         silver.commit()
 
-    stats = rebuild_silver(bucket, base_url_for, f"sqlite:///{db_path}")
+    stats = rebuild_silver(bucket, f"sqlite:///{db_path}", "silver", base_url_for)
 
     assert stats.person_decisions_applied == 2
     assert stats.person_decisions_dropped == 0
@@ -213,7 +212,7 @@ def test_rebuild_preserves_a_decision_on_a_performer_split_from_a_namesake(tmp_p
     bucket = LocalBucket(tmp_path / "bucket")
     Scraper(FakeSource(records=records, name=BERLINPHIL[0], base_url=BERLINPHIL[1])).fetch_to_bucket(bucket)
     db_path = tmp_path / "silver.db"
-    rebuild_silver(bucket, base_url_for, f"sqlite:///{db_path}")
+    rebuild_silver(bucket, f"sqlite:///{db_path}", "silver", base_url_for)
 
     with _session(db_path) as silver:
         ids = {key: entity_id for key, entity_id in silver.execute(select(Entity.dedup_key, Entity.id))}
@@ -226,7 +225,7 @@ def test_rebuild_preserves_a_decision_on_a_performer_split_from_a_namesake(tmp_p
         )
         silver.commit()
 
-    stats = rebuild_silver(bucket, base_url_for, f"sqlite:///{db_path}")
+    stats = rebuild_silver(bucket, f"sqlite:///{db_path}", "silver", base_url_for)
 
     assert (stats.person_decisions_applied, stats.person_decisions_dropped) == (1, 0)
     with _session(db_path) as silver:
@@ -238,7 +237,7 @@ def test_rebuild_drops_decisions_for_vanished_entities(tmp_path: Path) -> None:
     bucket = LocalBucket(tmp_path / "bucket")
     _seed_bucket(bucket)
     db_path = tmp_path / "silver.db"
-    rebuild_silver(bucket, base_url_for, f"sqlite:///{db_path}")
+    rebuild_silver(bucket, f"sqlite:///{db_path}", "silver", base_url_for)
 
     with _session(db_path) as silver:
         # an accepted pair for entities no source reports (anymore)
@@ -256,7 +255,7 @@ def test_rebuild_drops_decisions_for_vanished_entities(tmp_path: Path) -> None:
         )
         silver.commit()
 
-    stats = rebuild_silver(bucket, base_url_for, f"sqlite:///{db_path}")
+    stats = rebuild_silver(bucket, f"sqlite:///{db_path}", "silver", base_url_for)
 
     assert stats.person_decisions_dropped == 1
     with _session(db_path) as silver:
@@ -267,7 +266,7 @@ def test_rebuild_failure_keeps_old_database(tmp_path: Path) -> None:
     bucket = LocalBucket(tmp_path / "bucket")
     _seed_bucket(bucket)
     db_path = tmp_path / "silver.db"
-    rebuild_silver(bucket, base_url_for, f"sqlite:///{db_path}")
+    rebuild_silver(bucket, f"sqlite:///{db_path}", "silver", base_url_for)
 
     # a "complete" documents snapshot whose records are garbage: the replay must
     # fail. It has to look like a document (``_type: entity``) to be picked up at
@@ -277,7 +276,7 @@ def test_rebuild_failure_keeps_old_database(tmp_path: Path) -> None:
     bucket.write_manifest(manifest.completed(record_count=1))
 
     with pytest.raises(RuntimeError, match="replaying archive .*run-bad.* failed"):
-        rebuild_silver(bucket, base_url_for, f"sqlite:///{db_path}")
+        rebuild_silver(bucket, f"sqlite:///{db_path}", "silver", base_url_for)
 
     build_manifest = read_build_manifest(db_path)
     assert build_manifest is not None and build_manifest.status == "failed"
@@ -288,9 +287,9 @@ def test_rebuild_failure_keeps_old_database(tmp_path: Path) -> None:
 def test_silver_target_rejects_urls_with_nothing_to_swap(tmp_path: Path) -> None:
     bucket = LocalBucket(tmp_path / "bucket")
     with pytest.raises(ValueError, match="sqlite file or a Postgres URL"):
-        rebuild_silver(bucket, base_url_for, "mysql://user:pass@host/composers")
+        rebuild_silver(bucket, "mysql://user:pass@host/composers", "silver", base_url_for)
     with pytest.raises(ValueError, match="sqlite file or a Postgres URL"):
-        silver_target("sqlite://")  # in-memory: nothing to swap
+        build_target("sqlite://", "silver")  # in-memory: nothing to swap
 
 
 def _write_pages_only(bucket: LocalBucket, source: str) -> None:
@@ -322,13 +321,13 @@ def test_rebuild_refuses_a_bucket_with_nothing_to_replay(
     manifest_path = Path(f"{db_path}.manifest.json")
     seeded = LocalBucket(tmp_path / "seeded")
     _seed_bucket(seeded)
-    rebuild_silver(seeded, base_url_for, f"sqlite:///{db_path}")
+    rebuild_silver(seeded, f"sqlite:///{db_path}", "silver", base_url_for)
     database_before, manifest_before = db_path.read_bytes(), manifest_path.read_bytes()
 
     empty = LocalBucket(tmp_path / "empty")
     make_bucket(empty)
     with pytest.raises(NothingToReplayError, match="no source in .*empty"):
-        rebuild_silver(empty, base_url_for, f"sqlite:///{db_path}")
+        rebuild_silver(empty, f"sqlite:///{db_path}", "silver", base_url_for)
 
     assert db_path.read_bytes() == database_before
     assert manifest_path.read_bytes() == manifest_before
@@ -339,7 +338,7 @@ def test_rebuild_refusal_creates_no_database_on_a_first_run(tmp_path: Path) -> N
     db_path = tmp_path / "silver.db"
 
     with pytest.raises(NothingToReplayError):
-        rebuild_silver(LocalBucket(tmp_path / "missing"), base_url_for, f"sqlite:///{db_path}")
+        rebuild_silver(LocalBucket(tmp_path / "missing"), f"sqlite:///{db_path}", "silver", base_url_for)
 
     assert list(tmp_path.iterdir()) == []
 
@@ -349,7 +348,7 @@ def test_rebuild_refuses_an_empty_explicit_source_list(tmp_path: Path) -> None:
     _seed_bucket(bucket)
 
     with pytest.raises(NothingToReplayError):
-        rebuild_silver(bucket, base_url_for, f"sqlite:///{tmp_path / 'silver.db'}", sources=[])
+        rebuild_silver(bucket, f"sqlite:///{tmp_path / 'silver.db'}", "silver", base_url_for, sources=[])
 
     assert not (tmp_path / "silver.db").exists()
 
@@ -362,7 +361,7 @@ def test_rebuild_with_one_loadable_source_is_not_refused(tmp_path: Path) -> None
     _write_pages_only(bucket, "crawled-only")
     db_path = tmp_path / "silver.db"
 
-    stats = rebuild_silver(bucket, base_url_for, f"sqlite:///{db_path}")
+    stats = rebuild_silver(bucket, f"sqlite:///{db_path}", "silver", base_url_for)
 
     assert stats.sources_replayed == 1
     with _session(db_path) as silver:
@@ -380,7 +379,7 @@ def test_rebuild_skips_a_snapshot_with_no_documents(tmp_path: Path) -> None:
     bucket.write_manifest(manifest.failed("boom"))
     db_path = tmp_path / "silver.db"
 
-    stats = rebuild_silver(bucket, base_url_for, f"sqlite:///{db_path}")
+    stats = rebuild_silver(bucket, f"sqlite:///{db_path}", "silver", base_url_for)
 
     assert stats.sources_replayed == 2
     assert (
@@ -404,7 +403,7 @@ def test_rebuild_skips_a_source_whose_snapshots_are_all_raw_pages(tmp_path: Path
     bucket.write_manifest(SnapshotManifest.start("crawled-only", "run-1").completed(record_count=1))
     db_path = tmp_path / "silver.db"
 
-    stats = rebuild_silver(bucket, base_url_for, f"sqlite:///{db_path}")
+    stats = rebuild_silver(bucket, f"sqlite:///{db_path}", "silver", base_url_for)
 
     assert stats.sources_replayed == 2
     with _session(db_path) as silver:
@@ -430,7 +429,7 @@ def test_rebuild_replays_every_bucket_source_and_every_document_run(tmp_path: Pa
     Scraper(later).fetch_to_bucket(bucket, run_id="zzz-newest")
     db_path = tmp_path / "silver.db"
 
-    stats = rebuild_silver(bucket, base_url_for, f"sqlite:///{db_path}")
+    stats = rebuild_silver(bucket, f"sqlite:///{db_path}", "silver", base_url_for)
 
     assert stats.sources_replayed == 3
     with _session(db_path) as silver:
@@ -459,7 +458,7 @@ def test_rebuild_loads_the_cross_source_caches_once(tmp_path: Path, monkeypatch:
     )
     db_path = tmp_path / "silver.db"
 
-    stats = rebuild_silver(bucket, base_url_for, f"sqlite:///{db_path}")
+    stats = rebuild_silver(bucket, f"sqlite:///{db_path}", "silver", base_url_for)
 
     assert stats.sources_replayed == 4
     assert len(loads) == 1
@@ -509,7 +508,7 @@ def test_rebuild_produces_the_genre_set_live_ingest_does(tmp_path: Path) -> None
         expected = genres(session)
 
     db_path = tmp_path / "silver.db"
-    stats = rebuild_silver(bucket, base_url_for, f"sqlite:///{db_path}")
+    stats = rebuild_silver(bucket, f"sqlite:///{db_path}", "silver", base_url_for)
 
     with _session(db_path) as silver:
         assert genres(silver) == expected
@@ -533,7 +532,7 @@ def test_rebuild_links_parts_to_their_parent_work(tmp_path: Path) -> None:
     db_path = tmp_path / "silver.db"
 
     for _ in range(2):
-        stats = rebuild_silver(bucket, base_url_for, f"sqlite:///{db_path}")
+        stats = rebuild_silver(bucket, f"sqlite:///{db_path}", "silver", base_url_for)
         assert stats.work_links == 1
     with _session(db_path) as silver:
         link = silver.scalars(select(WorkLink)).one()
@@ -562,7 +561,7 @@ def test_rebuild_matches_works_across_a_composers_duplicate_entities(tmp_path: P
     Scraper(catalogue).fetch_to_bucket(bucket)
     db_path = tmp_path / "silver.db"
 
-    stats = rebuild_silver(bucket, base_url_for, f"sqlite:///{db_path}")
+    stats = rebuild_silver(bucket, f"sqlite:///{db_path}", "silver", base_url_for)
 
     assert (stats.persons_auto_linked, stats.works_merged, stats.work_links) == (1, 2, 1)
     with _session(db_path) as silver:
@@ -601,7 +600,7 @@ def test_rebuild_keeps_recordings_from_a_crawl_derived_source(tmp_path: Path) ->
     Scraper(extracted).fetch_to_bucket(bucket)
     db_path = tmp_path / "silver.db"
 
-    stats = rebuild_silver(bucket, base_url_for, f"sqlite:///{db_path}")
+    stats = rebuild_silver(bucket, f"sqlite:///{db_path}", "silver", base_url_for)
 
     assert stats.recordings == 1
     with _session(db_path) as silver:
@@ -629,18 +628,18 @@ def test_replayable_sources_lists_the_bucket_not_a_registry(tmp_path: Path) -> N
 
 
 @requires_postgres
-def test_rebuild_replays_bucket_into_postgres(tmp_path: Path, pg_url: str) -> None:
+def test_rebuild_replays_bucket_into_postgres(tmp_path: Path, pg_database: PostgresTestDatabase) -> None:
     bucket = LocalBucket(tmp_path / "bucket")
     _seed_bucket(bucket)
 
-    stats = rebuild_silver(bucket, base_url_for, pg_url)
+    stats = rebuild_silver(bucket, pg_database.url, pg_database.silver_schema, base_url_for)
 
     assert stats.sources_replayed == 2
     assert stats.records_seen == 10
     assert stats.persons_auto_linked == 1
     assert stats.concerts == 1
 
-    engine = get_engine(pg_url)
+    engine = get_engine(pg_database.url, schema=pg_database.silver_schema)
     try:
         with Session(engine) as silver:
             bach = silver.scalars(select(Entity).where(Entity.label == "Johann Sebastian Bach")).one()
@@ -662,19 +661,21 @@ def test_rebuild_replays_bucket_into_postgres(tmp_path: Path, pg_url: str) -> No
     finally:
         engine.dispose()
 
-    manifest = silver_target(pg_url).read_manifest()
+    manifest = build_target(pg_database.url, pg_database.silver_schema).read_manifest()
     assert manifest is not None and manifest.status == "completed"
 
 
 @requires_postgres
-def test_rebuild_preserves_human_decisions_on_postgres(tmp_path: Path, pg_url: str) -> None:
+def test_rebuild_preserves_human_decisions_on_postgres(
+    tmp_path: Path, pg_database: PostgresTestDatabase
+) -> None:
     # collect_decisions reads the *live* schema before the staging build
     # starts; on Postgres that is a different schema, not a different file.
     bucket = LocalBucket(tmp_path / "bucket")
     _seed_bucket(bucket)
-    rebuild_silver(bucket, base_url_for, pg_url)
+    rebuild_silver(bucket, pg_database.url, pg_database.silver_schema, base_url_for)
 
-    engine = get_engine(pg_url)
+    engine = get_engine(pg_database.url, schema=pg_database.silver_schema)
     with Session(engine) as silver:
         beethoven_pair = silver.scalars(
             select(PersonMatch)
@@ -706,13 +707,13 @@ def test_rebuild_preserves_human_decisions_on_postgres(tmp_path: Path, pg_url: s
         silver.commit()
     engine.dispose()
 
-    stats = rebuild_silver(bucket, base_url_for, pg_url)
+    stats = rebuild_silver(bucket, pg_database.url, pg_database.silver_schema, base_url_for)
 
     assert stats.person_decisions_applied == 2
     assert stats.person_decisions_dropped == 0
     assert stats.work_decisions_applied == 1
 
-    engine = get_engine(pg_url)
+    engine = get_engine(pg_database.url, schema=pg_database.silver_schema)
     try:
         with Session(engine) as silver:
             beethoven = silver.scalars(select(Entity).where(Entity.label == "Ludwig van Beethoven")).one()

@@ -39,7 +39,6 @@ __all__ = [
     "Validator",
     "browser_user_agent",
     "call_with_retries",
-    "contact_email",
     "get_json",
     "get_text",
     "is_wikimedia_host",
@@ -47,6 +46,7 @@ __all__ = [
     "open_page_cache",
     "parse_json_object",
     "request_fingerprint",
+    "require_contact_email",
     "user_agent",
     "wikimedia_user_agent",
 ]
@@ -63,17 +63,12 @@ T = TypeVar("T")
 log = logging.getLogger(__name__)
 
 
-def contact_email() -> str:
-    """Contact email advertised in User-Agent headers.
+def require_contact_email(email: str | None) -> str:
+    """*email*, refusing to go on without one.
 
     Polite fetching means the sites we crawl can reach whoever runs the
     scraper, so ``SCRAPER_CONTACT_EMAIL`` must be set — there is no default.
-    Read at call time, not import time, so the environment can be set after
-    the module is imported.
     """
-    from composer_config import settings
-
-    email = settings.scraper_contact_email
     if not email:
         raise RuntimeError(
             "SCRAPER_CONTACT_EMAIL is not set; scrapers and crawlers must advertise a reachable contact email"
@@ -81,9 +76,9 @@ def contact_email() -> str:
     return email
 
 
-def user_agent() -> str:
+def user_agent(contact_email: str) -> str:
     """User-Agent for API and HTML sources, and for the crawler's browser."""
-    return f"composer-ingest/0.1 (research; {contact_email()})"
+    return f"composer-ingest/0.1 (research; {contact_email})"
 
 
 #: Registrable domains the Wikimedia Foundation serves its projects and APIs from
@@ -112,7 +107,7 @@ def is_wikimedia_host(host: str) -> bool:
     return any(host == domain or host.endswith(f".{domain}") for domain in WIKIMEDIA_DOMAINS)
 
 
-def wikimedia_user_agent() -> str:
+def wikimedia_user_agent(contact_email: str) -> str:
     """User-Agent for Wikimedia hosts, in the form their User-Agent policy asks of bots.
 
     ``<client>/<version> (<contact>) <library>/<version>``, with "bot" in the
@@ -120,18 +115,20 @@ def wikimedia_user_agent() -> str:
     Only Wikimedia gets it: the shared :func:`user_agent` stays bot-free, because
     a "bot" token can trip the firewalls of the commercial sites that share it.
     """
-    return f"composer-ingest-bot/0.1 (research; {contact_email()}) httpx/{httpx.__version__}"
+    return f"composer-ingest-bot/0.1 (research; {contact_email}) httpx/{httpx.__version__}"
 
 
-def browser_user_agent() -> str:
+def browser_user_agent(contact_email: str) -> str:
     """Browser-style User-Agent for PDF hosts that reject non-browser agents."""
-    return f"Mozilla/5.0 (compatible; composer-ingest/0.1; research; {contact_email()})"
+    return f"Mozilla/5.0 (compatible; composer-ingest/0.1; research; {contact_email})"
 
 
 def new_client(
-    *, timeout: float = DEFAULT_TIMEOUT_S, headers: Mapping[str, str] | None = None
+    contact_email: str | None, *, timeout: float = DEFAULT_TIMEOUT_S, headers: Mapping[str, str] | None = None
 ) -> httpx.Client:
     """An httpx client identified by our contact User-Agent.
+
+    Raises without a *contact_email* (see :func:`require_contact_email`).
 
     *timeout* bounds each request twice: as httpx's per-operation timeout (no
     single connect or read waits longer) and as a total wall-clock deadline for
@@ -148,11 +145,12 @@ def new_client(
     (Classicapedia resolves its links through Wikipedia and Wikidata). A
     User-Agent the caller sets in *headers* is left alone.
     """
-    shared = user_agent()
+    contact = require_contact_email(contact_email)
+    shared = user_agent(contact)
     merged = {"User-Agent": shared, **(headers or {})}
     client = httpx.Client(headers=merged, timeout=timeout, transport=DeadlineTransport(timeout))
     if client.headers["User-Agent"] == shared:
-        bot = wikimedia_user_agent()
+        bot = wikimedia_user_agent(contact)
 
         def identify(request: httpx.Request) -> None:
             if request.headers.get("User-Agent") == shared and is_wikimedia_host(request.url.host):

@@ -12,6 +12,7 @@ import pytest
 from composer_schema import EntityDocument, SourceClaim, WorkMentionDocument
 from composer_scrapers import REGISTRY
 from composer_scrapers.henle import HenleAdapter, written_for
+from composer_scrapers.testing import TEST_OPTIONS
 from test_henle import COLLECTION, SONATAS, WALTZ, Page, page
 
 Doc = EntityDocument | WorkMentionDocument
@@ -60,7 +61,7 @@ def documents(monkeypatch: pytest.MonkeyPatch) -> list[Doc]:
     monkeypatch.setattr("composer_scrapers.henle.fetch_sitemap", lambda client: "")
     monkeypatch.setattr("composer_scrapers.henle.product_urls", lambda xml: urls)
     monkeypatch.setattr("composer_scrapers.henle.iter_products", iter_products)
-    return list(HenleAdapter().fetch())
+    return list(HenleAdapter(TEST_OPTIONS).fetch())
 
 
 def _entity(docs: list[Doc], doc_id: str) -> EntityDocument:

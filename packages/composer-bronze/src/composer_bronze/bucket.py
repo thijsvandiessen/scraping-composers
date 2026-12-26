@@ -25,11 +25,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any, Protocol
 
-from composer_config import settings
-
 log = logging.getLogger(__name__)
-
-DEFAULT_BUCKET_PATH = settings.bucket_path
 
 MANIFEST_FILENAME = "manifest.json"
 

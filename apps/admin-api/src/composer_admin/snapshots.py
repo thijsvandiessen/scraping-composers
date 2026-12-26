@@ -7,8 +7,9 @@ import logging
 from collections.abc import Callable, Sequence
 from datetime import datetime
 
-from composer_bronze.bucket import DEFAULT_BUCKET_PATH, LocalBucket, Snapshot
+from composer_bronze.bucket import LocalBucket, Snapshot
 from composer_bronze.scraper import iter_all_from_bucket, iter_from_bucket
+from composer_config import settings
 from composer_models import IngestRun, utcnow
 from composer_scrapers import source_base_url as source_base_url
 from composer_warehouse.ingestion import execute_run
@@ -23,7 +24,7 @@ log = logging.getLogger(__name__)
 
 
 def bucket() -> LocalBucket:
-    return LocalBucket(DEFAULT_BUCKET_PATH)
+    return LocalBucket(settings.bucket_path)
 
 
 def snapshot_out(snapshot: Snapshot) -> SnapshotOut:

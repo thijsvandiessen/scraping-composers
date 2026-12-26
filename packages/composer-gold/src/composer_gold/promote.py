@@ -6,11 +6,10 @@ import logging
 from contextlib import AbstractContextManager, nullcontext
 from dataclasses import dataclass, field
 
-from composer_build import BuildManifest, BuildTarget, Phases, build_target, run_build, schema_read_lock
-from composer_config import settings
+from composer_build import BuildTarget, Phases, run_build, schema_read_lock
 from composer_models import Base, refresh_composer_programmes
 from composer_models.alembic_support import stamp_head
-from composer_models.db import get_engine, resync_pk_sequence
+from composer_models.db import pinned_schema, resync_pk_sequence
 from sqlalchemy import Connection, Engine, Integer, text
 from sqlalchemy.orm import Session
 
@@ -86,48 +85,17 @@ class PromoteConfig:
     prune_unreferenced: bool = True  # rule 3
 
 
-# The gold manifest predates the shared build helper; keep the old names
-# working for existing callers.
-GoldManifest = BuildManifest
-
-
-def gold_target(gold_url: str | None = None) -> BuildTarget:
-    """The swap target for gold at ``gold_url`` (default ``GOLD_DATABASE_URL``).
-
-    A SQLite file is swapped by file replace, with its manifest beside it in
-    ``{file}.manifest.json``; Postgres by renaming ``GOLD_SCHEMA``, with its
-    manifest in ``composer_meta.build_manifest``.
-    """
-    return build_target(gold_url or settings.gold_database_url, settings.gold_schema)
-
-
-def gold_engine(gold_url: str | None = None) -> Engine:
-    """An engine for reading gold that follows every swap without a restart.
-
-    SQLite: NullPool, because the swap replaces the file and a pooled
-    connection would keep serving the old inode. Postgres: pinned to
-    ``GOLD_SCHEMA`` by name, and names resolve per statement, so pooled
-    connections see the renamed-in schema on their own.
-    """
-    url = gold_url or settings.gold_database_url
-    return get_engine(url, schema=settings.gold_schema, follow_swap=True)
-
-
-def read_gold_manifest(gold_url: str | None = None) -> BuildManifest | None:
-    return gold_target(gold_url).read_manifest()
-
-
 def promote(
     silver: Session,
-    gold_url: str | None = None,
+    gold: BuildTarget,
     config: PromoteConfig | None = None,
     phases: Phases | None = None,
 ) -> PromoteStats:
-    """Rebuild gold at ``gold_url`` (default ``GOLD_DATABASE_URL``) from silver.
+    """Rebuild ``gold`` (see :func:`composer_build.build_target`) from silver.
 
     Builds into a staging area and atomically swaps it in, so readers never
-    see a half-built database (see :func:`gold_target`). Progress and outcome
-    land in the target's manifest.
+    see a half-built database. Progress and outcome land in the target's
+    manifest.
 
     ``config`` tunes the run: the sitelink promotion signal and per-rule
     toggles (see ``PromoteConfig``). ``None`` runs the full curation with
@@ -138,11 +106,10 @@ def promote(
     caller runs first) to have those in the manifest too.
     """
     cfg = config or PromoteConfig()
-    target = gold_target(gold_url)
     timer = phases if phases is not None else Phases()
     with _silver_read_lock(silver):
-        stats = run_build(target, lambda engine: _build(silver, engine, cfg, timer), timer)
-    log.info("gold promoted to %s: %s", target.describe(), stats)
+        stats = run_build(gold, lambda engine: _build(silver, engine, cfg, timer), timer)
+    log.info("gold promoted to %s: %s", gold.describe(), stats)
     return stats
 
 
@@ -156,7 +123,7 @@ def _silver_read_lock(silver: Session) -> AbstractContextManager[None]:
     url = silver.get_bind().engine.url
     if url.get_backend_name() != "postgresql":
         return nullcontext()
-    return schema_read_lock(url, settings.silver_schema)
+    return schema_read_lock(url, pinned_schema(silver))
 
 
 def _stats(build: GoldBuild) -> PromoteStats:

@@ -133,6 +133,10 @@ exactly what `create_all` would. Add a column to a model without writing a
 revision and it fails. **Always autogenerate against Postgres** — see
 `CLAUDE.md` for the commands.
 
+`migrations/env.py` reads `DATABASE_URL` and `SILVER_SCHEMA` when the `alembic`
+command runs it. Code that migrates in-process names its own database with
+`alembic_config(url, schema)`.
+
 Moving an existing SQLite silver to Postgres is a **rebuild from bronze**, not
 a dump and restore: `DATABASE_URL=postgresql+psycopg://… uv run composer-ingest
 rebuild-silver`. Entity ids are deterministic, so they survive; work ids and
@@ -158,7 +162,7 @@ provides the Postgres fixtures the other members use.
 | --- | --- |
 | `test_person_names.py` | Splitting a person's name: a "Surname, Given" label turned round and split at its comma (particles, styles, suffixes, a capital "Van" alone, initials), a natural-order name split at its last word (capitalised particles, Cyrillic), the names left unsplit (a single name, "and"/"y"/"i", a script without capitals, a suffix, title, qualifier or two people after the comma), the printed form kept as `sort_name`, another record's surname splitting where the last word would not, Wikidata's family and given names splitting the label (at its end, in either order, a capitalised particle kept, a double surname with its second half unstated, family-name-first) or nothing when they do not fit it (another transliteration, a middle name with no given names stated or that is itself a given name, the whole label or family names alone, a comma label), a single name taken as a known surname, and precedence (Wikidata below the label's comma, above another record's). Hypothesis properties: the dedup key never changes, splitting again changes nothing, the parts are the label's words in order, a comma yields the comma's surname, and a Wikidata split keeps the label and takes its parts from its words. |
 | `test_normalize.py` | Dedup keys (name order, digits, commas, Wikidata suffixes, the Postgres index length bound), stable entity UUIDs per kind and key, stable concert/recording UUIDs per kind, source and key, reading a QID back out of a key in either form, and `entity_key` keying genres, movements and ensembles on the QID alone. |
-| `test_db.py` | `init_db` creating every table, an entity round-trip, unbounded scraper-sourced columns (`work_identifiers.value` among them), unique key columns, and rejecting a schema name that cannot be escaped. |
+| `test_db.py` | `init_db` creating every table, an entity round-trip, unbounded scraper-sourced columns (`work_identifiers.value` among them), unique key columns, Postgres requiring a schema, and rejecting a schema name that cannot be escaped. |
 | `test_migrations.py` | The tree having a single head (no database needed). Postgres only: `upgrade head` creating the schema from nothing, and head matching the models. |
 
 This package's tests don't reach `stamp_head` in `alembic_support.py` or the

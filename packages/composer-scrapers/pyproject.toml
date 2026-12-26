@@ -4,7 +4,6 @@ version = "0.1.0"
 description = "Per-source scraper adapters (IMSLP, Wikidata, orchestra archives) and the source REGISTRY"
 requires-python = ">=3.12"
 dependencies = [
-    "composer-config",
     "composer-http",
     "composer-schema",
     "httpx>=0.29.0",
@@ -22,5 +21,4 @@ packages = ["src/composer_scrapers"]
 testpaths = ["tests"]
 
 [tool.uv.sources]
-composer-config = { workspace = true }
 composer-http = { workspace = true }

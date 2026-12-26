@@ -9,6 +9,7 @@ import pytest
 from composer_http.testing import mock_session
 from composer_scrapers.imslp import ImslpAdapter
 from composer_scrapers.imslp.fetch import worklist_page
+from composer_scrapers.testing import TEST_OPTIONS
 
 
 def _page(*names: str, more: bool = False) -> dict[str, Any]:
@@ -89,7 +90,7 @@ def test_fetch_records_yields_source_records(monkeypatch: pytest.MonkeyPatch) ->
 
     monkeypatch.setattr("composer_scrapers.imslp.worklist_page", lambda client, start: dict(page))
 
-    records = list(ImslpAdapter().fetch())
+    records = list(ImslpAdapter(TEST_OPTIONS).fetch())
     assert len(records) == 2
     assert records[0].name == "Bach, Johann Sebastian"
     assert records[0].id == "Category:Bach, Johann Sebastian"
@@ -102,7 +103,7 @@ def test_fetch_records_sets_url_from_permlink(monkeypatch: pytest.MonkeyPatch) -
 
     monkeypatch.setattr("composer_scrapers.imslp.worklist_page", lambda client, start: dict(page))
 
-    (record,) = list(ImslpAdapter().fetch())
+    (record,) = list(ImslpAdapter(TEST_OPTIONS).fetch())
     assert record.url == "https://imslp.org/Bach, Johann Sebastian"
 
 
@@ -115,7 +116,7 @@ def test_fetch_records_stops_when_no_more_results(monkeypatch: pytest.MonkeyPatc
 
     monkeypatch.setattr("composer_scrapers.imslp.worklist_page", fake_fetch)
 
-    list(ImslpAdapter().fetch())
+    list(ImslpAdapter(TEST_OPTIONS).fetch())
     assert len(calls) == 1
 
 
@@ -129,7 +130,7 @@ def test_fetch_records_pages_until_exhausted(monkeypatch: pytest.MonkeyPatch) ->
 
     monkeypatch.setattr("composer_scrapers.imslp.worklist_page", fake_fetch)
 
-    list(ImslpAdapter().fetch())
+    list(ImslpAdapter(TEST_OPTIONS).fetch())
     assert len(calls) == 3
 
 
@@ -142,7 +143,7 @@ def test_fetch_records_stops_at_max_pages(monkeypatch: pytest.MonkeyPatch) -> No
 
     monkeypatch.setattr("composer_scrapers.imslp.worklist_page", fake_fetch)
 
-    list(ImslpAdapter().fetch(max_pages=2))
+    list(ImslpAdapter(TEST_OPTIONS).fetch(max_pages=2))
     assert len(calls) == 2
 
 
@@ -156,6 +157,6 @@ def test_fetch_records_skips_rows_with_empty_name(monkeypatch: pytest.MonkeyPatc
 
     monkeypatch.setattr("composer_scrapers.imslp.worklist_page", lambda client, start: dict(page))
 
-    records = list(ImslpAdapter().fetch())
+    records = list(ImslpAdapter(TEST_OPTIONS).fetch())
     assert len(records) == 1
     assert records[0].name == "Valid Name"

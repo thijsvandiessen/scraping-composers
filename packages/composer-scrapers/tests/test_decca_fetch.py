@@ -15,6 +15,7 @@ import pytest
 from composer_http import PageCache, SourceSession
 from composer_http.testing import mock_session
 from composer_scrapers.decca import DeccaAdapter
+from composer_scrapers.testing import TEST_OPTIONS
 from composer_scrapers.universal import fetch as decca_fetch
 from composer_scrapers.universal.fetch import (
     GRAPHQL_URL,
@@ -234,7 +235,7 @@ def test_an_index_listing_nothing_is_returned_as_is() -> None:
 
 
 def test_the_client_identifies_itself() -> None:
-    with DeccaAdapter().open_session() as session:
+    with DeccaAdapter(TEST_OPTIONS).open_session() as session:
         assert "composer-ingest" in session.client.headers["user-agent"]
 
 
@@ -248,5 +249,5 @@ def test_requests_go_to_the_api_host() -> None:
 def test_the_client_allows_a_box_set_time_to_answer() -> None:
     """A batch of box sets outruns the shared 30s default, and a timeout costs
     three retries and two halvings before the family is dropped."""
-    with DeccaAdapter().open_session() as session:
+    with DeccaAdapter(TEST_OPTIONS).open_session() as session:
         assert session.client.timeout.read == decca_fetch.TIMEOUT_S

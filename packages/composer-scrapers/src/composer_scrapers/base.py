@@ -18,6 +18,10 @@ refetched after it, so the run that becomes due sees the source as it is now,
 while a run interrupted and restarted inside the interval reuses everything it
 already paid for. A ``STATIC`` source — an archive, scraped once — keeps its
 mirror forever, and a re-run only fetches what it has not got yet.
+
+**What the adapter does not know, it is given.** Who runs the fetch and where
+files live is the app's business: it reads the settings and hands them over as
+:class:`FetchOptions`, through :func:`configured`.
 """
 
 from __future__ import annotations
@@ -25,14 +29,28 @@ from __future__ import annotations
 import logging
 from abc import abstractmethod
 from collections.abc import Iterator, Mapping
-from typing import ClassVar
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Any, ClassVar, Self, cast
 
 from composer_http import DEFAULT_TIMEOUT_S, Pacer, SourceSession, new_client, open_page_cache
 from composer_schema import EntityDocument, SourceAdapter, WorkMentionDocument
 
-__all__ = ["HttpSourceAdapter"]
+__all__ = ["FetchOptions", "HttpSourceAdapter", "configured"]
 
 log = logging.getLogger(__name__)
+
+
+@dataclass(frozen=True)
+class FetchOptions:
+    """What a fetch needs to be told by whoever runs it."""
+
+    #: Advertised in the User-Agent; no session opens without one.
+    contact_email: str | None = None
+    #: The page mirror's file; None fetches every page.
+    page_cache_path: Path | None = None
+    #: The names the ``wikidata_performers`` source looks up, one per line.
+    performer_names_path: Path | None = None
 
 
 class HttpSourceAdapter[Doc: EntityDocument | WorkMentionDocument](SourceAdapter):
@@ -55,16 +73,23 @@ class HttpSourceAdapter[Doc: EntityDocument | WorkMentionDocument](SourceAdapter
     #: Whether the client follows redirects (httpx does not by default).
     follow_redirects: ClassVar[bool] = False
 
+    def __init__(self, options: FetchOptions = FetchOptions()) -> None:
+        self.options = options
+
+    def with_options(self, options: FetchOptions) -> Self:
+        """This source, fetching with *options*."""
+        return type(self)(options)
+
     def open_session(self) -> SourceSession:
         """A session with this source's manners, mirroring for its cadence."""
-        client = new_client(timeout=self.timeout_s, headers=self.headers)
+        client = new_client(self.options.contact_email, timeout=self.timeout_s, headers=self.headers)
         client.follow_redirects = self.follow_redirects
         return SourceSession(
             self.name,
             client,
             delay_s=Pacer.starting_at(self.request_delay_s, floor_s=self.min_request_delay_s),
             max_age=self.cadence.interval,
-            cache=open_page_cache(),
+            cache=open_page_cache(self.options.page_cache_path),
         )
 
     def fetch(self, max_pages: int | None = None) -> Iterator[Doc]:
@@ -79,3 +104,10 @@ class HttpSourceAdapter[Doc: EntityDocument | WorkMentionDocument](SourceAdapter
         ``max_pages`` caps the requests that dominate the source's cost, for
         test runs; what exactly it counts is the source's to say.
         """
+
+
+def configured(adapter: SourceAdapter, options: FetchOptions) -> SourceAdapter:
+    """*adapter*, ready to fetch with *options*; a source that isn't HTTP needs none."""
+    if not isinstance(adapter, HttpSourceAdapter):
+        return adapter
+    return cast(HttpSourceAdapter[Any], adapter).with_options(options)

@@ -205,6 +205,11 @@ Then add an instance to `REGISTRY` in `composer_scrapers/__init__.py`, and give
 the source the three test files described below. Test against
 `composer_http.testing.mock_session(handler)` rather than the network.
 
+A registered adapter describes its source; to fetch, an app passes it through
+`configured(adapter, FetchOptions(...))`, which hands over the contact email,
+the page mirror's path and the performer names file. Adapters never read the
+settings. Tests use `composer_scrapers.testing.TEST_OPTIONS`.
+
 ## Tests
 
 ```sh
@@ -256,7 +261,7 @@ Most sources are tested in three layers, one file each:
 | `wienerphil` | `test_wienerphil.py`, `test_wienerphil_details.py` | ✓ | ✓ |
 | `wikidata` | `test_wikidata.py` covers all three, including the SPARQL mirror, dates at their recorded precision (vaguer than a year left out), QID-pinned place claims, the family and given names (ordered, unlabelled and unknown-value names left out, no label query for a page without names, in the raw record and not as claims, carried through a fetch), and the composer + conductor population (composers paged first, one id query per occupation, an empty occupation failing the run, professions claimed per record) | | |
 | `wikidata_places` | `test_wikidata_places.py` covers all three: type precedence, parent rounds, coordinates | | |
-| `wikidata_performers` | `test_wikidata_performers.py` covers all three: every musical namesake kept and others dropped, instruments and voices from the three properties, professions, name batches and `max_pages`, the mirror, reading the name file and what a missing one says, escaping, empty answers failing the run | | |
+| `wikidata_performers` | `test_wikidata_performers.py` covers all three: every musical namesake kept and others dropped, instruments and voices from the three properties, professions, name batches and `max_pages`, the mirror, reading the name file and what a missing file or setting says, escaping, empty answers failing the run | | |
 | `wikidata_works` | `test_wikidata_works.py` covers all three, including premiere dates at their recorded precision | | |
 | `wikidata_genres` | `test_wikidata_genres.py` covers all three: seeds, paging, cycles, the class filter, the depth cap, `max_pages`, the mirror, counterparts for stranded seeds (same name or name + "music", of the kind, already kept or fetched, a classless kept parent still stranding a seed, asked only for stranded seeds), the musical-form claim, the label's language | | |
 | `wikidata_ensembles` | `test_wikidata_ensembles.py` covers all three, including the mirror, the union of the three id queries and their floors, the name query's short-search retry, the musical-group signals, typing from every name and the label fallback for items with no English label | | |
@@ -264,7 +269,8 @@ Most sources are tested in three layers, one file each:
 | `wikidata_instrumentation` | `test_wikidata_instrumentation.py` covers all three: a symphony's parts with counts only included, a concerto's soloist and orchestra, a soloist role, a short list of forces, an ensemble and its members, combination categories, the three parts-list signals, unknown labels kept, quantities, collaborations, unnameable works | | |
 
 `test_base.py` covers what every source shares: the session carries the
-adapter's manners (including its pacing floor), the mirror's lifetime follows the cadence, every
+adapter's manners (including its pacing floor), the mirror's lifetime follows the cadence and its place
+the options, no session opens without a contact email, `configured` leaves the registry alone, every
 `REGISTRY` entry has the same shape, and the User-Agent: every `wikidata*` source identifies as a
 bot to Wikimedia, Classicapedia does so only on its Wikipedia and Wikidata requests, and a
 non-Wikimedia source (IMSLP) keeps the shared one.
