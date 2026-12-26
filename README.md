@@ -1,6 +1,6 @@
 # composer-ingest
 
-Ingests classical composer, work, concert and recording data from 22 sources into
+Ingests classical composer, work, concert and recording data from 31 sources into
 a database, with full provenance: every record knows which source it came from,
 when it was first and last seen, and which ingest run produced it.
 
@@ -43,11 +43,48 @@ Data lives in three tiers:
 - **Gold** (`gold.db`) — the curated copy rebuilt from silver by `promote`,
   which the product API and the frontend serve.
 
+```mermaid
+flowchart TB
+    subgraph control["Start the pipeline steps"]
+        cli["<b>cli</b><br/>composer-ingest"]
+        admin["<b>admin-api</b><br/>FastAPI"]
+    end
+
+    sources(["Source sites and APIs"])
+    fetch["<b>fetch</b><br/>composer-scrapers<br/>composer-http"]
+    bronze[("<b>Bronze</b><br/>raw NDJSON bucket<br/>composer-bronze")]
+    load["<b>load</b> / <b>rebuild-silver</b><br/>composer-warehouse"]
+    silver[("<b>Silver</b><br/>staging database<br/>SQLite or Postgres")]
+    promote["<b>promote</b><br/>composer-gold"]
+    gold[("<b>Gold</b><br/>curated database<br/>SQLite or Postgres")]
+
+    subgraph api["consumer-api (FastAPI, read-only)"]
+        silverapi["staging API"]
+        goldapi["product API"]
+    end
+
+    subgraph ui["Web interfaces"]
+        dashboard["<b>dashboard</b><br/>Django"]
+        frontend["<b>frontend</b><br/>Astro"]
+    end
+
+    neo4j[("<b>Neo4j</b><br/>composer-graph")]
+    kumu["<b>Kumu export</b><br/>composer-gold"]
+
+    sources --> fetch --> bronze --> load --> silver --> promote --> gold
+    control -.-> fetch & load & promote
+    silver --> silverapi --> dashboard
+    gold --> goldapi --> dashboard & frontend
+    gold --> neo4j -->|connections snapshot| gold
+    gold --> kumu
+    dashboard -.-> admin
 ```
-sources ──fetch──▶ bronze ───load────▶ silver ──promote──▶ gold ──▶ consumer API ──▶ frontend
-                                         ▲                    └──▶ Kumu, Neo4j exports
-                       rebuild-silver ───┘ (replays bronze)
-```
+
+Solid arrows are data moving, dotted arrows are one part starting another. Each
+step names the package that owns it. The Neo4j and Kumu exports are started from
+the CLI only. Left out are the packages the steps share: `composer-config`,
+`composer-schema`, `composer-models` and `composer-build`, described under
+[Layout](#layout).
 
 Entities are connected by claims, the Wikidata pattern: two sources asserting
 conflicting facts coexist as two claims, each carrying its source and the raw
@@ -105,7 +142,7 @@ how silver's schema is migrated is in [`composer-models`](packages/composer-mode
 `wikidata_genres`, `wikidata_ensembles`, `wikidata_catalogue`, `wikidata_instrumentation`,
 `wikidata_performers`, `openopus`,
 `classicalmusiconline`, `classicapedia`, `musiclineage`, `harant`, `pianist_genealogy`, `classicfm`,
-`concertgebouw_archive`, `rco`, `nyphil`, `berlinphil`, `wienerphil`, `laphil`, `roh`, `decca`, `harmoniamundi`, `boosey`,
+`concertgebouw_archive`, `rco`, `nyphil`, `berlinphil`, `wienerphil`, `laphil`, `roh`, `decca`, `dg`, `harmoniamundi`, `boosey`,
 `baerenreiter` and `henle`. What each one reads, its refresh cadence, per-source
 notes, and how to add a source are in
 [`composer-scrapers`](packages/composer-scrapers/README.md).
