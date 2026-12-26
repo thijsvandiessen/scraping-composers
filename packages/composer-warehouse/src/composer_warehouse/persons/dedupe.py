@@ -46,6 +46,7 @@ from __future__ import annotations
 import logging
 import uuid
 from dataclasses import dataclass, field
+from difflib import SequenceMatcher
 from typing import Any, cast
 
 from composer_models import Entity, PersonMatch
@@ -56,10 +57,11 @@ from . import catalogues
 from .authority import METHOD as AUTHORITY_METHOD
 from .authority import AnchorReport, authority_candidates, resolution
 from .cluster import Clustering, Edge, build_clusters
+from .compare import respelled_as
 from .constraints import Constraints, authorities_in_conflict, authority_constraints, corroborated
 from .corpus import PersonRecord, build_corpus, candidate_pairs, load_records
-from .extract import PersonName
-from .match import REVIEW_THRESHOLD, PersonScorer, classify, default_model
+from .extract import PersonName, suffix_of
+from .match import REVIEW_THRESHOLD, PersonProfile, PersonScorer, classify, default_model, pairings
 from .namesakes import namesake_pairs
 from .performing import CreditFit, Performing, load_performing
 
@@ -178,9 +180,79 @@ def _credit_link(fit: CreditFit, value: float, method: str) -> bool:
     pair worth a review.
     """
     given, *years = method.split("+")
-    if given != "given:exact" or any(not year.endswith((":exact", ":close")) for year in years):
+    # Alive at every concert, one name and one instrument outweigh a birth year
+    # some source has a few years off ("Marilyn Horne", 1929 and 1934).
+    agree = (":exact", ":close", ":distant") if fit is CreditFit.DATED else (":exact", ":close")
+    if given != "given:exact" or any(not year.endswith(agree) for year in years):
         return False
     return fit is CreditFit.DATED or (fit is CreditFit.PLAUSIBLE and value >= REVIEW_THRESHOLD)
+
+
+def _composer_link(state: _DedupeState, a: PersonRecord, b: PersonRecord, value: float, method: str) -> bool:
+    """Whether being a composer settles a pair the model left for review.
+
+    ``b`` is the only Wikidata item of exactly ``a``'s name and a composer, as
+    ``a`` is. Of the records with dates to check that against, 98% agree with
+    the item (see ``MODEL.md``).
+    """
+    given, *years = method.split("+")
+    return (
+        given == "given:exact"
+        and all(year.endswith((":exact", ":close")) for year in years)
+        and value >= REVIEW_THRESHOLD
+        and state.performing.composes_too(a, b)
+        and not state.performing.rules_out(a, b, by_name=False)
+    )
+
+
+SIMILAR_GIVEN = 0.7
+"""How alike two given names must be to be one name spelled two ways, for two
+people of one surname born and dead in the same years. Below it are relatives
+and strangers ("Ray Brown", "Earle Brown")."""
+
+
+def _same_life(a: PersonRecord, b: PersonRecord, method: str) -> bool:
+    """Whether a pair is one person whose given name is spelled two ways
+    ("Jozeph Bonnet", "Joseph Bonnet"): the same surname, the same years of
+    birth and death, and much the same given names."""
+    if method != "given:conflict+born:exact+died:exact" or (a.wikidata_ids and b.wikidata_ids):
+        return False
+    if not (a.birth_sources and b.birth_sources and a.name.surname == b.name.surname):
+        return False
+    first, second = sorted((" ".join(a.name.given), " ".join(b.name.given)))
+    alike = SequenceMatcher(None, first, second).ratio()
+    return alike >= SIMILAR_GIVEN
+
+
+RESPELLED = "respelled"
+"""Prefix of the method of a pair scored with its given names in one spelling."""
+
+
+def _score_respelled(
+    state: _DedupeState, a: PersonRecord, b: PersonRecord, *, anchor: bool
+) -> tuple[float, str] | None:
+    """The score of a pair whose given names are one name in two spellings
+    ("Aleksandr", "Alexandr"), with them spelled alike; None for any other pair.
+
+    The aliases are tried for an anchor pair only: there the lookup already
+    found the two names to be the same."""
+    names = pairings(a.profile(), b.profile()) if anchor else [(a.name, b.name)]
+    best: tuple[float, str] | None = None
+    for ours, theirs in names:
+        if (alike := respelled_as(ours, theirs)) is None:
+            continue
+        found = state.scorer.score(
+            PersonProfile(ours, a.birth_year, (), a.death_year),
+            PersonProfile(alike, b.birth_year, (), b.death_year),
+        )
+        best = found if best is None else max(best, found)
+    return best
+
+
+def _junior_of(a: PersonRecord, b: PersonRecord, method: str) -> bool:
+    """Whether only one of two otherwise equal names says "Jr." or "Sr.", with no
+    dates to tell the father from the son."""
+    return method == "given:prefix" and suffix_of(a.name) != suffix_of(b.name)
 
 
 def _ruled_out(performing: Performing, a: PersonRecord, b: PersonRecord, method: str) -> bool:
@@ -207,15 +279,27 @@ def _decide_pair(
         return
     value, method = state.scorer.score(a.profile(), b.profile())
     status = classify(value, method)
+    prefix = ""
+    if (
+        status != "auto_linked"
+        and (again := _score_respelled(state, a, b, anchor=anchor))
+        and again[0] > value
+    ):
+        value, method = again
+        status, prefix = classify(value, method), f"{RESPELLED}+"
     if anchor and status != "auto_linked" and _credit_link(state.performing.fit(a, b), value, method):
         value, method, status = CREDIT_SCORE, f"{state.performing.role(a)}+{method}", "auto_linked"
         state.performed += 1
-    elif status == "auto_linked" and _ruled_out(state.performing, a, b, method):
+    elif anchor and status != "auto_linked" and _composer_link(state, a, b, value, method):
+        value, method, status = CREDIT_SCORE, f"composer+{method}", "auto_linked"
+    elif status != "auto_linked" and _same_life(a, b, method):
+        value, method, status = CREDIT_SCORE, "same_life+given:conflict", "auto_linked"
+    elif status == "auto_linked" and (_junior_of(a, b, method) or _ruled_out(state.performing, a, b, method)):
         status = "needs_review"
         state.ruled_out += 1
     if status == "distinct":
         return
-    _record_decision(state, a, b, (value, method, status), anchor=anchor)
+    _record_decision(state, a, b, (value, prefix + method, status), anchor=anchor)
 
 
 def _rows_affected(session: Session, statement: Delete | Update) -> int:
@@ -320,8 +404,14 @@ def _cluster_edges(session: Session) -> tuple[list[Edge], list[tuple[uuid.UUID, 
     return links, barred
 
 
-def _link_shared_catalogues(state: _DedupeState, records: list[PersonRecord]) -> None:
-    """Record the links catalogue evidence makes (see :mod:`.catalogues`).
+def _link_shared_works(
+    state: _DedupeState,
+    records: list[PersonRecord],
+    method_name: str,
+    keys: dict[uuid.UUID, set[tuple[str, str]]],
+) -> int:
+    """Record the links shared catalogue numbers or titles make (see
+    :mod:`.catalogues`), and return how many.
 
     Weighed against the partition the scored links make so far, so it runs
     after them. A pair the model only queued for review is upgraded to a link;
@@ -329,16 +419,17 @@ def _link_shared_catalogues(state: _DedupeState, records: list[PersonRecord]) ->
     """
     links, rejected = _cluster_edges(state.session)
     constraints = authority_constraints(records, links)
+    made = 0
     found = catalogues.catalogue_links(
         records,
-        catalogues.composer_keys(state.session),
+        keys,
         links,
         [*rejected, *constraints.cannot_link],
     )
     by_id = {record.entity_id: record for record in records}
     for a, b, count in found:
         canonical, duplicate = _canonical_and_duplicate(by_id[a], by_id[b])
-        method = f"{catalogues.METHOD}:{count}"
+        method = f"{method_name}:{count}"
         existing = state.session.scalars(
             select(PersonMatch).where(
                 ((PersonMatch.entity_id == a) & (PersonMatch.canonical_entity_id == b))
@@ -365,7 +456,9 @@ def _link_shared_catalogues(state: _DedupeState, records: list[PersonRecord]) ->
             state.decided.add((duplicate.entity_id, canonical.entity_id))
             state.catalogued.add((duplicate.entity_id, canonical.entity_id))
         state.catalogue += 1
+        made += 1
     state.session.commit()
+    return made
 
 
 def _rival_authorities(record: PersonRecord, partners: list[PersonRecord]) -> bool:
@@ -464,6 +557,12 @@ def _demote_ambiguous_links(state: _DedupeState, records: list[PersonRecord]) ->
         demoted.update(row.id for row in namesakes)
         rest = [row for row in links if row not in namesakes]
         if _held_back(state, entity_id, rest, by_id):
+            # A namesake reached only by respelling a name does not cast doubt
+            # on the item that spells it the same way.
+            respelled = [row for row in rest if RESPELLED in (row.method or "")]
+            as_written = [row for row in rest if row not in respelled]
+            if as_written and not _held_back(state, entity_id, as_written, by_id):
+                rest = respelled
             demoted.update(row.id for row in rest)
     for row in rows:
         if row.id in demoted:
@@ -495,8 +594,10 @@ class DedupeResult:
     partition: Partition
     # what anchoring on Wikidata did (see :mod:`.authority`)
     anchor: AnchorReport
-    # of ``auto``, the links catalogue evidence made (see :mod:`.catalogues`)
+    # of ``auto``, the links shared works made: a catalogue number or a title (see :mod:`.catalogues`)
     catalogue: int = 0
+    # how many of those rest on a title alone, before any was held back
+    titles: int = 0
     # links sent back to review because they reached two namesakes' authority ids
     ambiguous: int = 0
 
@@ -583,7 +684,8 @@ def dedupe_persons(session: Session) -> DedupeResult:
         _decide_pair(state, a, b)
 
     session.commit()
-    _link_shared_catalogues(state, records)
+    _link_shared_works(state, records, catalogues.METHOD, catalogues.composer_keys(session))
+    titles = _link_shared_works(state, records, catalogues.TITLE_METHOD, catalogues.composer_titles(session))
     _demote_ambiguous_links(state, records)
     partition = apply_clusters(session)
     anchor = AnchorReport(
@@ -607,7 +709,7 @@ def dedupe_persons(session: Session) -> DedupeResult:
         anchor.resolution.unresolved,
     )
     log.info(
-        "auto-linked %d (%d on shared catalogue numbers), queued %d for review "
+        "auto-linked %d (%d on shared catalogue numbers or titles), queued %d for review "
         "(%d link(s) held back as ambiguous between namesakes, %d by what the person performed)",
         state.auto + state.catalogue,
         state.catalogue,
@@ -620,6 +722,7 @@ def dedupe_persons(session: Session) -> DedupeResult:
         review=state.review,
         partition=partition,
         catalogue=state.catalogue,
+        titles=titles,
         ambiguous=state.ambiguous,
         anchor=anchor,
     )

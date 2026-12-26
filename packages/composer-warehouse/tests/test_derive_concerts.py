@@ -239,6 +239,36 @@ def test_choir_credited_as_a_soloist_resolves_to_its_ensemble(session: Session) 
     assert stats.participant_links == 2
 
 
+def test_a_credit_printed_with_a_respelling_resolves_to_the_cleaned_name(session: Session) -> None:
+    """The person is keyed on "Watts, André"; the credit still says it twice."""
+    source = FakeSource(
+        records=(
+            perf_mention(
+                "https://lso.co.uk/watts#w0",
+                "Piano Concerto No. 2",
+                "Liszt",
+                {
+                    "_source": "llm",
+                    "concert_key": "https://lso.co.uk/watts",
+                    "url": "https://lso.co.uk/watts",
+                    "date": "1964-05-01",
+                    "soloists": [{"name": "Watts, Andre (André)", "discipline": "piano"}],
+                },
+            ),
+            person("Watts, Andre (André)", external_id="lso:watts"),
+        ),
+        name="lso",
+    )
+    ingest_source(session, source)
+    derive_concerts(session)
+
+    credit = session.scalars(select(ConcertParticipant)).one()
+    watts = session.get(Entity, credit.entity_id)
+    assert watts is not None
+    assert watts.label == "André Watts"
+    assert credit.name == "Watts, Andre (André)"
+
+
 def test_derive_concerts_handles_rco_source(session: Session) -> None:
     """RCO reports concert-level credits on every work of the concert."""
     rco = FakeSource(

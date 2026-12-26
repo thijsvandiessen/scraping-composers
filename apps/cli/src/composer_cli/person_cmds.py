@@ -46,7 +46,7 @@ def cmd_dedupe_persons(args: argparse.Namespace) -> int:
         result = dedupe_persons(session)
         summary = _partition_summary(result.partition)
     print(
-        f"auto-linked {result.auto} duplicate(s) ({result.catalogue} on shared catalogue numbers), "
+        f"auto-linked {result.auto} duplicate(s) ({result.catalogue} on shared catalogue numbers or titles), "
         f"{result.review} pair(s) need review"
     )
     anchor, resolved = result.anchor, result.anchor.resolution

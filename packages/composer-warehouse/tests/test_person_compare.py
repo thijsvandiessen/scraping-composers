@@ -6,7 +6,15 @@ sharing a first letter agreed.
 """
 
 import pytest
-from composer_warehouse.persons.compare import SURNAME_ONLY, GivenLevel, YearLevel, given_level, year_level
+from composer_warehouse.persons.compare import (
+    SURNAME_ONLY,
+    GivenLevel,
+    YearLevel,
+    given_level,
+    respelled,
+    respelled_as,
+    year_level,
+)
 from composer_warehouse.persons.extract import parse_name
 
 
@@ -85,3 +93,51 @@ def test_missing_given_names_are_surname_only_not_a_conflict() -> None:
 )
 def test_year_levels(a: int | None, b: int | None, expected: YearLevel) -> None:
     assert year_level(a, b) is expected
+
+
+@pytest.mark.parametrize(
+    ("a", "b"),
+    [
+        ("wladimir", "vladimir"),
+        ("josef", "joseph"),
+        ("vasiliy", "vasily"),
+        ("mikhail", "michail"),
+        ("carl", "karl"),
+        ("dmitri", "dmitry"),
+        ("hanns", "hans"),
+    ],
+)
+def test_transliterations_of_a_name_are_one_spelling(a: str, b: str) -> None:
+    assert respelled(a) == respelled(b)
+
+
+@pytest.mark.parametrize(
+    ("a", "b"),
+    [
+        ("jan", "ian"),
+        ("anton", "antony"),
+        ("stephen", "steffen"),
+        ("filler1", "filler11"),
+        ("maria", "marie"),
+    ],
+)
+def test_other_names_are_not(a: str, b: str) -> None:
+    assert respelled(a) != respelled(b)
+
+
+def test_respelled_as_writes_the_name_the_other_way() -> None:
+    theirs = respelled_as(parse_name("Vladimir Jurowski"), parse_name("Jurowski, Wladimir"))
+    assert theirs is not None
+    assert theirs.given == ("vladimir",)
+
+
+@pytest.mark.parametrize(
+    ("a", "b"),
+    [
+        ("Joseph Bonnet", "Bonnet, Joseph"),  # nothing to respell
+        ("Josef Bonnet", "Joseph Bonn"),  # another surname
+        ("Josef Karl Bonnet", "Joseph Anton Bonnet"),  # another second name
+    ],
+)
+def test_respelled_as_is_none_when_spelling_is_not_the_difference(a: str, b: str) -> None:
+    assert respelled_as(parse_name(a), parse_name(b)) is None

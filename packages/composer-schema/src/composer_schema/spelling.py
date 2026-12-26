@@ -4,7 +4,8 @@ The NY Phil archive catalogues a name in ASCII and writes its proper spelling
 in brackets after the word(s) it respells. Kept verbatim, the name shares no
 key with "Béla Bartók" anywhere else (#457), so the scraper reads it as the
 bracketed spelling, and the warehouse does the same for every person label,
-which also covers older bronze snapshots written before the scraper did.
+which also covers older bronze snapshots written before the scraper did. The
+archive writes some of them in round brackets: ``Watts, Andre (André)``.
 
 A bracket counts as a respelling only when it is the word(s) before it with the
 accents put back (Bartok/Bartók, Paert/Pärt, Mork/Mørk, Gungl/Gung'l). Any other
@@ -21,6 +22,8 @@ import unicodedata
 
 #: `` [Bartók]`` after the word(s) it may respell.
 BRACKET = re.compile(r"\s*\[([^\[\]]*)\]")
+#: The same in square or round brackets: `` (André)``.
+_ANY_BRACKET = re.compile(r"\s*(?:\[([^\[\]]*)\]|\(([^()]*)\))")
 _WS = re.compile(r"\s+")
 #: Letters NFKD leaves alone.
 _TRANSLIT = str.maketrans({"ø": "o", "Ø": "O", "ß": "ss", "đ": "d", "ł": "l", "æ": "ae"})
@@ -49,14 +52,14 @@ def apply_bracketed_spellings(name: str) -> str:
 
     Brackets that are not respellings stay as they are (see the module docs).
     """
-    if "[" not in name:
+    if "[" not in name and "(" not in name:
         return name
     out: list[str] = []
     pos = 0
-    for match in BRACKET.finditer(name):
+    for match in _ANY_BRACKET.finditer(name):
         before = name[pos : match.start()]
         words = before.split(" ")
-        first = " ".join(match.group(1).split(",")[0].split())
+        first = " ".join((match.group(1) or match.group(2) or "").split(",")[0].split())
         width = len(first.split())
         if 0 < width <= len(words) and _respells(" ".join(words[-width:]), first):
             out.append(" ".join([*words[:-width], first]))

@@ -1,6 +1,6 @@
 """Tests for parsing person-name labels into structured parts."""
 
-from composer_warehouse.persons.extract import parse_name
+from composer_warehouse.persons.extract import parse_name, suffix_of
 
 
 def test_comma_and_plain_forms_share_surname_and_given() -> None:
@@ -57,3 +57,16 @@ def test_initials_leading_a_surname_still_read_as_given_names() -> None:
 def test_ordinary_names_are_unaffected() -> None:
     assert parse_name("Ludwig van Beethoven").surname == "beethoven"
     assert parse_name("Johann Sebastian Bach").surname == "bach"
+
+
+def test_a_trailing_junior_or_senior_is_not_the_surname() -> None:
+    for label in ("John Corigliano Sr.", "Corigliano, John, Sr."):
+        name = parse_name(label)
+        assert (name.surname, name.given) == ("corigliano", ("john", "sr"))
+        assert suffix_of(name) == "sr"
+    assert suffix_of(parse_name("John Corigliano")) is None
+
+
+def test_a_roman_numeral_and_a_mister_junior_keep_their_reading() -> None:
+    assert parse_name("Johann Strauss II").surname == "ii"
+    assert parse_name("Rodriguez Jr.").surname == "jr"

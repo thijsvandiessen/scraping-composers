@@ -7,14 +7,18 @@ carries no given names or dates to compare (#202). So a number shared in a
 composer-scoped catalogue (:func:`~composer_warehouse.works.schemes.is_composer_scoped`)
 is turned into a link between the two entities' clusters.
 
-A shared number is strong evidence, not proof: an arrangement is filed under
+A title no one else has does the same for the many composers without a
+catalogue: "Hildegard" and "Hildegard of Bingen" both wrote *O pastor
+animarum*, and nobody else did (:data:`MAX_TITLE_HOLDERS`).
+
+A shared number or title is strong evidence, not proof: an arrangement is filed under
 its arranger, a work is misattributed, a label is a family name. So the link
 is conservative, and every rule is about the *names* the number is shared
 between, never a hand-made list:
 
 - **Compatible names.** The two clusters must share a surname, and no pair
-  across them may contradict: a given name that conflicts on that surname
-  ("Leopold" against "Wolfgang Amadeus") or a birth or death year more than
+  across them may contradict: given names that conflict under every spelling
+  Wikidata lists ("Leopold" against "Wolfgang Amadeus"), two authority ids, or a birth or death year more than
   :data:`YEAR_TOLERANCE` apart. "Mozart" and "Wolfgang Amadeus Mozart" pass;
   "Johann Nepomuk Hummel", who holds a KV number by arranging it, does not.
 - **No rival.** A cluster whose partners include two that are incompatible
@@ -44,10 +48,13 @@ from sqlalchemy.orm import Session
 
 from ..works.schemes import is_composer_scoped
 from .cluster import Edge, build_clusters
-from .compare import GivenLevel, given_level
+from .compare import GivenLevel, given_level, respelled_as
+from .constraints import authorities_in_conflict, corroborated
 from .corpus import PersonRecord
+from .match import pairings
 
 METHOD = "shared_catalogue"
+TITLE_METHOD = "shared_title"
 
 #: The score recorded for a catalogue link: above the auto threshold, so it is
 #: a link, and below a perfect name match, which merges first.
@@ -59,6 +66,13 @@ YEAR_TOLERANCE = 2
 #: A number held by more clusters than this is a common arrangement, not
 #: evidence about any one pair (and would cost quadratic pairs).
 MAX_HOLDERS = 50
+
+#: The scheme titles are filed under, beside the catalogues'.
+TITLE = "title"
+
+#: A title more composers than this have is a form or a common text ("Ave
+#: Maria"), and says nothing about who two of them are.
+MAX_TITLE_HOLDERS = 3
 
 #: How many times the numbers a rival shares the stronger partner must share.
 DOMINANCE = 2
@@ -93,6 +107,22 @@ def composer_keys(session: Session) -> dict[uuid.UUID, set[tuple[str, str]]]:
     return keys
 
 
+def composer_titles(session: Session) -> dict[uuid.UUID, set[tuple[str, str]]]:
+    """Every composer entity's normalized titles, by the works it owns and those
+    a mention crediting it resolved to (as :func:`composer_keys` reads numbers)."""
+    titles: dict[uuid.UUID, set[tuple[str, str]]] = {}
+    owners = select(Work.composer_entity_id, Work.title_key).where(Work.composer_entity_id.is_not(None))
+    credited = (
+        select(RawWorkMention.composer_entity_id, Work.title_key)
+        .join(Work, Work.id == RawWorkMention.work_id)
+        .where(RawWorkMention.composer_entity_id.is_not(None))
+    )
+    for composer_id, title in session.execute(union(owners, credited)):
+        if composer_id is not None and title:
+            titles.setdefault(composer_id, set()).add((TITLE, title))
+    return titles
+
+
 def _years_agree(a: int | None, b: int | None) -> bool:
     return a is None or b is None or abs(a - b) <= YEAR_TOLERANCE
 
@@ -105,11 +135,24 @@ def compatible(a: Sequence[PersonRecord], b: Sequence[PersonRecord]) -> bool:
         for y in b:
             if not (_years_agree(x.birth_year, y.birth_year) and _years_agree(x.death_year, y.death_year)):
                 return False
-            if x.name.surname and x.name.surname == y.name.surname:
+            if authorities_in_conflict(x, y) and not corroborated(x, y):
+                return False
+            if levels := _given_levels(x, y):
                 shared_surname = True
-                if given_level(x.name, y.name) is GivenLevel.CONFLICT:
+                if levels == {GivenLevel.CONFLICT}:
                     return False
     return shared_surname
+
+
+def _given_levels(x: PersonRecord, y: PersonRecord) -> set[GivenLevel]:
+    """How the given names compare under every spelling with a surname in
+    common. A bare alias of someone with given names says nothing ("Scarlatti"
+    is an alias of Domenico and of Francesco)."""
+    return {
+        given_level(a, respelled_as(a, b) or b)
+        for a, b in pairings(x.profile(), y.profile())
+        if (a.given or not x.name.given) and (b.given or not y.name.given)
+    }
 
 
 class _Clusters:
@@ -153,8 +196,8 @@ def _shared_counts(
         for key in held:
             by_key.setdefault(key, set()).add(root)
     shared: Counter[tuple[uuid.UUID, uuid.UUID]] = Counter()
-    for roots in by_key.values():
-        if 1 < len(roots) <= MAX_HOLDERS:
+    for (scheme, _), roots in by_key.items():
+        if 1 < len(roots) <= (MAX_TITLE_HOLDERS if scheme == TITLE else MAX_HOLDERS):
             for a, b in combinations(sorted(roots, key=str), 2):
                 shared[(a, b)] += 1
     return shared, holders

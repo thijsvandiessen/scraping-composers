@@ -18,7 +18,7 @@ from composer_warehouse.persons.performing import (
     load_performing,
     performer_names,
 )
-from composer_warehouse.testing import FakeSource, ingest_source, person
+from composer_warehouse.testing import FakeSource, ingest_source, mention, person
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
@@ -386,3 +386,98 @@ def test_the_names_to_look_up_are_the_credited_people_without_an_item(session: S
     assert performer_names(session) == ["Bo Ek", "Colin Smith"]
     dedupe_persons(session)  # being linked takes nobody off the list
     assert performer_names(session) == ["Bo Ek", "Colin Smith"]
+
+
+def _composer(session: Session, *items: EntityDocument, record: EntityDocument | None = None) -> Entity:
+    """Wikidata's ``items`` and a Colin Smith with one work to his name."""
+    ingest_source(session, FakeSource(name="wikidata", records=items))
+    crowd = [person(f"Smith, Filler{i}") for i in range(40)]
+    works = (mention("Opaline Suite", "Smith, Colin", "w1"),)
+    ingest_source(
+        session, FakeSource(name="publisher", records=(record or person("Smith, Colin"), *works, *crowd))
+    )
+    return session.scalars(select(Entity).where(Entity.dedup_key == "colin smith")).one()
+
+
+def test_the_only_composer_of_that_name_is_the_composer(
+    session: Session, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The model queues the name for review; that both compose settles it."""
+    monkeypatch.setattr(PersonScorer, "score", lambda *_: (0.8, "given:exact"))
+    who = _composer(session, _item("Colin Smith", "Q1", "composer", "1901"))
+    dedupe_persons(session)
+    assert _linked_to(session, who) == "Q1"
+    methods = {m.method for m in session.scalars(select(PersonMatch)) if m.status == "auto_linked"}
+    assert methods == {"authority+composer+given:exact"}
+
+
+@pytest.mark.parametrize(
+    ("profession", "score", "method"),
+    [
+        pytest.param("conductor", 0.8, "given:exact", id="the item is no composer"),
+        pytest.param("composer", 0.4, "given:exact", id="the model doubts the name"),
+        pytest.param("composer", 0.8, "given:exact+born:distant", id="the years differ"),
+        pytest.param("composer", 0.8, "given:initials", id="the names are not equal"),
+    ],
+)
+def test_composing_does_not_settle(
+    session: Session, monkeypatch: pytest.MonkeyPatch, profession: str, score: float, method: str
+) -> None:
+    monkeypatch.setattr(PersonScorer, "score", lambda *_: (score, method))
+    who = _composer(session, _item("Colin Smith", "Q1", profession, "1901"))
+    dedupe_persons(session)
+    assert _linked_to(session, who) is None
+
+
+def test_an_empty_item_is_no_namesake_of_a_composer(
+    session: Session, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(PersonScorer, "score", lambda *_: (0.8, "given:exact"))
+    blank = person("Colin Smith", external_id="Q2", url="https://www.wikidata.org/wiki/Q2")
+    who = _composer(session, _item("Colin Smith", "Q1", "composer", "1901"), blank)
+    dedupe_persons(session)
+    assert _linked_to(session, who) == "Q1"
+
+
+def test_the_birth_year_picks_one_of_two_composers(session: Session) -> None:
+    who = _composer(
+        session,
+        _item("Colin Smith", "Q1", "composer", "1956"),
+        _item("Colin Smith", "Q2", "composer", "1960"),
+        record=person("Smith, Colin", SourceClaim("born_on", value="1956")),
+    )
+    assert dedupe_persons(session).anchor.dated == 1
+    assert _linked_to(session, who) == "Q1"
+
+
+def test_a_conductor_spelled_another_way_is_not_the_composer_spelled_the_same(session: Session) -> None:
+    """Wladimir Jurowski conducts, so he is Vladimir, not his grandfather."""
+    ingest_source(
+        session,
+        FakeSource(
+            name="wikidata",
+            records=(
+                _item("Wladimir Smith", "Q1", "composer", "1915", "1972"),
+                _item("Vladimir Smith", "Q2", "conductor", "1972"),
+            ),
+        ),
+    )
+    crowd = [person(f"Smith, Filler{i}") for i in range(40)]
+    ingest_source(session, FakeSource(name="orchestra", records=(person("Smith, Wladimir"), *crowd)))
+    who = session.scalars(select(Entity).where(Entity.dedup_key == "wladimir smith")).one()
+    _concert(session, who, "2010-05-01")
+    dedupe_persons(session)
+    assert _linked_to(session, who) == "Q2"
+
+
+def test_a_birth_year_a_few_years_off_does_not_outweigh_the_concerts(session: Session) -> None:
+    ingest_source(
+        session, FakeSource(name="wikidata", records=(_item("Colin Smith", "Q1", "conductor", "1934"),))
+    )
+    record = person("Smith, Colin", SourceClaim("born_on", value="1929"))
+    crowd = [person(f"Smith, Filler{i}") for i in range(40)]
+    ingest_source(session, FakeSource(name="orchestra", records=(record, *crowd)))
+    who = session.scalars(select(Entity).where(Entity.dedup_key == "colin smith")).one()
+    _concert(session, who, "1975-05-01")
+    dedupe_persons(session)
+    assert _linked_to(session, who) == "Q1"
