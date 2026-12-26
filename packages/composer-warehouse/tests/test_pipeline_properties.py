@@ -268,7 +268,7 @@ def snapshot(session: Session, *, arrival: bool = True) -> dict[str, list[Row]]:
     if not arrival:
         waiting = session.scalars(select(RawWorkMention).where(RawWorkMention.match_status == "needs_review"))
         for m in waiting:
-            features = mention_features(source[m.source_id], m.raw_title, m.raw_composer, json.loads(m.raw))
+            features = mention_features(m.raw_title, m.raw_composer, json.loads(m.raw))
             for scheme, value in features.identifiers:
                 identifiers.setdefault((m.candidate_work_id, scheme, value), source[m.source_id])
 

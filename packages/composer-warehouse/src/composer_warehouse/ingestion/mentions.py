@@ -56,7 +56,7 @@ def resolve_mention(
     Deleting it here would be irreversible and would have to account for
     ``raw_work_mentions.candidate_work_id``, a second foreign key into
     ``works``."""
-    features = mention_features(state.source.name, mention.title, mention.composer, mention.raw)
+    features = mention_features(mention.title, mention.composer, mention.raw)
     works = state.caches.work_candidates
     result = state.matches.resolve(works.key(composer_id), features, works.of(composer_id))
 

@@ -196,9 +196,10 @@ of merging; a title giving both a piece's number and its set's keeps the piece's
 Several numbers in one title are a set too, however they are written: "Kadenzen
 zu den Klavierkonzerten: KV 175, KV 238" is `KV 175,238`, because as two
 numbers it would match both concertos and join them into one work. Besides the title, `works/sources.py` reads
-what a source states elsewhere in the payload: IMSLP's "Opus/Catalogue Number"
-(not its internal `ILB` number), the item QID of every Wikidata work source
-(`wikidata_works`, `wikidata_catalogue`, `wikidata_instrumentation`), and `wikidata_catalogue`'s catalogue codes, MusicBrainz ids and ISWCs. A Wikidata catalogue code
+what a payload states elsewhere, by its keys and not by which source sent it:
+an opus/catalogue number as text (IMSLP's field, not its internal `ILB`
+number), the work's Wikidata item, and Wikidata's catalogue codes, MusicBrainz
+ids and ISWCs. A Wikidata catalogue code
 is read by its catalogue item (`stated_catalogue`), so Terry's bare `238/3` is
 `Ty 238/3`, and a code in a catalogue with no known scheme is stored under the
 item itself (`wd:Q16749680`, `c 48`), which two Wikidata items still match on.
@@ -482,10 +483,12 @@ one ensemble.
 
 **Concerts are derived in silver** from the mentions' raw performance context
 (`composer-ingest derive-concerts`, also run automatically before a
-promote when silver changed): mentions are grouped into concerts per source (berlinphil by its
-concert id, nyphil by program + date, concertgebouw by date + city, rco and
-wienerphil by their own concert ids, dates normalized to ISO) with season and
-event type. Conductors, soloists (with their instrument/voice) _and the
+promote when silver changed): mentions are grouped into concerts per source, dates normalized to ISO, with
+season and event type. What keys a concert is told by the payload's format, not
+the source's name: the archive's own concert id (berlinphil, rco, wienerphil),
+program + date (nyphil), or date + city (concertgebouw_archive). A new source
+that writes one of these needs no change in `concerts/payloads.py`. The Concertgebouw
+archive loaded under its old name, `concertgebouw`, is skipped. Conductors, soloists (with their instrument/voice) _and the
 orchestra_ are resolved to entities by normalized name — against the person
 **and** ensemble entities whatever the credit's role, because a credit's slot
 says how the source filed the name, not what the name is (choirs turn up among
@@ -659,7 +662,7 @@ factories) come from `composer_warehouse.testing`.
 | `test_work_memory.py` | The searches a run remembers: property-based (Hypothesis), the same answer as a fresh search whatever works are added or gain a number between two mentions; a repeated title scoring only what changed, or everything once its own match did; composers searched apart; and, through an ingest, a repeated title sent to review by a work created in between, and matched by a number its work gained. |
 | `test_work_matching.py` | Scoring candidates and deciding auto-match, review or create; K and KV as one Köchel number, catalogue and Wikidata conflicts, old and new Köchel kept apart, derived works never matching their parent, a range or list conflicting with a piece inside it (#358), and the pruned candidate search giving exactly what scoring every candidate gives, with a fraction of the title comparisons (#366). |
 | `test_work_matching_properties.py` | Property-based (Hypothesis) over generated titles: the title ratio and the score the same whichever side is the mention, so ingest order can't decide a match (difflib's own ratio is not symmetric); the compiled ratio equal to difflib's; scores in [0, 1]; every work auto-matching itself; the pruned search equal to a full scan, first of equal best scores winning; and `resolve` following the best score, unless `same_title` names the one work of the same words. |
-| `test_work_identity.py` | Identity end to end (#351): the four Mozart No. 40 titles resolving to one work plus a version linked to it, a Brandenburg movement and arrangement linked to BWV 1048 without merging, an ambiguous parent left unlinked, IMSLP's structured catalogue field and a shared Wikidata item as strong keys (a `wikidata_instrumentation` mention matching on its item too), stored identifiers matching in the next run, Wikidata ids normalised, Wikidata codes read by their catalogue item (Terry's `238/3`, a `wd:<QID>` fallback two items match on, #361), P361 links, `link_works` rebuilding rather than accumulating, and catalogue ranges (#358): pieces linked `part_of` their range rather than merged into it, IMSLP's structured range kept apart from its first piece, a number inside nested sets linked to the smallest, one inside overlapping sets left unlinked, only known catalogue schemes with bounded ranges expanded (#378), and a title listing several concertos not joining them. |
+| `test_work_identity.py` | Identity end to end (#351): the four Mozart No. 40 titles resolving to one work plus a version linked to it, a Brandenburg movement and arrangement linked to BWV 1048 without merging, an ambiguous parent left unlinked, IMSLP's structured catalogue field and a shared Wikidata item as strong keys (a `wikidata_instrumentation` mention matching on its item too, any source's payload read by its keys, and another source's `item` text not taken for a QID), stored identifiers matching in the next run, Wikidata ids normalised, Wikidata codes read by their catalogue item (Terry's `238/3`, a `wd:<QID>` fallback two items match on, #361), P361 links, `link_works` rebuilding rather than accumulating, and catalogue ranges (#358): pieces linked `part_of` their range rather than merged into it, IMSLP's structured range kept apart from its first piece, a number inside nested sets linked to the smallest, one inside overlapping sets left unlinked, only known catalogue schemes with bounded ranges expanded (#378), and a title listing several concertos not joining them. |
 | `test_work_entities.py` | Work entities linked to their work: through a mention under the same id, through a Wikidata mention per composer (`Q1:Q7294`) to every work it resolved, not through an anthology item or another source's id, nothing for an unmatched mention, the link following a re-matched mention and rebuilt rather than kept, one entity two sources share linked once per source, and a folded work's links removed by `merge_works` and restored on the merged work by `refresh_derived`. |
 | `test_work_merge.py` | Works across a composer's duplicate entities (#362): KV 550 by "Mozart" and "Wolfgang Amadeus Mozart" folded into one work once the persons are linked (the version still linked to it), composerless works folded into the owner of their catalogue but not into an arranger's or a per-composer scheme's, a shared letter (Chopin's and Dvořák's `B`, Helm's and Holst's `H`) owned per composer (#456), nothing folded without a person link, mentions, identifiers and the earlier premiere moved, idempotent re-runs, a work folded in a later round taking the works it absorbed along, ingest matching a duplicate's mention against its canonical, and `refresh_derived` folding before it links. |
 
@@ -696,7 +699,7 @@ factories) come from `composer_warehouse.testing`.
 | File | Covers |
 | --- | --- |
 | `test_link_places.py` | Linking a bare place to the pinned place of the same name, leaving ambiguous and unmatched names alone, and a re-run dropping a link that became ambiguous. |
-| `test_derive_concerts.py` | Grouping mentions into concerts per source, resolving conductors, soloists and the orchestra, choirs credited as soloists, a credit resolved through an ensemble anchor's alias, re-running, each composer's concert count, and ids derived from source + key that a new concert sorting first doesn't move. |
+| `test_derive_concerts.py` | Grouping mentions into concerts per source, resolving conductors, soloists and the orchestra, choirs credited as soloists, a credit resolved through an ensemble anchor's alias, re-running, each composer's concert count, ids derived from source + key that a new concert sorting first doesn't move, a new source in a known format, a work's title kept apart from the concert's, an archive also loaded under its old name counted once, and a performance with no concert key deriving none. |
 | `test_derive_recordings.py` | Grouping release payloads into recordings, merging one album across pages, keeping different performers or catalogue numbers apart, a page linked to two releases joining neither, IMSLP and scraper payloads, each composer's recording count, and ids derived from source + key. |
 | `test_recording_cluster_properties.py` | Property-based (Hypothesis) over generated pages: every row in exactly one cluster, never two catalogue numbers in one release, clusters unchanged when page keys are respelled (and so re-sorted), a page with another title changing nothing, and plain connected components of the performer links wherever no block has two catalogue numbers. |
 | `test_freshness.py` | Promote's refresh skipped while silver is unchanged, and run after a load (one of the same records too), a person match or link, a review decision, a changed work match, a code change, during a running load, and after a refresh that failed part-way. |

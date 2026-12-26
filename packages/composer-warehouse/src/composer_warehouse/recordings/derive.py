@@ -77,7 +77,7 @@ def _participants(raw: dict[str, Any]) -> tuple[tuple[str, str, str | None], ...
     return tuple(result)
 
 
-def _recording_fields(source_name: str, raw: dict[str, Any]) -> _RecordingFields | None:
+def _recording_fields(raw: dict[str, Any]) -> _RecordingFields | None:
     """Recording identity and fields for one mention's payload, or None when the
     payload is not a recording with a usable identity.
 
@@ -113,14 +113,11 @@ class DeriveRecordingsStats:
 
 def _group_recordings(session: Session) -> dict[Key, dict[str, Any]]:
     """Fold all work mentions into recordings keyed by (source, external key)."""
-    source_names: dict[int, str] = {
-        source_id: name for source_id, name in session.execute(select(Source.id, Source.name))
-    }
     recordings: dict[Key, dict[str, Any]] = {}
     for mention_id, source_id, raw in session.execute(
         select(RawWorkMention.id, RawWorkMention.source_id, RawWorkMention.raw)
     ):
-        fields = _recording_fields(source_names.get(source_id, ""), json.loads(raw))
+        fields = _recording_fields(json.loads(raw))
         if fields is None:
             continue
         recording = recordings.setdefault(
