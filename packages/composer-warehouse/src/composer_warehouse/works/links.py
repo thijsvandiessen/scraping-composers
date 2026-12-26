@@ -169,7 +169,7 @@ def _wikidata_links(session: Session) -> dict[tuple[uuid.UUID, str, uuid.UUID], 
 
 
 def link_works(session: Session) -> LinkStats:
-    """Delete and rebuild ``work_links``; commits."""
+    """Delete and rebuild ``work_links``."""
     session.execute(delete(WorkLink))
     links, ambiguous = _catalogue_links(session)
     for key, method in _wikidata_links(session).items():
@@ -177,7 +177,7 @@ def link_works(session: Session) -> LinkStats:
 
     for (work_id, relation, target_id), method in sorted(links.items(), key=lambda item: str(item[0])):
         session.add(WorkLink(work_id=work_id, relation=relation, target_work_id=target_id, method=method))
-    session.commit()
+    session.flush()
 
     methods = Counter(links.values())
     return LinkStats(

@@ -318,6 +318,5 @@ def refresh_person_names(session: Session) -> PersonNameStats:
     for batch in range(0, len(changes), 5000):
         session.execute(update(Entity), changes[batch : batch + 5000])
     stats.changed = len(changes)
-    session.commit()
     log.info("person names: %d persons, %d changed, %s", stats.persons, stats.changed, dict(stats.by_source))
     return stats

@@ -550,6 +550,13 @@ concerts, then recordings. It is what
 `rebuild-silver`, `composer-ingest promote` and the admin API's Promote call,
 so a pass added there reaches all three.
 
+A pass never commits. It writes to the session it is given and leaves the
+transaction to its caller, so it can be run and rolled back. The callers that
+commit are `refresh_derived` (after each pass, so silver is locked for one pass
+at a time), the rebuild (after each step on its staging database) and the
+`composer-ingest` commands (once, at the end). Ingest is the exception: it
+commits in batches, so a source that fails part-way keeps what it loaded.
+
 The passes take minutes, and most promotes follow a rebuild that has just run
 them. So a refresh records a fingerprint of what it read in `derived_state`
 (`freshness.py`), and a promote skips the passes while it still matches
@@ -703,6 +710,7 @@ factories) come from `composer_warehouse.testing`.
 | `test_derive_recordings.py` | Grouping release payloads into recordings, merging one album across pages, keeping different performers or catalogue numbers apart, a page linked to two releases joining neither, IMSLP and scraper payloads, each composer's recording count, and ids derived from source + key. |
 | `test_recording_cluster_properties.py` | Property-based (Hypothesis) over generated pages: every row in exactly one cluster, never two catalogue numbers in one release, clusters unchanged when page keys are respelled (and so re-sorted), a page with another title changing nothing, and plain connected components of the performer links wherever no block has two catalogue numbers. |
 | `test_freshness.py` | Promote's refresh skipped while silver is unchanged, and run after a load (one of the same records too), a person match or link, a review decision, a changed work match, a code change, during a running load, and after a refresh that failed part-way. |
+| `test_transactions.py` | No pass over silver commits: each one, and all of them in a row, undone by a rollback; a caller's pending changes surviving the passes that expire the session; and a failing `refresh_derived` keeping the passes that finished. |
 | `test_rebuild.py` | `rebuild-silver`: replaying every bucket source and run (each load, the dedupe, the derive passes and the swap timed in the manifest), preserving human decisions (one on a performer split from a namesake too), skipping raw-page snapshots, failure keeping the old database, refusing a missing or pages-only bucket with the database and manifest untouched while one loadable source still rebuilds (#192), work links recreated on every rebuild, works split across a composer's duplicate entities folded after the dedupe (#362), the same genre entities and links as a live ingest when old label-only runs are replayed, and the cross-source caches loaded once per rebuild, not once per source (#136). Two cases also run on Postgres, one checking the rebuilt concert keeps its derived id. |
 | `test_pipeline_properties.py` | Property-based (Hypothesis) over generated sources (persons, plain, concert and recording mentions from a small shared vocabulary), comparing every silver table by content rather than by id: re-ingesting the same documents changing nothing, before and after the dedupe and derivation passes; the same silver for any source order, apart from what is first-come by design (entity labels, a work's canonical title, each mention's match status, a waiting mention's title and catalogue number counted with the work it waits on); and two `rebuild-silver` runs from one bucket building identical silver. A guard fails when a new table isn't in the comparison. |
 | `test_genres.py` | Genres and movements keyed on their QID across label changes, the record and claim paths meeting on one entity, label keys without a QID, linking label-only genres by label or alias (and not when ambiguous), relinking from scratch, the same genre set for any ingest order, and the orphan report's counts and ranking, musical forms counted apart from the orphans, and the share of person tags reached. |

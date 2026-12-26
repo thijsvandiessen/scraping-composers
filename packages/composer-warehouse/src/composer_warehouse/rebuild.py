@@ -176,7 +176,7 @@ def _apply_person_decisions(session: Session, decisions: Sequence[PersonDecision
         if decision.status == "accepted":
             duplicate.canonical_entity_id = decision.canonical_entity_id
         applied += 1
-    session.commit()
+    session.flush()
     return applied, dropped
 
 
@@ -216,7 +216,7 @@ def _apply_work_decisions(session: Session, decisions: Sequence[WorkDecision]) -
         mention.match_method = "manual"
         add_alias(session, work.id, mention.raw_title, mention.source_id)
         applied += 1
-    session.commit()
+    session.flush()
     return applied, dropped
 
 
@@ -278,7 +278,7 @@ def _replay(engine: Engine, plan: _Replay) -> RebuildStats:
     """Build a complete silver database on ``engine`` from the plan's sources in the bucket.
 
     Each source's load is timed as ``load.<source>``, and every pass after it
-    under its own name.
+    under its own name, and committed when it is done.
     """
     bucket, sources, base_url_for, phases = plan.bucket, plan.sources, plan.base_url_for, plan.phases
     person_decisions, work_decisions = plan.decisions
@@ -308,12 +308,16 @@ def _replay(engine: Engine, plan: _Replay) -> RebuildStats:
 
         # First: it mints the performers a reviewer may have decided on (see persons.namesakes).
         derive_credits(session, phases)
+        session.commit()
         with phases.phase("person_decisions"):
             person_applied, person_dropped = _apply_person_decisions(session, person_decisions)
+            session.commit()
         with phases.phase("dedupe_persons"):
             deduped = dedupe_persons(session)
+            session.commit()
         with phases.phase("work_decisions"):
             work_applied, work_dropped = _apply_work_decisions(session, work_decisions)
+            session.commit()
         derived = refresh_derived(session, phases=phases)
 
     return RebuildStats(

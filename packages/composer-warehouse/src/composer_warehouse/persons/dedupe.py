@@ -65,7 +65,7 @@ from .performing import CreditFit, Performing, load_performing
 
 log = logging.getLogger(__name__)
 
-COMMIT_BATCH = 1000
+FLUSH_BATCH = 1000
 
 CREDIT_SCORE = 0.99
 """The score of a link made on what the record performed: a verdict, not a
@@ -165,8 +165,8 @@ def _record_decision(
         else:
             state.anchor_queued += 1
     state.pending += 1
-    if state.pending % COMMIT_BATCH == 0:
-        state.session.commit()
+    if state.pending % FLUSH_BATCH == 0:
+        state.session.flush()
 
 
 def _credit_link(fit: CreditFit, value: float, method: str) -> bool:
@@ -259,7 +259,7 @@ def reset_person_links(session: Session) -> tuple[int, int]:
         .where(Entity.kind == "person", Entity.canonical_entity_id.is_not(None), ~accepted.exists())
         .values(canonical_entity_id=None),
     )
-    session.commit()
+    session.flush()
     # The bulk statements bypassed the identity map; drop any stale Entity or
     # PersonMatch still loaded so a dedupe run in the same session sees the reset.
     session.expire_all()
@@ -365,7 +365,7 @@ def _link_shared_catalogues(state: _DedupeState, records: list[PersonRecord]) ->
             state.decided.add((duplicate.entity_id, canonical.entity_id))
             state.catalogued.add((duplicate.entity_id, canonical.entity_id))
         state.catalogue += 1
-    state.session.commit()
+    state.session.flush()
 
 
 def _rival_authorities(record: PersonRecord, partners: list[PersonRecord]) -> bool:
@@ -470,7 +470,7 @@ def _demote_ambiguous_links(state: _DedupeState, records: list[PersonRecord]) ->
             row.status = "needs_review"
             _count_demotion(state, (row.entity_id, row.canonical_entity_id))
     state.ambiguous = len(demoted)
-    state.session.commit()
+    state.session.flush()
 
 
 @dataclass(frozen=True)
@@ -532,7 +532,7 @@ def apply_clusters(session: Session) -> Partition:
         target = wanted.get(entity_id)
         if entity.canonical_entity_id != target:
             entity.canonical_entity_id = target
-    session.commit()
+    session.flush()
     log.info(
         "%d cluster(s), %d member(s), largest %d; %d merge(s) refused, "
         "%d authority conflict(s) discharged as corroborated",
@@ -546,7 +546,11 @@ def apply_clusters(session: Session) -> Partition:
 
 
 def dedupe_persons(session: Session) -> DedupeResult:
-    """Run the dedupe pass over every person entity."""
+    """Run the dedupe pass over every person entity.
+
+    Writes the matches and links but leaves the commit to the caller, so a pass
+    that fails part-way can be rolled back whole.
+    """
     entities = list(session.scalars(select(Entity).where(Entity.kind == "person")))
     records = load_records(session, entities)
     scorer = PersonScorer(default_model(), build_corpus(records))
@@ -582,7 +586,7 @@ def dedupe_persons(session: Session) -> DedupeResult:
     for a, b in candidate_pairs(records):
         _decide_pair(state, a, b)
 
-    session.commit()
+    session.flush()
     _link_shared_catalogues(state, records)
     _demote_ambiguous_links(state, records)
     partition = apply_clusters(session)

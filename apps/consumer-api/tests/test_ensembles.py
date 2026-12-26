@@ -70,6 +70,7 @@ def _seeded_factory() -> sessionmaker[Session]:
         ingest_source(s, berlinphil)
         anchor_ensembles(s)
         derive_concerts(s)
+        s.commit()
     return factory
 
 
