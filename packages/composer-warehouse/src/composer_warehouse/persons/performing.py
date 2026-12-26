@@ -206,6 +206,7 @@ class Performing:
     only_perform: frozenset[uuid.UUID] = frozenset()
     """The items ``wikidata_performers`` brought in that Wikidata calls neither a
     composer nor a conductor."""
+    composers: frozenset[uuid.UUID] = frozenset()
     works: dict[uuid.UUID, int] = field(default_factory=dict[uuid.UUID, int])
     """How many work titles name each person as the composer."""
 
@@ -224,6 +225,13 @@ class Performing:
         if credits.mostly_conducts:
             return item.entity_id in self.conductors
         return not credits.instruments.isdisjoint(self.players.get(item.entity_id, ()))
+
+    def composes_too(self, record: PersonRecord, item: PersonRecord) -> bool:
+        """Whether both are composers: ``record`` is known for its works rather
+        than for performing, and Wikidata calls ``item`` a composer."""
+        credits = self.credits.get(record.entity_id)
+        performed = 0 if credits is None else credits.conducted + credits.other
+        return item.entity_id in self.composers and self.works.get(record.entity_id, 0) > performed
 
     def fit(self, record: PersonRecord, item: PersonRecord) -> CreditFit:
         """How ``record``'s credits fit ``item``, an entity with a QID."""
@@ -369,6 +377,7 @@ def load_performing(session: Session) -> Performing:
         conductors=frozenset(professions[CONDUCTOR]),
         players={entity_id: frozenset(families) for entity_id, families in players.items()},
         only_perform=frozenset(fetched).difference(*professions.values()),
+        composers=frozenset(professions["composer"]),
         works=composed_mentions(session),
     )
 

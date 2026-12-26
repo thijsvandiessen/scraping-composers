@@ -21,6 +21,11 @@ from composer_schema.spelling import apply_bracketed_spellings
         ("Baer [Bär], Olaf", "Bär, Olaf"),
         ("Mork [Mørk], Truls", "Mørk, Truls"),
         ("Gungl [Gung'l], Joseph", "Gung'l, Joseph"),
+        # round brackets
+        ("Watts, Andre (André)", "Watts, André"),
+        ("Jarvi (Järvi), Neeme", "Järvi, Neeme"),
+        ("Semkow, Georg (Jerzy)", "Semkow, Georg (Jerzy)"),
+        ("Josef Hellmesberger (Vater)", "Josef Hellmesberger (Vater)"),
         # not a respelling: left where it is
         ("Bucharoff [Buchalter], Simon", "Bucharoff [Buchalter], Simon"),
         ("Heller, Stephen [István]", "Heller, Stephen [István]"),

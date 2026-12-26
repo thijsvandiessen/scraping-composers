@@ -31,6 +31,7 @@ from sqlalchemy.orm import Session
 from .ensembles import AnchorStats, anchor_ensembles, ensemble_match_key
 from .freshness import derived_is_current, forget_derived, record_derived
 from .genres import GenreLinkStats, link_label_genres
+from .ingestion.entities import clean_person_label
 from .persons.names import PersonNameStats, refresh_person_names
 from .places import LinkPlacesStats, link_places
 from .works.entities import WorkEntityStats, link_work_entities
@@ -68,7 +69,13 @@ class ParticipantResolver:
         return self.person_by_key.get(key) or self.ensemble_by_key.get(key)
 
     def _resolve_name(self, role: str, name: str) -> uuid.UUID | None:
-        return self._resolve(role, dedup_key(name)) or self.anchor_by_alias.get(ensemble_match_key(name))
+        # A person is keyed on their cleaned label ("Watts, Andre (André)" as
+        # "Watts, André"), while the credit still has the name as printed.
+        return (
+            self._resolve(role, dedup_key(name))
+            or self._resolve(role, dedup_key(clean_person_label(name)))
+            or self.anchor_by_alias.get(ensemble_match_key(name))
+        )
 
 
 @dataclass(frozen=True)

@@ -333,9 +333,26 @@ the gap **non-destructively**:
   to review. One that still names several (two
   John Williamses, born 1932 and 1941) is held back: every machine link it has,
   anchored or pairwise, goes to review. The pairwise pass below still runs over every record, for
-  the names no item carries. `dedupe-persons` reports the anchored links, the
+  the names no item carries. A birth year every source agrees on picks the one
+  item born that year that does what the record is known for, and an item that
+  says nothing (no dates, no profession) is no namesake of a composer.
+  `dedupe-persons` reports the anchored links, the
   names told apart by dates, the links made on what someone performed, the held-back names, and how the persons without a QID came out: resolved to an
   item (by either route), resolved pairwise only, or not at all;
+- a composer is linked to the one Wikidata item of exactly their name below the
+  auto threshold too, when that item is a composer and the model finds the pair
+  worth a review (method `authority+composer+<levels>`, score 0.99). Most
+  publishers print a name and no dates, so the name is all there is; of the
+  records that do have dates, 98% agree with the item they would be linked to
+  ([`MODEL.md`](src/composer_warehouse/persons/MODEL.md));
+- a given name written in another language or transliteration ("Josef" and
+  "Joseph", "Vasiliy" and "Vasily": `compare.respelled`) is scored as the same
+  name, with method `respelled+<levels>`. Such a link never costs a record its
+  link to the item that spells the name as the record does. Two people of one
+  surname, born and dead in the same years, with nearly the same given names
+  ("Jasques" and "Jacques" Aubert) are linked as `same_life+given:conflict`;
+- a name with "Jr." or "Sr." that the other lacks is never linked on the name
+  alone;
 - `performing` adds what a record performed, for the many conductors, singers
   and players a concert or recording source credits by name alone. A record is
   linked to the Wikidata item it is anchored to below the auto threshold too
@@ -348,6 +365,10 @@ the gap **non-destructively**:
   as one family. With recordings but no dated concerts, or an item without a birth
   year, the model must also find the pair worth a review; and someone with only
   recordings must have lived into the recording era.
+  A birth year up to ten years off does not outweigh concerts within the
+  item's lifetime. When no item of the name does the same, one spelled another
+  way may: "Wladimir Jurowski", a conductor, is Vladimir and not the composer
+  Wladimir.
   Of several items with one name, the only one that does the same, and could
   have performed all of it, is chosen; two of them stay a guess. What an item plays comes from
   `wikidata_performers`, which looks up the names `performer_names` lists
@@ -400,7 +421,9 @@ the gap **non-destructively**:
   number through the works it owns *and* the mentions crediting it: once a link
   lets `merge_works` fold "Mozart"'s works into Wolfgang Amadeus's, only the
   mentions still name "Mozart", and without them a `--reset` lost every
-  catalogue link the merge had consumed.
+  catalogue link the merge had consumed. A title at most three composers have is
+  read the same way afterwards (method `shared_title:<count>`), which links the
+  "Chopin", "Ravel" and "Hildegard" whose works have no catalogue number.
 
 A bare surname is a comparison level of its own (`one_surname_only`, or
 `both_surname_only` when neither side has given names), fitted like the others
@@ -650,7 +673,7 @@ factories) come from `composer_warehouse.testing`.
 | `test_ingest_premieres.py` | A mention's world premiere carried onto its work: a new work, a later source backfilling a NULL, an earlier date winning across sources and within one run, a later one not, a full date refining a year, a corrected mention, the winning source recorded, and house premieres ignored. |
 | `test_ingest_language.py` | The language a source states stored with entity records and work mentions, and filled in on a re-sighting of a record stored without one, without re-matching the mention. |
 | `test_ingest_mentions.py` | Work mentions: creating a work and alias, matching an existing work, the same title under two composers, re-ingesting with a corrected title or composer, a mention repeated within one batch, and mentions kept when a source fails. |
-| `test_ingest_noisy_names.py` | Person labels cleaned at ingest: markdown tag links, bracketed respellings, wholly bracketed names and arranger/"nach" notes and publisher credit lines handled (but not "(Arrigo Boito)" or a bracket that is no respelling); an older nyphil snapshot's bracketed name folding into the newer plain one; a placeholder behind markup still recognised; a Wikidata blank-node URL minting no person; a markdown record folding into the plain name another source gives, with bronze verbatim; a mention's and a claim's arranger note dropped; a label still carrying markup logged, not dropped. |
+| `test_ingest_noisy_names.py` | Person labels cleaned at ingest: markdown tag links, bracketed respellings (square or round), wholly bracketed names and arranger/"nach" notes and publisher credit lines handled (but not "(Arrigo Boito)" or a bracket that is no respelling); an older nyphil snapshot's bracketed name folding into the newer plain one; a placeholder behind markup still recognised; a Wikidata blank-node URL minting no person; a markdown record folding into the plain name another source gives, with bronze verbatim; a mention's and a claim's arranger note dropped; a label still carrying markup logged, not dropped. |
 | `test_ingest_placeholders.py` | Placeholder names (Anonymous, Traditional, Various, N.N., Audience) never becoming persons: recognised in any spelling but exact on the whole key (Anonymous 4, Anonymous IV stay people); a mention keeping its verbatim attribution with no composer, also when re-sighted; a claim pointing at one dropped; a source record for one kept without an entity. |
 
 **Works**
@@ -671,19 +694,19 @@ factories) come from `composer_warehouse.testing`.
 | File | Covers |
 | --- | --- |
 | `test_person_names.py` | Names split at ingest (comma, last word, unsplit), then refined by `refresh_person_names`: a record or work mention printed surname-first (pooled across a QID twin), a source's name fields (and one that is not how the label ends ignored), the label's comma outranking every other source, Wikidata's family names outranking another record's comma (Tan Dun, pooled across a QID twin) and splitting double surnames in the label's spelling while a differently transliterated one is passed over, a record that marks more of the surname than Wikidata states keeping its split, Wikidata's family names making no bare name a known surname, a Wikidata split leaving the person model's input as it was, `stated_names` reading a wikidata record's names, a single name taken as a known surname, splitting and turning round persons minted before the columns existed and settling on a second run, `refresh_derived` running the pass, a renamed record cleaned and split like a new one, and the person model reading the printed name. |
-| `test_person_extract.py` | Parsing name labels: comma and plain forms, initials, particles. |
+| `test_person_extract.py` | Parsing name labels: comma and plain forms, initials, particles, a trailing "Jr." or "Sr.". |
 | `test_person_readings.py` | Alternate readings (#201): surname-first and run-together surnames, none for a comma form or a generational suffix; blocking and scoring a reversed pair (`Ye Xiaogang` / `Xiaogang Ye`) and a run-together one (`Adrian Le Roy` / `Adrian Leroy`) that were gated out before; no pairing on a shared first name, on an initial, through an alias read backwards, or for a name of three words; every pair blocked before still blocked; the Strauss family gaining no auto-link; the dedupe pass proposing a reversed pair. |
-| `test_person_compare.py` | Reducing a pair to comparison levels; the regression suite for #173 (initials vs spelled-out names), and one vs both sides surname-only (#202). |
+| `test_person_compare.py` | Reducing a pair to comparison levels; the regression suite for #173 (initials vs spelled-out names), one vs both sides surname-only (#202), and transliterations of a given name read as one spelling. |
 | `test_fellegi_sunter.py` | The linkage engine: weights as log2 Bayes factors, term frequency, the prior estimate, supervised fitting, JSON round-trip. |
 | `test_person_low_trust.py` | A low-trust source (`harant`) in the person model: its year dropped beside another source's, read alone but backing nothing, not counted as a source when choosing a canonical record, and never making dates corroborated. |
 | `test_person_matching.py` | Scoring and classifying a pair with the shipped model: dates, generations, rare surnames, aliases, cut-points, and a bare surname scoring as evidence but never auto-linking (#202). |
 | `test_person_authority.py` | Anchoring on Wikidata (#205): index keys ignoring word order and particles but not initials, no lookup on a bare surname, an item found by alias and by a reversed reading, a name two items hold finding both; a spelling anchored to its one item, an anchor the model scores as distinct left unlinked, a name held by two items (John Williams) staying unlinked when its date is only near one of them, dates from another lifetime ruling an item out (Alexander Varlamov 1801 vs 1904) a record every item is ruled out of naming none, an item chosen because it shares both years (Bach beside an undated namesake), a link to the item not chosen queued, an undated item merely left over (Thomas Butler) not costing a record the one that shares its years, and one shared year, a year one off, low-trust dates or two items with the same years choosing nothing, and the authority / pairwise / unresolved report. |
-| `test_person_performing.py` | What a record performed as evidence: a conductor alive at every concert linked below the auto threshold, one concert outside the item's life, a composer namesake or a half-soloist not, a player of the same instrument family linked and one of another instrument, or of a one-off one, not, the only conductor or trumpeter of several namesakes chosen and two conductors left a guess, a drummer's name not holding back a record that only composes, a link on a rare name alone held back when the item only sings or wasn't alive, how recordings, reissues, missing birth years, unknown instruments and the recording era weigh, the credits read from the concert and recording tables, what the items do read from both Wikidata person sources, and the names `performer_names` lists. |
+| `test_person_performing.py` | What a record performed as evidence: a conductor alive at every concert linked below the auto threshold, one concert outside the item's life, a composer namesake or a half-soloist not, a player of the same instrument family linked and one of another instrument, or of a one-off one, not, the only conductor or trumpeter of several namesakes chosen and two conductors left a guess, a birth year a few years off not outweighing the concerts, a conductor spelled another way chosen over the composer spelled the same, the only composer of a name linked (not when the item is no composer, the model doubts it, the years differ or the names are not equal), an empty item no namesake of a composer, a birth year picking one of two composers, a drummer's name not holding back a record that only composes, a link on a rare name alone held back when the item only sings or wasn't alive, how recordings, reissues, missing birth years, unknown instruments and the recording era weigh, the credits read from the concert and recording tables, what the items do read from both Wikidata person sources, and the names `performer_names` lists. |
 | `test_person_namesakes.py` | A performer split from a composer of the same name: concerts from another lifetime moved to a namesake and recordings along with them, the same result when derived again, a misdated concert left, each linked to their own item and never to each other, and when credits count as a namesake's (concerts before ten or after death, credits without an instrument, recordings, disputed dates). |
 | `test_person_constraints.py` | Cannot-links from distinct QIDs and MusicBrainz ids, and when corroboration discharges them. |
 | `test_person_cluster.py` | Turning scored pairs into clusters: chains, cannot-links (also transitive), edge-order independence. |
-| `test_dedupe_persons.py` | The `dedupe-persons` pass over a warehouse: auto-link vs review, `--reset`, clusters and canonicals (an authority-anchored member over a fuller name, then more sources over a fuller name, #379), reviewer decisions, QID twins, and a namesake family (Johann Strauss I/II/III) never collapsed onto one member by a bare or undated record (#202). |
-| `test_person_catalogues.py` | Catalogue evidence (#362): a surname-only entity linked to the composer whose Köchel numbers it shares; conflicting given names, different surnames, rivals, years a generation apart and per-composer schemes (`WoO`) never linked; a dominant partner beating a weak rival; a review-queued pair upgraded; the link surviving the `merge_works` fold it causes and a `--reset` after it; cluster compatibility; cannot-links honoured. |
+| `test_dedupe_persons.py` | The `dedupe-persons` pass over a warehouse: auto-link vs review, `--reset`, clusters and canonicals (an authority-anchored member over a fuller name, then more sources over a fuller name, #379), reviewer decisions, QID twins, and a namesake family (Johann Strauss I/II/III) never collapsed onto one member by a bare or undated record (#202); two spellings of a given name scored as one, without costing a record the item spelled its way; the same years and nearly the same name linked, and a "Jr." not linked to his father. |
+| `test_person_catalogues.py` | Catalogue evidence (#362): a surname-only entity linked to the composer whose Köchel numbers it shares; conflicting given names, different surnames, rivals, years a generation apart and per-composer schemes (`WoO`) never linked; a dominant partner beating a weak rival; a review-queued pair upgraded; the link surviving the `merge_works` fold it causes and a `--reset` after it; cluster compatibility (two spellings compatible, two Wikidata items not); cannot-links honoured; a title few composers have as evidence, and one many have or between two given names as none. |
 | `test_person_training.py` | Fitting the model: automatic labels, comparison vectors, non-match sampling, the prior (and that bare surnames leave it alone, #202), and `train()` end to end (including an empty warehouse). |
 | `test_person_evaluation.py` | The labelling rules, the deterministic split, downsampling weights, metrics, the precision and recall floors the shipped model keeps on the committed dataset, and that production never loads the research code. |
 | `test_person_properties.py` | Property-based (Hypothesis) over generated names, profiles and edges: name comparisons, year levels, scores and link decisions the same whichever side comes first; agreeing birth years never lowering a score; match weights mapping monotonically into [0, 1] and back; and clustering independent of edge order, honouring every cannot-link, refusing exactly the edges it leaves split, and equal to connected components without constraints; candidate pairs never a record with itself or a pair twice, the same whatever the record order, and exactly the pairs that share a block; and the evaluation split putting each pair on one side whatever the dataset order or which name comes first. |
@@ -699,7 +722,7 @@ factories) come from `composer_warehouse.testing`.
 | File | Covers |
 | --- | --- |
 | `test_link_places.py` | Linking a bare place to the pinned place of the same name, leaving ambiguous and unmatched names alone, and a re-run dropping a link that became ambiguous. |
-| `test_derive_concerts.py` | Grouping mentions into concerts per source, resolving conductors, soloists and the orchestra, choirs credited as soloists, a credit resolved through an ensemble anchor's alias, re-running, each composer's concert count, ids derived from source + key that a new concert sorting first doesn't move, a new source in a known format, a work's title kept apart from the concert's, an archive also loaded under its old name counted once, and a performance with no concert key deriving none. |
+| `test_derive_concerts.py` | Grouping mentions into concerts per source, resolving conductors, soloists and the orchestra, choirs credited as soloists, a credit resolved through an ensemble anchor's alias, a credit printed with a respelling in brackets resolved to the cleaned name, re-running, each composer's concert count, ids derived from source + key that a new concert sorting first doesn't move, a new source in a known format, a work's title kept apart from the concert's, an archive also loaded under its old name counted once, and a performance with no concert key deriving none. |
 | `test_derive_recordings.py` | Grouping release payloads into recordings, merging one album across pages, keeping different performers or catalogue numbers apart, a page linked to two releases joining neither, IMSLP and scraper payloads, each composer's recording count, and ids derived from source + key. |
 | `test_recording_cluster_properties.py` | Property-based (Hypothesis) over generated pages: every row in exactly one cluster, never two catalogue numbers in one release, clusters unchanged when page keys are respelled (and so re-sorted), a page with another title changing nothing, and plain connected components of the performer links wherever no block has two catalogue numbers. |
 | `test_freshness.py` | Promote's refresh skipped while silver is unchanged, and run after a load (one of the same records too), a person match or link, a review decision, a changed work match, a code change, during a running load, and after a refresh that failed part-way. |
