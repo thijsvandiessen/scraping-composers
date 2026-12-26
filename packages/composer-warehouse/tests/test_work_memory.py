@@ -109,14 +109,9 @@ def test_groups_are_searched_apart() -> None:
 
 
 def test_a_work_created_in_between_can_change_a_repeated_titles_match(session: Session) -> None:
-    """The second suite shares the first's words, so the same mention names one
+    """The second song shares the first's name, so the same mention names one
     work before it and is in doubt after: reusing the first answer would be wrong."""
-    titles = (
-        "L'ARLESIENNE: SUITE NO. 1",
-        'Suite Nr. 1 aus "L\'Arlésienne"',
-        "L'Arlésienne, Suite Nr. 2",
-        'Suite Nr. 1 aus "L\'Arlésienne"',
-    )
+    titles = ("Chanson triste, op. 5", "Chanson triste", "Chanson triste, op. 9", "Chanson triste")
     records = tuple(perf_mention(str(i), title, "Bizet, Georges", {}) for i, title in enumerate(titles))
     ingest_source(session, FakeSource(records=records))
 

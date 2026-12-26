@@ -86,6 +86,10 @@ class WorkFeatures:
     # Whether ``number`` counts within the opus ("Op. 59 No. 1"), not among the
     # composer's works of the kind ("Symphony No. 5").
     number_in_opus: bool = False
+    # The second opus a title gives in brackets ("77" in "Op. 99 (Op. 77)").
+    other_opus: str | None = None
+    # ``words`` with the forms in the title's own language.
+    words_as_written: frozenset[str] = frozenset()
 
 
 # A part names its parent in a parenthesis: "(from ...)", "(aus ...)". Dvořák's
@@ -109,9 +113,14 @@ _DERIVATION_CUES: tuple[tuple[str, re.Pattern[str]], ...] = (
         ),
     ),
 )
+# "Op. 59 No. 1", "Op. 72b", and "op. 48/5" for a fifth piece (not "op. 72/73").
 _OPUS = re.compile(
-    r"\bop(?:us|\.)?\s*(\d+)(?:(bis|ter|[a-z])(?![a-z\d]))?\s*(?:(?:no|nr|n°|n)\.?\s*(\d+))?", re.I
+    r"\bop(?:us|\.)?\s*(\d+)(?:(bis|ter|[a-z])(?![a-z\d]))?"
+    r"\s*(?:(?:,\s*)?(?:no|nr|n°|n)\.?\s*(\d{1,2})(?!\d)|/\s*(1\d|2[0-4]|[1-9])(?!\d))?",
+    re.I,
 )
+# "Op. 99 (Op. 77)": the number a work was first or later published under.
+_OTHER_OPUS = re.compile(r"[(\[]\s*(?:old\s+|formerly\s+)?op(?:us|\.)?\s*(\d+)\s*[)\]]", re.I)
 # The word boundary keeps "piano 4 hands" and "casino 3" from reading as No. 4 / No. 3.
 _NUMBER = re.compile(r"\b(?:no|nr|n°)\.?\s*(\d+)", re.I)
 # Measured on corpus-labelled pairs (#184): each conflicts for 1-16% of the
@@ -193,7 +202,7 @@ _STOPWORDS = frozenset(
     {
         "the", "a", "an", "of", "for", "and", "in", "on", "with", "from", "to",
         "de", "la", "le", "les", "l", "d", "du", "des", "et",
-        "der", "die", "das", "den", "dem", "und", "fur", "aus", "von", "zu", "im",
+        "der", "die", "das", "den", "dem", "und", "fur", "aus", "von", "zu", "zum", "zur", "im",
         "il", "lo", "gli", "e", "di", "del", "della", "per", "en", "y", "el", "los", "las",
         "op", "no", "nr",
     }
@@ -203,6 +212,19 @@ _STOPWORDS = frozenset(
 # suite and aria are not among them: "[Candide]: Overture" is a part.
 _LABELS = frozenset({"opera", "operetta", "oper", "ballet", "ballett", "song", "lied", "pf", "satb"})
 _FOR_PIANO = re.compile(r"\bfor\s+(?:the\s+)?(?:solo\s+)?piano(?:forte)?(?:\s+solo)?\b")
+# "Passacaglia for Orchestra"; a concerto for orchestra is named by it.
+_FOR_ORCHESTRA = re.compile(r"(?<!concerto )(?<!konzert )\b(?:for|fur)\s+(?:orchestra|orchester|orch)\b")
+# One word for a form, and for the overtures to Fidelio, whichever language the title
+# is in.
+_SAME_WORDS: dict[str, str] = {
+    "ouverture": "overture",
+    **dict.fromkeys(("symphonie", "sinfonie", "sinfonia"), "symphony"),
+    "konzert": "concerto",
+    "sonate": "sonata",
+    **dict.fromkeys(("quartett", "quatuor"), "quartet"),
+    "quintett": "quintet",
+    "leonora": "leonore",
+}
 # The words of a work's kind and scoring. A title of nothing else ("String
 # Quartet in D", "Impromptu for piano") names no one work of its composer.
 _KIND_WORDS = frozenset(
@@ -355,8 +377,8 @@ def _find_opus_and_number(
     if opus_m:
         opus_number = opus_m.group(1)
         opus_letter = opus_m.group(2)
-        if opus_m.group(3):
-            number = int(opus_m.group(3))
+        if within := opus_m.group(3) or opus_m.group(4):
+            number = int(within)
         spans.append(opus_m.span())
 
     in_opus = number is not None
@@ -366,6 +388,15 @@ def _find_opus_and_number(
             number = int(num_m.group(1))
             spans.append(num_m.span())
     return opus_number, opus_letter, number, in_opus
+
+
+def _find_other_opus(text: str, opus: str | None, spans: list[tuple[int, int]]) -> str | None:
+    """The opus in brackets after the title's own, when it is another number."""
+    match = _OTHER_OPUS.search(text)
+    if opus is None or match is None or match.group(1) == opus:
+        return None
+    spans.append(match.span())
+    return match.group(1)
 
 
 def _find_key(text: str, spans: list[tuple[int, int]]) -> str | None:
@@ -447,11 +478,17 @@ def _voices(text: str) -> int | None:
     return int(next(group for group in match.groups() if group)) if match else None
 
 
-def title_words(core_title: str) -> frozenset[str]:
+def title_words(core_title: str, *, as_written: bool = False) -> frozenset[str]:
     """The words two wordings of one title share: ``core_title``'s, with
-    number words as digits, and articles, prepositions and labels ("Opera
-    `Tosca`", "for piano") dropped."""
-    words = (_NUMBER_WORDS.get(word, word) for word in _FOR_PIANO.sub(" ", core_title).split())
+    number words as digits, a form in English ("ouverture" is "overture"), and
+    articles, prepositions and labels ("Opera `Tosca`", "for piano", "for
+    orchestra") dropped. ``as_written`` leaves the forms and "for orchestra" as
+    they are."""
+    title = _FOR_PIANO.sub(" ", core_title)
+    words = [_NUMBER_WORDS.get(word, word) for word in title.split()]
+    if not as_written:
+        title = _FOR_ORCHESTRA.sub(" ", title)
+        words = [_SAME_WORDS.get(word, _NUMBER_WORDS.get(word, word)) for word in title.split()]
     return frozenset(
         w for w in words if w not in _STOPWORDS and w not in _LABELS and (len(w) > 1 or w.isdigit())
     )
@@ -508,6 +545,7 @@ def extract_features(
     if derivation is None:
         catalogues = _joined(_without_enclosing_sets(catalogues))
     opus_number, opus_letter, number, number_in_opus = _find_opus_and_number(text, spans)
+    other_opus = _find_other_opus(text, opus_number, spans)
     pairs = [pair for field in structured for pair in sorted(parse_catalogue(field, composer))]
     for scheme, value in [*pairs, *stated]:
         if scheme == OPUS:
@@ -560,6 +598,8 @@ def extract_features(
         instruments=_instruments(text),
         year=year,
         words=title_words(core_title),
+        words_as_written=title_words(core_title, as_written=True),
         opus_letter=opus_letter,
         number_in_opus=number_in_opus,
+        other_opus=other_opus,
     )

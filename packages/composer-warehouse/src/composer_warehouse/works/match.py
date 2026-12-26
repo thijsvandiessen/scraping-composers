@@ -40,6 +40,15 @@ CATALOGUE_SCORE = 0.97
 #: Two titles sharing an opus that seem to name different pieces of it: a
 #: person decides.
 OPUS_DOUBT_SCORE = 0.80
+#: Plurals that make a title of an opus the set, not one of its pieces.
+_SETS = frozenset(
+    {
+        "quartets", "quartette", "quintets", "trios", "sonatas", "sonaten", "concertos", "concerti",
+        "konzerte", "songs", "lieder", "gesange", "romances", "dances", "tanze", "pieces", "stucke",
+        "rhapsodies", "humoresques", "waltzes", "preludes", "etudes", "nocturnes", "mazurkas",
+        "marches", "impromptus", "intermezzi", "ballades",
+    }
+)  # fmt: skip
 #: The kinds a composer's works are numbered through: there is one Symphony No. 5.
 NUMBERED_KINDS = frozenset({"symphony", "concerto"})
 
@@ -109,24 +118,49 @@ _EXTRACTS = frozenset({"overture", "suite"})
 
 
 def _opus_in_doubt(a: WorkFeatures, b: WorkFeatures) -> bool:
-    """Whether two titles of one opus seem to be different pieces: they name
+    """Whether two titles of one opus may be different pieces: they name
     different forms ("Capriccio brillante, Op. 22" / "Serenade, Op. 22"), only
-    one gives the opus a letter and their words differ ("Suite for Piano, Op. 98"
-    / "Suite for Orchestra, Op. 98b", but not Brahms's Haydn Variations as Op.
-    56 and Op. 56a), or only one has a number, and is the only overture
-    ("Fidelio" / "Leonore Overture No. 3") or an overture of another name
-    ("Fidelio Overture"). Another name alone proves nothing:
-    "Die Hebriden, Ouvertüre" and "The Hebrides" are one work."""
+    one gives the opus a letter and their words differ or name no work ("Suite
+    for Piano, Op. 98" / "Suite for Orchestra, Op. 98b", but not Brahms's Haydn
+    Variations as Op. 56 and Op. 56a), only one is numbered and is the only
+    overture or an overture of other names, or only one is a numbered piece of the opus, of another name or
+    form ("Valse triste, Op. 44 No. 1" / "Kuolema, Op. 44"). Another name alone
+    proves nothing: "Die Hebriden, Ouvertüre" and "The Hebrides" are one work."""
     ours, theirs = forms(a.words), forms(b.words)
     if ours and theirs and not ours & theirs:
         return True
-    if _one_letter(a, b) and a.words != b.words:
+    if a.number is not None and a.number == b.number:
+        return False  # "Leonore Overture No. 3" as Op. 72 and as Op. 72b
+    if _one_letter(a, b) and (a.words != b.words or not name_words(a.words)):
         return True
     if (a.number is None) == (b.number is None):
         return False
+    if a.number_in_opus != b.number_in_opus:
+        return ours != theirs or not name_words(a.words) or name_words(a.words) != name_words(b.words)
     return "overture" in ours ^ theirs or (
-        "overture" in ours & theirs and not name_words(a.words) & name_words(b.words)
+        # "Overture No. 3 to Fidelio (Leonore), Op. 72b" / "[Fidelio]: Overture, Op. 72b"
+        "overture" in ours & theirs and name_words(a.words) != name_words(b.words)
     )
+
+
+def _another_piece(numbered: WorkFeatures, other: WorkFeatures) -> bool:
+    """Whether only ``numbered`` gives a number and ``other``, of the same opus,
+    is not that piece: the whole set ("At the Ball, Op. 38 No. 3" / "6 Romances,
+    Op. 38"), a piece in another key, or, for a numbered overture, an opera or
+    overture of another name ("Leonore Overture No. 3, Op. 72b" / "[Fidelio]:
+    Overture, Op. 72b")."""
+    if numbered.number is None or other.number is not None:
+        return False
+    if numbered.number_in_opus:
+        ours, theirs = _key_note(numbered), _key_note(other)
+        return _is_set(other) or (ours is not None and theirs is not None and ours != theirs)
+    ours_named, theirs_named = name_words(numbered.words), name_words(other.words)
+    return "overture" in forms(numbered.words) and bool(theirs_named) and not ours_named & theirs_named
+
+
+def _is_set(features: WorkFeatures) -> bool:
+    """Whether a title is of several pieces: "6 Romances", "String Quartets"."""
+    return features.count is not None or bool(features.words & _SETS)
 
 
 def _one_letter(a: WorkFeatures, b: WorkFeatures) -> bool:
@@ -138,12 +172,26 @@ def _one_extract(a: WorkFeatures, b: WorkFeatures) -> bool:
     return bool((forms(a.words) ^ forms(b.words)) & _EXTRACTS)
 
 
+def _one_overture_number(a: WorkFeatures, b: WorkFeatures) -> bool:
+    """Whether both are the same numbered overture. Its number is steadier than
+    the letter: "Leonore Overture No. 3" is Op. 72b to most sources, Op. 72a to
+    some."""
+    return a.number is not None and a.number == b.number and "overture" in forms(a.words) & forms(b.words)
+
+
+def _opuses(features: WorkFeatures) -> set[str]:
+    return {opus for opus in (features.opus_number, features.other_opus) if opus is not None}
+
+
 def _opus_conflict(a: WorkFeatures, b: WorkFeatures) -> tuple[float, str] | None:
     """What tells two works apart by their opus numbers alone."""
-    if a.opus_number != b.opus_number:
+    if not _opuses(a) & _opuses(b):
         return 0.10, "opus_conflict"
-    if a.number is not None and b.number is not None and a.number != b.number:
+    differ = a.number is not None and b.number is not None and a.number != b.number
+    if differ or _another_piece(a, b) or _another_piece(b, a):
         return 0.15, "opus_number_conflict"  # same opus, different work within it
+    if _one_overture_number(a, b):
+        return None
     if a.opus_letter and b.opus_letter and a.opus_letter != b.opus_letter:
         return 0.10, "opus_conflict"  # "Op. 72a" is not "Op. 72b"
     if _one_letter(a, b) and _one_extract(a, b):
@@ -158,11 +206,11 @@ def _opus_score(a: WorkFeatures, b: WorkFeatures) -> tuple[float, str] | None:
         return conflict
     if _opus_in_doubt(a, b):
         return OPUS_DOUBT_SCORE, "opus_doubt"
-    if not name_words(a.words) & name_words(b.words):
-        return 0.92, "opus"
-    # of several works under one opus, the one of the same name, and a suite
-    # before the ballet it is from
-    return 0.93 if _one_extract(a, b) else 0.94, "opus"
+    # of several works under one opus, the one of the same name, then of the same
+    # form, and a suite before the ballet it is from
+    if name_words(a.words) & name_words(b.words):
+        return (0.93 if _one_extract(a, b) else 0.94), "opus"
+    return (0.93 if forms(a.words) & forms(b.words) else 0.92), "opus"
 
 
 def _identifier_score(a: WorkFeatures, b: WorkFeatures) -> tuple[float, str] | None:
@@ -452,11 +500,7 @@ def same_title(features: WorkFeatures, candidates: list[Candidate]) -> uuid.UUID
     """
     if not features.words or features.derivation is not None:
         return None
-    alike = [
-        c
-        for c in candidates
-        if c.features.words == features.words and not _numbered_apart(features, c.features)
-    ]
+    alike = _of_the_same_words(features, candidates)
     if len(alike) != 1:
         return None
     other = alike[0].features
@@ -469,6 +513,21 @@ def same_title(features: WorkFeatures, candidates: list[Candidate]) -> uuid.UUID
     return alike[0].work_id
 
 
+def _of_the_same_words(features: WorkFeatures, candidates: list[Candidate]) -> list[Candidate]:
+    """The candidates whose title has the words of ``features``. Those that also
+    give its number go before those that give none, and those that write the
+    words the same before those in another language ("Ouverture 'Leonore' Nr. 3"
+    / "Leonore Overture for Orchestra No. 3")."""
+    alike = [
+        c
+        for c in candidates
+        if c.features.words == features.words and not _numbered_apart(features, c.features)
+    ]
+    if features.number is not None and not features.number_in_opus:
+        alike = [c for c in alike if c.features.number == features.number] or alike
+    return [c for c in alike if c.features.words_as_written == features.words_as_written] or alike
+
+
 def _pinned(a: WorkFeatures, b: WorkFeatures) -> bool:
     """Whether two titles of the same words say which work they mean: by a name,
     by its number among the composer's works, or by a catalogue or opus number
@@ -479,9 +538,11 @@ def _pinned(a: WorkFeatures, b: WorkFeatures) -> bool:
 
 
 def _numbered_apart(a: WorkFeatures, b: WorkFeatures) -> bool:
-    """Two numbers among the composer's works of one kind: "Symphony No. 4" is
-    no other wording of "Symphony No. 5"."""
-    return _place(a) is not None and _place(b) is not None and _place(a) != _place(b)
+    """Two numbers in one series of the composer's works: "Symphony No. 4" is
+    no other wording of "Symphony No. 5", nor "Leonore Overture No. 2" of
+    "Leonore Overture No. 3". A number within an opus says nothing here."""
+    in_series = not (a.number_in_opus or b.number_in_opus)
+    return in_series and a.number is not None and b.number is not None and a.number != b.number
 
 
 def _place(features: WorkFeatures) -> int | None:
@@ -497,8 +558,11 @@ def _same_place(a: WorkFeatures, b: WorkFeatures) -> bool:
 
 def _says_more(a: WorkFeatures, b: WorkFeatures) -> bool:
     """A number, a place in a series or a key on one side only; a key says
-    nothing more once both give the same number."""
-    pairs: list[tuple[object, object]] = [(a.number, b.number), (a.sequence, b.sequence)]
+    nothing more once both give the same number, nor a place within the opus once
+    both titles name the piece ("Legend, Op. 54 No. 5" / "Legend")."""
+    pairs: list[tuple[object, object]] = [(a.sequence, b.sequence)]
+    if not (names_a_work(a.words) and (a.number_in_opus or b.number_in_opus)):
+        pairs.append((a.number, b.number))
     if not _same_place(a, b):
         pairs.append((_key_note(a), _key_note(b)))
     return any((ours is None) != (theirs is None) for ours, theirs in pairs)
