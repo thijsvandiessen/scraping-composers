@@ -13,6 +13,7 @@ import pytest
 from composer_schema import EntityDocument, WorkMentionDocument
 from composer_scrapers import REGISTRY
 from composer_scrapers.imslp_recordings import ImslpRecordingsAdapter
+from composer_scrapers.testing import TEST_OPTIONS
 
 BLAKE = (
     '<script>JGCommRec=[{"aid":61682,'
@@ -55,7 +56,7 @@ def _walk(pages: dict[int, tuple[str, str]] | None = None) -> Any:
 @pytest.fixture
 def documents(monkeypatch: pytest.MonkeyPatch) -> list[EntityDocument | WorkMentionDocument]:
     monkeypatch.setattr("composer_scrapers.imslp_recordings.iter_recording_pages", _walk())
-    return list(ImslpRecordingsAdapter().fetch())
+    return list(ImslpRecordingsAdapter(TEST_OPTIONS).fetch())
 
 
 def _mentions(docs: list[Any]) -> list[WorkMentionDocument]:
@@ -105,7 +106,7 @@ def test_the_record_key_is_the_album_so_a_release_folds_into_one_recording() -> 
         2: ("Second Work (C, D)", WESENDONCK),
     }
     fake = _walk(pages)
-    adapter = ImslpRecordingsAdapter()
+    adapter = ImslpRecordingsAdapter(TEST_OPTIONS)
     with pytest.MonkeyPatch.context() as patch:
         patch.setattr("composer_scrapers.imslp_recordings.iter_recording_pages", fake)
         mentions = _mentions(list(adapter.fetch()))
@@ -188,5 +189,5 @@ def test_max_pages_reaches_the_walk(monkeypatch: pytest.MonkeyPatch) -> None:
         return iter(())
 
     monkeypatch.setattr("composer_scrapers.imslp_recordings.iter_recording_pages", fake)
-    list(ImslpRecordingsAdapter().fetch(max_pages=5))
+    list(ImslpRecordingsAdapter(TEST_OPTIONS).fetch(max_pages=5))
     assert seen == [5]

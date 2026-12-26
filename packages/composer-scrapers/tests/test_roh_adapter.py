@@ -14,6 +14,7 @@ import pytest
 from composer_scrapers import REGISTRY, EntityDocument, WorkMentionDocument
 from composer_scrapers.roh import RohAdapter
 from composer_scrapers.roh.urls import page_ref
+from composer_scrapers.testing import TEST_OPTIONS
 from test_roh import panel  # the shared page skeleton
 
 # ---- a miniature database: two works, one staged, one with a loose night ---- #
@@ -127,7 +128,7 @@ def stub_http(monkeypatch: pytest.MonkeyPatch) -> list[str]:
 
 
 def _run(max_pages: int | None = None) -> list[Any]:
-    return list(RohAdapter().fetch(max_pages=max_pages))
+    return list(RohAdapter(TEST_OPTIONS).fetch(max_pages=max_pages))
 
 
 def _mentions(docs: list[Any]) -> list[WorkMentionDocument]:

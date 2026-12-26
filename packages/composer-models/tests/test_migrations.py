@@ -14,18 +14,18 @@ from alembic.script import ScriptDirectory
 from composer_models import Base
 from composer_models.alembic_support import alembic_config
 from composer_models.db import get_engine
-from composer_models.testing import pg_url as pg_url
-from composer_models.testing import requires_postgres
+from composer_models.testing import PostgresTestDatabase, requires_postgres
+from composer_models.testing import pg_database as pg_database
 from sqlalchemy import inspect
 
 
 @requires_postgres
-def test_upgrade_head_creates_the_schema_from_nothing(pg_url: str) -> None:
+def test_upgrade_head_creates_the_schema_from_nothing(pg_database: PostgresTestDatabase) -> None:
     """`alembic upgrade head` is the whole bootstrap for an empty database —
     it creates the silver schema itself, not just the tables inside it."""
-    command.upgrade(alembic_config(pg_url), "head")
+    command.upgrade(alembic_config(pg_database.url, pg_database.silver_schema), "head")
 
-    engine = get_engine(pg_url)
+    engine = get_engine(pg_database.url, schema=pg_database.silver_schema)
     try:
         assert set(inspect(engine).get_table_names()) >= set(Base.metadata.tables)
     finally:
@@ -33,7 +33,7 @@ def test_upgrade_head_creates_the_schema_from_nothing(pg_url: str) -> None:
 
 
 @requires_postgres
-def test_head_matches_the_models(pg_url: str) -> None:
+def test_head_matches_the_models(pg_database: PostgresTestDatabase) -> None:
     """The tree at head produces exactly what ``create_all`` would.
 
     This is what keeps "migrations are Postgres-only" honest: add a column to a
@@ -42,9 +42,9 @@ def test_head_matches_the_models(pg_url: str) -> None:
     spurious diff; structure (tables, columns, nullability, indexes,
     constraints) is the property that matters.
     """
-    command.upgrade(alembic_config(pg_url), "head")
+    command.upgrade(alembic_config(pg_database.url, pg_database.silver_schema), "head")
 
-    engine = get_engine(pg_url)
+    engine = get_engine(pg_database.url, schema=pg_database.silver_schema)
     try:
         with engine.connect() as connection:
             context = MigrationContext.configure(connection, opts={"compare_type": False})
@@ -57,6 +57,6 @@ def test_the_tree_has_a_single_head() -> None:
     """Two PRs that each add a revision on the same parent pass CI apart and
     leave ``main`` with two heads, where ``upgrade head`` refuses to run. This
     needs no database, so the plain test run catches it, not only Postgres CI."""
-    heads = ScriptDirectory.from_config(alembic_config("sqlite://")).get_heads()
+    heads = ScriptDirectory.from_config(alembic_config("sqlite://", "silver")).get_heads()
 
     assert len(heads) == 1, f"merge the heads with `alembic merge`: {heads}"

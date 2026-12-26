@@ -13,6 +13,7 @@ import pytest
 from composer_schema import EntityDocument, WorkMentionDocument
 from composer_scrapers import REGISTRY
 from composer_scrapers.decca import SITE_URL, DeccaAdapter
+from composer_scrapers.testing import TEST_OPTIONS
 
 _SITEMAP = """<urlset>
   <url><loc>https://www.deccaclassics.com/de/katalog/produkte/verdi-ballo-7</loc></url>
@@ -127,7 +128,7 @@ def fake_site(monkeypatch: pytest.MonkeyPatch) -> None:
 
 
 def _documents() -> list[EntityDocument | WorkMentionDocument]:
-    return list(DeccaAdapter().fetch())
+    return list(DeccaAdapter(TEST_OPTIONS).fetch())
 
 
 def _mentions() -> list[WorkMentionDocument]:
@@ -228,10 +229,10 @@ def test_entity_ids_are_unique() -> None:
 
 
 def test_max_pages_caps_the_families_read() -> None:
-    documents = list(DeccaAdapter().fetch(max_pages=1))
+    documents = list(DeccaAdapter(TEST_OPTIONS).fetch(max_pages=1))
     assert {m.title for m in documents if isinstance(m, WorkMentionDocument)} == {"Un ballo in maschera"}
 
 
 def test_the_roster_is_read_in_full_even_by_a_capped_run() -> None:
-    documents = list(DeccaAdapter().fetch(max_pages=1))
+    documents = list(DeccaAdapter(TEST_OPTIONS).fetch(max_pages=1))
     assert any(isinstance(d, EntityDocument) and d.raw["bio"] for d in documents)

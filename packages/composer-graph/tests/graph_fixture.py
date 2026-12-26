@@ -4,6 +4,7 @@ two composers and the concerts that tie them together."""
 from pathlib import Path
 from typing import Any
 
+from composer_build import build_target
 from composer_gold import promote
 from composer_models.db import init_db
 from composer_schema import SourceClaim
@@ -93,5 +94,5 @@ def gold_session(session: Session, tmp_path: Path) -> Session:
     """Promote the seeded silver and open a session on the resulting gold."""
     _seed_silver(session)
     gold_path = tmp_path / "gold.db"
-    promote(session, f"sqlite:///{gold_path}")
+    promote(session, build_target(f"sqlite:///{gold_path}", "gold"))
     return init_db(create_engine(f"sqlite:///{gold_path}"))()

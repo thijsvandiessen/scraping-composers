@@ -82,9 +82,9 @@ flowchart TB
 
 Solid arrows are data moving, dotted arrows are one part starting another. Each
 step names the package that owns it. The Neo4j and Kumu exports are started from
-the CLI only. Left out are the packages the steps share: `composer-config`,
-`composer-schema`, `composer-models` and `composer-build`, described under
-[Layout](#layout).
+the CLI only. Left out are the packages the steps share, `composer-schema`,
+`composer-models` and `composer-build`, and the apps' settings,
+`composer-config`, all described under [Layout](#layout).
 
 Entities are connected by claims, the Wikidata pattern: two sources asserting
 conflicting facts coexist as two claims, each carrying its source and the raw
@@ -155,7 +155,7 @@ the tiers below them.
 
 | Member | What it is |
 | --- | --- |
-| [`composer-config`](packages/composer-config/README.md) | the settings object every member reads |
+| [`composer-config`](packages/composer-config/README.md) | the settings, read by the apps and passed on to the packages |
 | [`composer-schema`](packages/composer-schema/README.md) | source contracts: document types, the `SourceAdapter` interface, the ensemble guard, instrumentation parsing |
 | [`composer-models`](packages/composer-models/README.md) | the silver/gold ORM schema, entity identity, and Postgres migrations |
 | [`composer-http`](packages/composer-http/README.md) | polite, retrying HTTP, the `SourceSession`, and the page mirror |

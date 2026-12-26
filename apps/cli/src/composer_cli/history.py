@@ -29,8 +29,8 @@ from typing import Any
 
 from composer_build import BuildManifest
 from composer_config import settings
-from composer_gold import gold_target
-from composer_warehouse.rebuild import silver_target
+
+from .from_settings import gold_target, silver_target
 
 log = logging.getLogger(__name__)
 

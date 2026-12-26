@@ -1,16 +1,14 @@
 """Engine/session setup for the silver database.
 
-Defaults to a local SQLite file. Set ``DATABASE_URL`` to a
-``postgresql+psycopg://user:pass@host:5432/composers`` URL to use Postgres
-instead (install with the ``postgres`` extra); ``SILVER_SCHEMA`` names the
-schema it lives in.
+Takes a SQLite file or a ``postgresql+psycopg://user:pass@host:5432/composers``
+URL (install with the ``postgres`` extra). Which database that is comes from
+the caller: the apps read it from the settings, this package never does.
 """
 
 from __future__ import annotations
 
 import re
 
-from composer_config import settings
 from sqlalchemy import Connection, Engine, create_engine, make_url, text
 from sqlalchemy.orm import Session, sessionmaker
 from sqlalchemy.pool import NullPool
@@ -24,37 +22,48 @@ _SCHEMA_NAME = re.compile(r"^[a-z_][a-z0-9_]{0,50}$")
 _IDENTIFIER = re.compile(r"^[a-z_][a-z0-9_]{0,62}$")
 
 
-def get_engine(url: str | None = None, *, schema: str | None = None, follow_swap: bool = False) -> Engine:
-    """Engine for ``url`` (default ``DATABASE_URL``).
+def get_engine(url: str, *, schema: str | None = None, follow_swap: bool = False) -> Engine:
+    """Engine for ``url``.
 
-    On Postgres the connection is pinned to the silver schema through libpq's
-    ``-csearch_path``, so unqualified DDL and ORM statements can only ever
-    touch that schema. That is what lets ``rebuild-silver`` build into a
-    staging schema with the same models and the same code: the pin is enforced
-    server-side, so nothing compiled can escape it, and a missing schema fails
-    loudly instead of silently writing to the live one.
+    On Postgres ``schema`` is required (SQLite has none and ignores it): the
+    connection is pinned to it through libpq's ``-csearch_path``, so
+    unqualified DDL and ORM statements can only ever touch that schema. That is
+    what lets ``rebuild-silver`` build into a staging schema with the same
+    models and the same code: the pin is enforced server-side, so nothing
+    compiled can escape it, and a missing schema fails loudly instead of
+    silently writing to the live one.
 
     Pass ``follow_swap=True`` for long-lived readers: on SQLite that disables
     connection pooling (``NullPool``) so atomic file swaps are seen on the next
     query instead of serving a stale inode; on Postgres schema names resolve per
     statement so pooled connections already follow the swap.
     """
-    resolved = make_url(url or settings.database_url)
+    resolved = make_url(url)
     if resolved.get_backend_name() != "postgresql":
         if follow_swap and resolved.get_backend_name() == "sqlite":
             return create_engine(resolved, poolclass=NullPool)
         return create_engine(resolved)
-    name = schema or settings.silver_schema
-    if not _SCHEMA_NAME.match(name):
-        raise ValueError(f"invalid schema name {name!r}")
+    if schema is None:
+        raise ValueError("a Postgres engine needs the schema to pin its connections to")
+    if not _SCHEMA_NAME.match(schema):
+        raise ValueError(f"invalid schema name {schema!r}")
     return create_engine(
         resolved,
-        connect_args={"options": f"-csearch_path={name}"},
+        connect_args={"options": f"-csearch_path={schema}"},
         # A rebuild renames schemas under live readers; pre-ping so a pooled
         # connection that was broken meanwhile is replaced rather than raised.
         pool_pre_ping=True,
         pool_recycle=300,
     )
+
+
+def pinned_schema(session: Session) -> str:
+    """The Postgres schema :func:`get_engine` pinned the session's connections to.
+
+    Asked of the connection rather than of ``current_schema()``, which is NULL
+    while the schema does not exist yet.
+    """
+    return session.execute(text("SELECT current_setting('search_path')")).scalar_one()
 
 
 def init_db(engine: Engine) -> sessionmaker[Session]:

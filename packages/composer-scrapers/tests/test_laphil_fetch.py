@@ -8,6 +8,7 @@ from composer_http import PageCache, SourceSession
 from composer_http.testing import mock_session
 from composer_scrapers.laphil import LaPhilAdapter
 from composer_scrapers.laphil.fetch import HOME_URL, fetch_home, fetch_page
+from composer_scrapers.testing import TEST_OPTIONS
 
 
 @pytest.fixture(autouse=True)
@@ -75,7 +76,7 @@ def test_fetch_page_does_not_mirror_a_failure(tmp_path: object) -> None:
 
 
 def test_client_identifies_the_scraper() -> None:
-    with LaPhilAdapter().open_session() as session:
+    with LaPhilAdapter(TEST_OPTIONS).open_session() as session:
         assert "test-contact@example.com" in session.client.headers["User-Agent"]
 
 
@@ -96,5 +97,5 @@ def test_fetch_page_follows_a_past_events_redirect() -> None:
 
 
 def test_make_client_follows_redirects() -> None:
-    with LaPhilAdapter().open_session() as session:
+    with LaPhilAdapter(TEST_OPTIONS).open_session() as session:
         assert session.client.follow_redirects

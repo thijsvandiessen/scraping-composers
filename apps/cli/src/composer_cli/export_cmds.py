@@ -4,11 +4,13 @@ import argparse
 import logging
 from dataclasses import asdict
 
-from composer_gold import KumuConfig, export_kumu, gold_engine, gold_target
+from composer_gold import KumuConfig, export_kumu
 from composer_graph import SnapshotStats, load_graph, snapshot_connections
 from neo4j import Driver, GraphDatabase
 from neo4j.exceptions import Neo4jError, ServiceUnavailable
 from sqlalchemy.orm import sessionmaker
+
+from .from_settings import gold_engine, gold_target
 
 log = logging.getLogger(__name__)
 

@@ -15,9 +15,10 @@ import argparse
 from pathlib import Path
 
 from composer_config import settings
-from composer_models.db import get_engine, init_db
+from composer_models.db import init_db
 from composer_warehouse.quality import Finding, measure, regressions
 
+from .from_settings import silver_engine
 from .history import read_history
 
 COMMAND = "quality"
@@ -49,7 +50,7 @@ def _print(findings: list[Finding], baseline: dict[str, float], worse: set[str])
 
 
 def cmd_quality(args: argparse.Namespace) -> int:
-    session_factory = init_db(get_engine(args.database_url))
+    session_factory = init_db(silver_engine(args.database_url))
     with session_factory() as session:
         findings = measure(session)
     baseline = last_baseline(Path(settings.pipeline_log_path)) if settings.pipeline_log_path else {}

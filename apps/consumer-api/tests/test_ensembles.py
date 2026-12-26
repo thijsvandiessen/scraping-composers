@@ -9,15 +9,16 @@ from typing import Any
 
 import pytest
 from composer_api import create_app
-from composer_gold import gold_engine, promote
+from composer_gold import promote
 from composer_models.db import init_db
-from composer_models.testing import pg_url as pg_url
+from composer_models.testing import pg_database as pg_database
 from composer_models.testing import requires_postgres
 from composer_schema import SourceClaim
 from composer_warehouse.concerts import derive_concerts
 from composer_warehouse.ensembles import anchor_ensembles
 from composer_warehouse.testing import FakeSource, ensemble, ingest_source, perf_mention
 from fastapi.testclient import TestClient
+from gold_database import postgres_gold, sqlite_gold  # pyright: ignore[reportImplicitRelativeImport]
 from sqlalchemy import create_engine
 from sqlalchemy.orm import Session, sessionmaker
 from sqlalchemy.pool import StaticPool
@@ -81,14 +82,10 @@ def silver() -> TestClient:
 
 @pytest.fixture(params=["sqlite", pytest.param("postgres", marks=requires_postgres)])
 def gold(request: pytest.FixtureRequest, tmp_path: Path) -> Iterator[TestClient]:
-    url = (
-        f"sqlite:///{tmp_path / 'gold.db'}"
-        if request.param == "sqlite"
-        else request.getfixturevalue("pg_url")
-    )
+    database = sqlite_gold(tmp_path) if request.param == "sqlite" else postgres_gold(request)
     with _seeded_factory()() as s:
-        promote(s, url)
-    engine = gold_engine(url)
+        promote(s, database.target())
+    engine = database.engine()
     factory = init_db(engine)
     yield TestClient(create_app("test-gold", lambda: factory))
     engine.dispose()

@@ -1,8 +1,10 @@
 import argparse
 
-from composer_models.db import get_engine, init_db
+from composer_models.db import init_db
 from composer_models.genres import GENRE_KINDS, TOP_LEVEL
 from composer_warehouse.genres import GenreReport, OrphanGenre, genre_report, link_label_genres
+
+from .from_settings import silver_engine
 
 
 def _print_report(report: GenreReport) -> None:
@@ -28,7 +30,7 @@ def _print_ranked(title: str, ranked: list[OrphanGenre]) -> None:
 
 
 def cmd_genres(args: argparse.Namespace) -> int:
-    engine = get_engine(args.database_url)
+    engine = silver_engine(args.database_url)
     session_factory = init_db(engine)
     kinds = [args.kind] if args.kind else list(GENRE_KINDS)
     with session_factory() as session:
@@ -38,7 +40,7 @@ def cmd_genres(args: argparse.Namespace) -> int:
 
 
 def cmd_link_genres(args: argparse.Namespace) -> int:
-    engine = get_engine(args.database_url)
+    engine = silver_engine(args.database_url)
     session_factory = init_db(engine)
     with session_factory() as session:
         stats = link_label_genres(session)

@@ -13,7 +13,6 @@ import sqlite3
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
-import pytest
 from composer_http.pages import PageCache, open_page_cache, request_fingerprint
 
 URL = "https://example.org/concert/1/"
@@ -70,15 +69,10 @@ def test_an_unusable_file_does_not_end_the_run(tmp_path: Path) -> None:
     assert cache.get(URL) is None
 
 
-def test_open_page_cache_honours_the_setting(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    from composer_config import settings
+def test_open_page_cache_is_off_without_a_path(tmp_path: Path) -> None:
+    assert open_page_cache(None) is None
 
-    monkeypatch.setattr(settings, "page_cache_path", str(tmp_path / "pages.db"))
-    monkeypatch.setattr(settings, "page_cache_enabled", False)
-    assert open_page_cache() is None
-
-    monkeypatch.setattr(settings, "page_cache_enabled", True)
-    cache = open_page_cache()
+    cache = open_page_cache(tmp_path / "pages.db")
     assert cache is not None
     assert cache.path == tmp_path / "pages.db"
 

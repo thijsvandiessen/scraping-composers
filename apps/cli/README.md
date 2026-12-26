@@ -84,7 +84,7 @@ An autouse fixture (`conftest.py`) points the pipeline history at a temp file.
 | Genres | `link-genres` linking a label-only genre, `genres` printing the counts, the orphan and musical-form counts and the share of tags reached for one kind, and `main` routing `genres` to both kinds. |
 | People | `dedupe-persons` (links, reviews, refused merges, `--reset`, `--recluster-only`), `performer-names` (names written, nothing credited), `person-review` accept and reject, `person-train` (model and dataset written, no dataset unless asked), `person-eval`. |
 | Gold | `promote` passing thresholds and timing `refresh_derived` into its phases, `export-kumu` (blueprint written, no gold database). |
-| Entry point | Routing to subcommands, no subcommand, `-v` and `--log-level`, a bad `LOG_LEVEL`, `DATABASE_URL`. |
+| Entry point | Routing to subcommands, no subcommand, `-v` and `--log-level`, a bad `LOG_LEVEL`, `DATABASE_URL` as the default database, the fetch options read from the settings. |
 
 Not covered: `export-neo4j` and `snapshot-connections` (the load and the snapshot are tested in `composer-graph`), the
 `export-kumu` failure path, and `review --accept`.

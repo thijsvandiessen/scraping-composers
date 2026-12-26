@@ -4,7 +4,6 @@ version = "0.1.0"
 description = "Bronze tier: raw source records in an NDJSON bucket plus fetch orchestration"
 requires-python = ">=3.12"
 dependencies = [
-    "composer-config",
     "composer-schema",
 ]
 
@@ -19,4 +18,3 @@ packages = ["src/composer_bronze"]
 testpaths = ["tests"]
 
 [tool.uv.sources]
-composer-config = { workspace = true }

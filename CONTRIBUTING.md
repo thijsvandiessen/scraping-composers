@@ -48,7 +48,8 @@ Common changes have their own guides:
   against Postgres and run through `ruff format`. See
   [Schema changes](CLAUDE.md#schema-changes). A drift test fails CI without it.
 - **A new setting:** add it to [`composer-config`](packages/composer-config/README.md)
-  and to `.env.example`.
+  and to `.env.example`. Only the apps read the settings; a package takes the
+  value as an argument (ruff rejects the import there).
 - **An API change:** the frontend's `openapi.json` is checked for drift;
   regenerate it with `uv run python apps/frontend/scripts/dump_openapi.py >
   apps/frontend/openapi.json`.

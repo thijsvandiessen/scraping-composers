@@ -2,8 +2,8 @@
 
 The HTTP layer every scraper fetches through:
 
-- `__init__.py` — the polite User-Agent (a reachable contact email from
-  `SCRAPER_CONTACT_EMAIL` is required before anything is fetched), client
+- `__init__.py` — the polite User-Agent (`new_client` takes the contact email, which
+  the apps read from `SCRAPER_CONTACT_EMAIL`, and refuses to go without one), client
   construction, and retry with backoff that honours `Retry-After`. Every
   source shares `composer-ingest/0.1 (research; <contact>)`, except that a
   request to a Wikimedia host (`*.wikidata.org`, `*.wikipedia.org`,
@@ -34,7 +34,7 @@ The HTTP layer every scraper fetches through:
   the average breaks the streak.
 - `session.py` — `SourceSession`: one client per adapter run, the adaptive delay between
   network requests, the mirror rules, and tolerant `try_get_*` helpers.
-- `pages.py` — the page mirror: a gzipped SQLite store at `PAGE_CACHE_PATH`
+- `pages.py` — the page mirror: a gzipped SQLite store (the apps put it at `PAGE_CACHE_PATH`)
   that serves a page again instead of refetching it, bounded by the adapter's
   cadence and keyed on a fingerprint of the request for POSTed queries.
 - `testing.py` — `mock_session(handler)`, which scrapers test against instead
@@ -55,4 +55,4 @@ uv run --directory packages/composer-http pytest --rootdir . --cov=composer_http
 | `test_deadline.py` | The total deadline, against a real local server trickling one byte every 0.3s under a 1s deadline: a trickled body, trickled headers and a `client.stream` body all fail at the deadline; each request gets a fresh one; `get_text` retries the expiry and a `SourceSession` carries on after it; httpx's per-read timeout still fires on its own. |
 | `test_pacing.py` | The pacer: a streak shortens the pause by one step down to the floor, no floor means never faster but a backoff still recovers, pushback doubles up to the ceiling and restarts the streak, a backed-off pause halves per streak back to its start (60 s to 1 s in about sixty responses) but no lower, and a latency spike breaks the streak. Hypothesis properties over generated response histories: the pause never leaves its bounds; a clean response never slows it and pushback exactly doubles it (capped); a steady host buys at most one step of speed per streak below its start; and a steady host always brings the pace back to the floor (pinned: the 3-backoff Bärenreiter run that never recovered). |
 | `test_session.py` | `SourceSession`: request spacing, adaptive pacing (speeding up to the floor, 429/5xx/timeouts doubling it, a `Retry-After` waited out once rather than kept as the pace and recovered from within fifty responses, 404s and mirror hits leaving it alone, the pace in the summary), mirror hits costing no pause, the validator keeping error pages out, max age, POST fingerprints, `try_get_text`, JSON mirroring, the run summary, and closing the client. |
-| `test_pages.py` | The page mirror: hits and misses, replacement, persistence, a corrupt body or unusable file costing a refetch rather than the run, max age, request fingerprints, and upgrading a pre-fingerprint mirror in place. |
+| `test_pages.py` | The page mirror: off without a path, hits and misses, replacement, persistence, a corrupt body or unusable file costing a refetch rather than the run, max age, request fingerprints, and upgrading a pre-fingerprint mirror in place. |

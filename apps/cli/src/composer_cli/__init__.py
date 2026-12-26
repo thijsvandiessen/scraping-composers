@@ -5,10 +5,8 @@ import logging
 import sys
 from typing import TYPE_CHECKING
 
-from composer_bronze.bucket import DEFAULT_BUCKET_PATH
 from composer_config import settings
 from composer_gold import (
-    DEFAULT_MIN_REFERRERS,
     DEFAULT_PERFORMER_LIMIT,
     DEFAULT_RULE1_CONFIG_PATH,
 )
@@ -126,7 +124,7 @@ def _add_work_parsers(sub: _SubParsers) -> None:
 
 
 def _add_bucket_path_arg(parser: argparse.ArgumentParser) -> None:
-    parser.add_argument("--bucket-path", default=DEFAULT_BUCKET_PATH, help="root directory of the bucket")
+    parser.add_argument("--bucket-path", default=settings.bucket_path, help="root directory of the bucket")
 
 
 def _add_pipeline_parsers(sub: _SubParsers) -> None:
@@ -180,7 +178,7 @@ def _add_pipeline_parsers(sub: _SubParsers) -> None:
     p_promote.add_argument(
         "--min-referrers",
         type=int,
-        default=DEFAULT_MIN_REFERRERS,
+        default=settings.gold_min_referrers,
         help="rule 3: keep entities referenced by at least N distinct persons "
         "(default: $GOLD_MIN_REFERRERS or 1)",
     )
@@ -393,6 +391,7 @@ def main() -> None:
     parser = argparse.ArgumentParser(prog="composer-ingest", description="Ingest classical composer data")
     parser.add_argument(
         "--database-url",
+        default=settings.database_url,
         help="SQLAlchemy URL, sqlite or postgres (default: $DATABASE_URL or sqlite:///composers.db)",
     )
     parser.add_argument(
