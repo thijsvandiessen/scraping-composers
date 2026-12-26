@@ -42,6 +42,7 @@ def cmd_link_genres(args: argparse.Namespace) -> int:
     session_factory = init_db(engine)
     with session_factory() as session:
         stats = link_label_genres(session)
+        session.commit()
     print(f"linked {stats.linked} label-only genres/movements to their QID entity")
     print(f"  ambiguous              {stats.ambiguous}")
     print(f"  unmatched              {stats.unmatched}")

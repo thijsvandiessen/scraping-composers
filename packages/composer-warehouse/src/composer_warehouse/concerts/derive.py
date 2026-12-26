@@ -173,7 +173,6 @@ def derive_concerts(session: Session) -> DeriveConcertsStats:
         session.execute(insert(ConcertWork), rows.works[i : i + INSERT_BATCH])
     refresh_composer_programmes(session)
     separate_namesakes(session)
-    session.commit()
 
     return DeriveConcertsStats(
         concerts=len(rows.concerts),

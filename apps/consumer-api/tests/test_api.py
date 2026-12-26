@@ -326,6 +326,7 @@ def composers_client() -> Iterator[TestClient]:
         ingest_source(s, concerts)
         ingest_source(s, catalogue)
         derive_concerts(s)
+        s.commit()
     yield TestClient(create_app("test-silver-composers", lambda: factory))
 
 
@@ -750,6 +751,7 @@ def test_gold_work_carries_identifiers_links_and_derived_works(promote_gold: Pro
             ),
         )
         link_works(s)
+        s.commit()
         gold_factory = promote_gold(s)
     gold = TestClient(create_app("test-gold", lambda: gold_factory))
 
@@ -850,6 +852,7 @@ def _concerts_gold(promote_gold: PromoteGold) -> sessionmaker[Session]:
     with factory() as s:
         ingest_source(s, berlinphil)
         derive_concerts(s)
+        s.commit()
         return promote_gold(s)
 
 
@@ -976,6 +979,7 @@ def composer_works_client(promote_gold: PromoteGold) -> Iterator[TestClient]:
         ingest_source(s, imslp)
         ingest_source(s, catalogue)
         derive_concerts(s)
+        s.commit()
         gold_factory = promote_gold(s)
     yield TestClient(create_app("test-gold-composer-works", lambda: gold_factory))
 
@@ -1060,6 +1064,7 @@ def played_works_client(promote_gold: PromoteGold) -> Iterator[TestClient]:
             ingest_source(s, source)
         derive_concerts(s)
         derive_recordings(s)
+        s.commit()
         gold_factory = promote_gold(s)
     yield TestClient(create_app("test-gold-played-works", lambda: gold_factory))
 
@@ -1180,6 +1185,7 @@ def recordings_client(promote_gold: PromoteGold) -> Iterator[TestClient]:
     with factory() as s:
         ingest_source(s, dg)
         derive_recordings(s)
+        s.commit()
         gold_factory = promote_gold(s)
     yield TestClient(create_app("test-gold-recordings", lambda: gold_factory))
 
@@ -1289,6 +1295,7 @@ def test_person_concerts_on_silver(tmp_path: Path) -> None:
     with factory() as s:
         ingest_source(s, berlinphil)
         derive_concerts(s)
+        s.commit()
     silver = TestClient(create_app("test-silver-concerts", lambda: factory))
 
     assert silver.get("/v1/concerts").json()["total"] == 1
@@ -1607,6 +1614,7 @@ def _promoted(promote_gold: PromoteGold, *records: Any) -> sessionmaker[Session]
     with factory() as s:
         ingest_source(s, FakeSource(records=records, name="berlinphil", base_url="https://bp.example"))
         derive_concerts(s)
+        s.commit()
         return promote_gold(s)
 
 

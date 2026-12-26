@@ -100,6 +100,7 @@ def cmd_derive_concerts(args: argparse.Namespace) -> int:
     session_factory = init_db(engine)
     with session_factory() as session:
         stats = derive_concerts(session)
+        session.commit()
     print(f"derived {stats.concerts} concerts")
     print(f"  participant links      {stats.participant_links}")
     print(f"  unresolved names       {stats.unresolved_participant_names}")
@@ -111,6 +112,7 @@ def cmd_anchor_ensembles(args: argparse.Namespace) -> int:
     session_factory = init_db(engine)
     with session_factory() as session:
         stats = anchor_ensembles(session)
+        session.commit()
     print(f"anchored {stats.anchored} ensemble spellings onto {stats.anchors} Wikidata ensembles")
     for key, value in asdict(stats).items():
         if key not in ("anchors", "anchored"):
@@ -123,6 +125,7 @@ def cmd_derive_recordings(args: argparse.Namespace) -> int:
     session_factory = init_db(engine)
     with session_factory() as session:
         stats = derive_recordings(session)
+        session.commit()
     print(f"derived {stats.recordings} recordings")
     print(f"  merged duplicates      {stats.merged_duplicates}")
     print(f"  participant links      {stats.participant_links}")

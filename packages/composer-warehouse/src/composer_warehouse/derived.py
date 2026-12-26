@@ -21,8 +21,9 @@ from __future__ import annotations
 
 import logging
 import uuid
+from collections.abc import Callable
 from dataclasses import dataclass, field
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, TypeVar
 
 from composer_build import Phases, timed
 from composer_models.normalize import dedup_key
@@ -42,6 +43,8 @@ if TYPE_CHECKING:
     from .recordings import DeriveRecordingsStats
 
 log = logging.getLogger(__name__)
+
+ResultT = TypeVar("ResultT")
 
 
 @dataclass
@@ -90,42 +93,34 @@ def refresh_derived(session: Session, phases: Phases | None = None) -> DerivedSt
     With ``phases``, each pass is timed as ``derived.<pass>``. What the state was
     derived from is recorded last, for :func:`refresh_stale_derived`; a refresh
     that fails part-way leaves it unrecorded.
+
+    The passes themselves never commit; this runner does, after each one, so
+    silver is locked for one pass at a time rather than for the whole refresh.
     """
     from .concerts import derive_concerts
     from .recordings import derive_recordings
 
+    def run(name: str, derive: Callable[[Session], ResultT]) -> ResultT:
+        with timed(phases, f"derived.{name}"):
+            result = derive(session)
+            session.commit()
+        return result
+
     forget_derived(session)
-    with timed(phases, "derived.person_names"):
-        person_names = refresh_person_names(session)
-    with timed(phases, "derived.link_places"):
-        places = link_places(session)
-    with timed(phases, "derived.link_genres"):
-        genres = link_label_genres(session)
-    with timed(phases, "derived.anchor_ensembles"):
-        ensembles = anchor_ensembles(session)
-    with timed(phases, "derived.merge_works"):
-        merged = merge_works(session)
-    with timed(phases, "derived.link_works"):
-        works = link_works(session)
-    with timed(phases, "derived.link_work_entities"):
-        work_entities = link_work_entities(session)
-    with timed(phases, "derived.concerts"):
-        concerts = derive_concerts(session)
-    with timed(phases, "derived.recordings"):
-        recordings = derive_recordings(session)
-    with timed(phases, "derived.record"):
-        record_derived(session)
-    return DerivedStats(
-        person_names=person_names,
-        places=places,
-        genres=genres,
-        ensembles=ensembles,
-        merged=merged,
-        works=works,
-        work_entities=work_entities,
-        concerts=concerts,
-        recordings=recordings,
+    session.commit()
+    stats = DerivedStats(
+        person_names=run("person_names", refresh_person_names),
+        places=run("link_places", link_places),
+        genres=run("link_genres", link_label_genres),
+        ensembles=run("anchor_ensembles", anchor_ensembles),
+        merged=run("merge_works", merge_works),
+        works=run("link_works", link_works),
+        work_entities=run("link_work_entities", link_work_entities),
+        concerts=run("concerts", derive_concerts),
+        recordings=run("recordings", derive_recordings),
     )
+    run("record", record_derived)
+    return stats
 
 
 def refresh_stale_derived(session: Session, phases: Phases | None = None) -> DerivedStats | None:

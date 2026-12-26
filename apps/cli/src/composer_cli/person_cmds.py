@@ -37,13 +37,16 @@ def cmd_dedupe_persons(args: argparse.Namespace) -> int:
         if args.recluster_only:
             # Scoring is the expensive half and its verdicts are already in
             # person_matches; rebuilding the partition from them is seconds.
-            print(_partition_summary(apply_clusters(session)))
+            partition = apply_clusters(session)
+            session.commit()
+            print(_partition_summary(partition))
             return 0
         if args.reset:
             deleted, unlinked = reset_person_links(session)
             print(f"reset {deleted} machine match(es), unlinked {unlinked} entity/ies")
         derive_credits(session)
         result = dedupe_persons(session)
+        session.commit()
         summary = _partition_summary(result.partition)
     print(
         f"auto-linked {result.auto} duplicate(s) ({result.catalogue} on shared catalogue numbers), "
@@ -182,11 +185,11 @@ def cmd_person_review(args: argparse.Namespace) -> int:
             else:
                 match.status = "rejected"
                 print(f"rejected match #{match.id}")
-            session.commit()
             # A decision changes the partition, not just this pair: an accept
             # can join two clusters and a reject can split one, and either way
             # the canonical is re-chosen from the whole membership.
             apply_clusters(session)
+            session.commit()
             return 0
 
         rows = session.scalars(

@@ -250,7 +250,7 @@ def _apply(session: Session, merges: dict[uuid.UUID, uuid.UUID]) -> None:
 
 def merge_works(session: Session) -> MergeStats:
     """Fold the works split across a composer's duplicate entities, and the
-    composerless works whose catalogue number names their composer; commits."""
+    composerless works whose catalogue number names their composer."""
     canonical = composer_canonicals(session)
     groups: dict[uuid.UUID, dict[uuid.UUID, list[Candidate]]] = {}
     orphans: list[Candidate] = []
@@ -267,6 +267,6 @@ def merge_works(session: Session) -> MergeStats:
     composerless = _fold_composerless(orphans, pools, merges)
 
     _apply(session, merges)
-    session.commit()
+    session.flush()  # expiring would drop what the caller has pending
     session.expire_all()
     return MergeStats(within_composer=within, composerless=composerless)
