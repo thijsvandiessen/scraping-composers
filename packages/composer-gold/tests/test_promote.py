@@ -1711,6 +1711,7 @@ def test_promote_times_its_phases_and_the_callers_into_the_manifest(session: Ses
         "copy.concerts_and_recordings",
         "copy.programmed_works",
         "copy.programmes",
+        "quality",
         "swap",
     ]
 

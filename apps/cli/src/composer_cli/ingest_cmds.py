@@ -1,6 +1,6 @@
 import argparse
 import logging
-from dataclasses import asdict
+from dataclasses import asdict, fields
 from pathlib import Path
 
 from composer_bronze.bucket import LocalBucket, all_document_run_ids
@@ -8,7 +8,7 @@ from composer_bronze.compact import CompactionResult, compact_bucket, compact_so
 from composer_bronze.scraper import Scraper, iter_all_from_bucket, iter_from_bucket
 from composer_build import Phases
 from composer_config import settings
-from composer_gold import PromoteConfig, Rule1Config, promote
+from composer_gold import GoldQuality, PromoteConfig, Rule1Config, compare, measure, promote
 from composer_models.db import init_db
 from composer_scrapers import REGISTRY, configured, source_base_url
 from composer_warehouse.concerts import derive_concerts
@@ -17,8 +17,9 @@ from composer_warehouse.ensembles import anchor_ensembles
 from composer_warehouse.ingestion import ingest_documents
 from composer_warehouse.rebuild import rebuild_silver
 from composer_warehouse.recordings import derive_recordings
+from sqlalchemy.exc import SQLAlchemyError
 
-from .from_settings import fetch_options, gold_target, silver_engine
+from .from_settings import fetch_options, gold_engine, gold_target, silver_engine
 
 log = logging.getLogger(__name__)
 
@@ -136,12 +137,55 @@ def cmd_derive_recordings(args: argparse.Namespace) -> int:
     return 0
 
 
+def _live_quality(gold_url: str) -> GoldQuality | None:
+    """The quality of the gold a promote is about to replace, or None: there is
+    none yet, or it can't be read (built by an older version, say). Measured
+    rather than taken from the last manifest, so both sides are counted by the
+    same rules, and a failed promote in between doesn't matter."""
+    if not gold_target(gold_url).exists():
+        return None
+    engine = gold_engine(gold_url)
+    try:
+        with engine.connect() as connection:
+            return measure(connection)
+    except SQLAlchemyError as exc:
+        log.warning("cannot measure the current gold, so there is nothing to compare with: %s", exc)
+        return None
+    finally:
+        engine.dispose()
+
+
+def _share(count: int, total: int) -> str:
+    return f"{count:,} ({count / total:.1%})" if total else f"{count:,}"
+
+
+def _print_quality(now: GoldQuality, before: GoldQuality | None) -> None:
+    print(f"\n{'quality check':<42} {'now':>18} {'before':>18}")
+    checks = compare(now, before)
+    for check in checks:
+        earlier = "-"
+        if check.count_before is not None and check.total_before is not None:
+            earlier = _share(check.count_before, check.total_before)
+        print(
+            f"{check.description:<42} {_share(check.count, check.total):>18} {earlier:>18}"
+            f"{'  WORSE' if check.worse else ''}"
+        )
+    worse = sum(check.worse for check in checks)
+    if before is None:
+        print("no earlier gold to compare with")
+    elif worse:
+        print(f"{worse} check(s) got worse than in the gold this one replaced")
+    else:
+        print("nothing got worse")
+
+
 def cmd_promote(args: argparse.Namespace) -> int:
     engine = silver_engine(args.database_url)
     session_factory = init_db(engine)
     with session_factory() as session:
         try:
             gold = gold_target(args.gold_url)
+            before = _live_quality(args.gold_url)
             # Place, genre and work links, ensemble anchors, concerts and recordings are silver-derived
             # state the gold build reads; refresh them first if silver changed, so promote-after-load
             # never publishes stale derivations.
@@ -159,8 +203,11 @@ def cmd_promote(args: argparse.Namespace) -> int:
             log.exception("promote failed")
             return 1
     print(f"gold rebuilt at {gold.describe()}")
+    in_quality = {field.name for field in fields(GoldQuality)}
     for key, value in asdict(stats).items():
-        print(f"  {key.replace('_', ' '):<22} {value}")
+        if key not in in_quality:
+            print(f"  {key.replace('_', ' '):<22} {value}")
+    _print_quality(stats, before)
     return 0
 
 
