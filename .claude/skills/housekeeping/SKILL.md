@@ -63,8 +63,9 @@ For a `pnpm install` failure, grep for `ERR_PNPM` too: its code (e.g.
 
 Dependabot handles updates (`.github/dependabot.yml`).
 
-- Run the dependency audit from `CLAUDE.md`, and `pnpm audit --prod --json`
-  in `apps/frontend` after `pnpm install --frozen-lockfile`. Summarise the
+- Run the dependency audit from `CLAUDE.md`, and `pnpm audit --json` in
+  `apps/frontend` after `pnpm install --frozen-lockfile`. Leave out `--prod`:
+  it hides dev-only paths, which can need a different fix. Summarise the
   JSON's `advisories` (module, `github_advisory_id`, severity, patched
   versions, `findings[].version` and `paths`): the table output runs long,
   and tailing it drops advisories.
@@ -90,11 +91,15 @@ Dependabot handles updates (`.github/dependabot.yml`).
   whether the parent's latest release allows it (`npm view <parent>@latest
   dependencies`): if not, say so, as the only fixes are waiting for upstream
   or a `pnpm.overrides` pin across a major.
-- List any bump PR closed without merging in the past week. One Dependabot
-  closed with "Superseded by #<n>" goes in #<n>'s line, not its own. One it
-  closed as "no longer updatable" leaves the manifest on the old version
-  with no PR to come back: say which version the manifest still pins, so the
-  owner can decide whether to do that upgrade by hand.
+- List any bump PR closed without merging in the past week. List closed PRs
+  with `sort=created&direction=desc` and filter on `closed_at`:
+  `sort=updated` has returned them out of order and hidden recent ones. One
+  Dependabot closed with "Superseded by #<n>" goes in #<n>'s line, not its
+  own. One it closed as "no longer updatable" may already be on `main`
+  through another PR: check the lockfile, and if it has the new version,
+  leave it out. Otherwise the manifest stays on the old version with no PR to come back:
+  say which version it still pins, so the owner can decide whether to do that
+  upgrade by hand.
 
 ## 3. Open issues
 
