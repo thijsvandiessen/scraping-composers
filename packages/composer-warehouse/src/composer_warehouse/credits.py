@@ -15,7 +15,10 @@ from .recordings import derive_recordings
 
 
 def derive_credits(session: Session, phases: Phases | None = None) -> None:
-    """Derive the concerts and recordings, for :func:`~.persons.dedupe_persons` to read."""
+    """Derive the concerts and recordings, for :func:`~.persons.dedupe_persons` to read.
+
+    The caller commits.
+    """
     with timed(phases, "credits.concerts"):
         derive_concerts(session)
     with timed(phases, "credits.recordings"):

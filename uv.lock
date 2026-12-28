@@ -284,15 +284,11 @@ name = "composer-bronze"
 version = "0.1.0"
 source = { editable = "packages/composer-bronze" }
 dependencies = [
-    { name = "composer-config" },
     { name = "composer-schema" },
 ]
 
 [package.metadata]
-requires-dist = [
-    { name = "composer-config", editable = "packages/composer-config" },
-    { name = "composer-schema", editable = "packages/composer-schema" },
-]
+requires-dist = [{ name = "composer-schema", editable = "packages/composer-schema" }]
 
 [[package]]
 name = "composer-build"
@@ -420,7 +416,6 @@ version = "0.1.0"
 source = { editable = "packages/composer-gold" }
 dependencies = [
     { name = "composer-build" },
-    { name = "composer-config" },
     { name = "composer-models" },
     { name = "composer-warehouse" },
     { name = "sqlalchemy" },
@@ -429,7 +424,6 @@ dependencies = [
 [package.metadata]
 requires-dist = [
     { name = "composer-build", editable = "packages/composer-build" },
-    { name = "composer-config", editable = "packages/composer-config" },
     { name = "composer-models", editable = "packages/composer-models" },
     { name = "composer-warehouse", editable = "packages/composer-warehouse" },
     { name = "sqlalchemy", specifier = ">=2.1.10" },
@@ -461,14 +455,12 @@ name = "composer-http"
 version = "0.1.0"
 source = { editable = "packages/composer-http" }
 dependencies = [
-    { name = "composer-config" },
     { name = "httpcore" },
     { name = "httpx" },
 ]
 
 [package.metadata]
 requires-dist = [
-    { name = "composer-config", editable = "packages/composer-config" },
     { name = "httpcore", specifier = ">=1.0" },
     { name = "httpx", specifier = ">=0.29.0" },
 ]
@@ -478,13 +470,13 @@ name = "composer-models"
 version = "0.1.0"
 source = { editable = "packages/composer-models" }
 dependencies = [
-    { name = "composer-config" },
     { name = "sqlalchemy" },
 ]
 
 [package.optional-dependencies]
 postgres = [
     { name = "alembic" },
+    { name = "composer-config" },
     { name = "psycopg", extra = ["binary"] },
 ]
 testing = [
@@ -494,7 +486,7 @@ testing = [
 [package.metadata]
 requires-dist = [
     { name = "alembic", marker = "extra == 'postgres'", specifier = ">=1.20.1" },
-    { name = "composer-config", editable = "packages/composer-config" },
+    { name = "composer-config", marker = "extra == 'postgres'", editable = "packages/composer-config" },
     { name = "psycopg", extras = ["binary"], marker = "extra == 'postgres'", specifier = ">=3.3.10" },
     { name = "pytest", marker = "extra == 'testing'", specifier = ">=9.2.0" },
     { name = "sqlalchemy", specifier = ">=2.1.10" },
@@ -520,7 +512,6 @@ name = "composer-scrapers"
 version = "0.1.0"
 source = { editable = "packages/composer-scrapers" }
 dependencies = [
-    { name = "composer-config" },
     { name = "composer-http" },
     { name = "composer-schema" },
     { name = "httpx" },
@@ -529,7 +520,6 @@ dependencies = [
 
 [package.metadata]
 requires-dist = [
-    { name = "composer-config", editable = "packages/composer-config" },
     { name = "composer-http", editable = "packages/composer-http" },
     { name = "composer-schema", editable = "packages/composer-schema" },
     { name = "httpx", specifier = ">=0.29.0" },
@@ -543,7 +533,6 @@ source = { editable = "packages/composer-warehouse" }
 dependencies = [
     { name = "composer-bronze" },
     { name = "composer-build" },
-    { name = "composer-config" },
     { name = "composer-models" },
     { name = "composer-schema" },
     { name = "cydifflib" },
@@ -560,7 +549,6 @@ testing = [
 requires-dist = [
     { name = "composer-bronze", editable = "packages/composer-bronze" },
     { name = "composer-build", editable = "packages/composer-build" },
-    { name = "composer-config", editable = "packages/composer-config" },
     { name = "composer-models", editable = "packages/composer-models" },
     { name = "composer-schema", editable = "packages/composer-schema" },
     { name = "composer-schema", extras = ["testing"], marker = "extra == 'testing'", editable = "packages/composer-schema" },

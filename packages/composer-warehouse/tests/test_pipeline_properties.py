@@ -588,7 +588,7 @@ def test_rebuild_is_deterministic(specs: list[Spec]) -> None:
         url = f"sqlite:///{Path(tmp) / 'silver.db'}"
         built: list[dict[str, list[Row]]] = []
         for _ in range(2):
-            rebuild_silver(bucket, database_url=url, sources=replay)
+            rebuild_silver(bucket, url, "silver", sources=replay)
             engine = get_engine(url)
             with Session(engine) as session:
                 built.append(snapshot(session))

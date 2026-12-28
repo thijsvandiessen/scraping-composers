@@ -4,7 +4,7 @@ from collections.abc import Callable
 from pathlib import Path
 
 from composer_models import PersonMatch
-from composer_models.db import get_engine, init_db
+from composer_models.db import init_db
 from composer_warehouse.credits import derive_credits
 from composer_warehouse.persons import (
     MODEL_PATH,
@@ -24,6 +24,8 @@ from composer_warehouse.persons.research.evaluation import (
 from composer_warehouse.persons.research.training import TrainingResult
 from sqlalchemy import select
 
+from .from_settings import silver_engine
+
 # How many rows of each label provenance the committed evaluation set keeps.
 # The negatives run to hundreds of thousands; sampling them keeps the file
 # reviewable, and the recorded weights restore the true balance when scoring.
@@ -31,19 +33,22 @@ EVAL_CAPS = {"year_conflict": 20000, "distinct_musicbrainz": 20000}
 
 
 def cmd_dedupe_persons(args: argparse.Namespace) -> int:
-    engine = get_engine(args.database_url)
+    engine = silver_engine(args.database_url)
     session_factory = init_db(engine)
     with session_factory() as session:
         if args.recluster_only:
             # Scoring is the expensive half and its verdicts are already in
             # person_matches; rebuilding the partition from them is seconds.
-            print(_partition_summary(apply_clusters(session)))
+            partition = apply_clusters(session)
+            session.commit()
+            print(_partition_summary(partition))
             return 0
         if args.reset:
             deleted, unlinked = reset_person_links(session)
             print(f"reset {deleted} machine match(es), unlinked {unlinked} entity/ies")
         derive_credits(session)
         result = dedupe_persons(session)
+        session.commit()
         summary = _partition_summary(result.partition)
     print(
         f"auto-linked {result.auto} duplicate(s) ({result.catalogue} on shared catalogue numbers or titles), "
@@ -85,7 +90,7 @@ def _partition_summary(partition: Partition) -> str:
 
 def cmd_performer_names(args: argparse.Namespace) -> int:
     """Write the names ``fetch wikidata_performers`` looks up."""
-    engine = get_engine(args.database_url)
+    engine = silver_engine(args.database_url)
     session_factory = init_db(engine)
     with session_factory() as session:
         names = performer_names(session)
@@ -102,7 +107,7 @@ def cmd_person_train(args: argparse.Namespace) -> int:
     """Refit the linkage model and regenerate the evaluation set."""
     from composer_warehouse.persons.research.training import train
 
-    engine = get_engine(args.database_url)
+    engine = silver_engine(args.database_url)
     session_factory = init_db(engine)
     with session_factory() as session:
         result = train(session)
@@ -167,7 +172,7 @@ def cmd_person_eval(args: argparse.Namespace) -> int:
 
 
 def cmd_person_review(args: argparse.Namespace) -> int:
-    engine = get_engine(args.database_url)
+    engine = silver_engine(args.database_url)
     session_factory = init_db(engine)
     with session_factory() as session:
         if args.accept is not None or args.reject is not None:
@@ -182,11 +187,11 @@ def cmd_person_review(args: argparse.Namespace) -> int:
             else:
                 match.status = "rejected"
                 print(f"rejected match #{match.id}")
-            session.commit()
             # A decision changes the partition, not just this pair: an accept
             # can join two clusters and a reject can split one, and either way
             # the canonical is re-chosen from the whole membership.
             apply_clusters(session)
+            session.commit()
             return 0
 
         rows = session.scalars(

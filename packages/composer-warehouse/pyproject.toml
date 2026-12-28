@@ -6,7 +6,6 @@ requires-python = ">=3.12"
 dependencies = [
     "composer-bronze",
     "composer-build",
-    "composer-config",
     "composer-models",
     "composer-schema",
     "cydifflib>=1.2.0",
@@ -29,4 +28,3 @@ testpaths = ["tests"]
 
 [tool.uv.sources]
 composer-bronze = { workspace = true }
-composer-config = { workspace = true }

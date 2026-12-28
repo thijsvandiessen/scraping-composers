@@ -172,7 +172,6 @@ def anchor_ensembles(session: Session) -> AnchorStats:
     if links:
         session.execute(update(Entity), links)
     persons_like_anchors, ensembles_like_persons = _boundary(session, index, name_keyed)
-    session.commit()
 
     stats = AnchorStats(
         anchors=len(anchors),

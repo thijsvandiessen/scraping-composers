@@ -63,7 +63,7 @@ CI runs every pytest in parallel through two workflow-level variables:
 `sys.monitoring`, without the tracing slowdown). Export the same two to make the
 loop above match CI and run in a fraction of the time. Tests must therefore be
 safe to run in parallel: give each its own temp files and Postgres schemas
-(`pg_url` does), and make tests that share one external resource take turns
+(`pg_database` does), and make tests that share one external resource take turns
 with a lock, as the Neo4j tests do. Don't use `xdist_group` with
 `--dist loadgroup` for that: pytest 9.2 ignores the nodeid suffix xdist 3.8
 uses to implement groups, so the tests silently spread over workers again.

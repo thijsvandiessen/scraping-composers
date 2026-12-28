@@ -18,16 +18,17 @@ import composer_scrapers
 import pytest
 from composer_admin import admin_app
 from composer_bronze.bucket import LocalBucket, SnapshotManifest
-from composer_build import Phases
+from composer_build import BuildTarget, Phases
 from composer_config import settings
 from composer_models.db import init_db
-from composer_models.testing import pg_url as pg_url
-from composer_models.testing import requires_postgres
+from composer_models.testing import PostgresTestDatabase, requires_postgres
+from composer_models.testing import pg_database as pg_database
 from composer_schema import (
     EntityDocument,
     RefreshCadence,
     SourceAdapter,
 )
+from composer_scrapers import FetchOptions, HttpSourceAdapter
 from composer_warehouse.ingestion import create_run
 from fastapi.testclient import TestClient
 from sqlalchemy import create_engine
@@ -95,7 +96,7 @@ def client(monkeypatch: pytest.MonkeyPatch, factory, bucket_path: Path) -> Itera
     registry = {"fake": _FakeSource(), "archive": _ArchiveSource(), "exploding": _ExplodingSource()}
     monkeypatch.setattr(admin_routes, "REGISTRY", registry)
     monkeypatch.setattr(composer_scrapers, "REGISTRY", registry)
-    monkeypatch.setattr(admin_snapshots, "DEFAULT_BUCKET_PATH", str(bucket_path))
+    monkeypatch.setattr(settings, "bucket_path", str(bucket_path))
 
     from pydantic import SecretStr
 
@@ -112,6 +113,37 @@ def test_list_scrapers_reports_cadence_and_due(client: TestClient) -> None:
     assert by_name["fake"]["last_snapshot"] is None
     assert by_name["archive"]["cadence"] == "static"
     assert by_name["archive"]["due"] is False  # static sources are never auto-due
+
+
+def test_a_fetch_runs_with_the_configured_options(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    seen: list[FetchOptions] = []
+
+    class _HttpSource(HttpSourceAdapter[EntityDocument]):
+        name = "http"
+        base_url = "https://http.example"
+
+        def fetch(self, max_pages: int | None = None) -> Iterator[EntityDocument]:
+            seen.append(self.options)
+            yield from ()
+
+        def scrape(self, session: object, max_pages: int | None = None) -> Iterator[EntityDocument]:
+            raise NotImplementedError
+
+    monkeypatch.setitem(admin_routes.REGISTRY, "http", _HttpSource())
+    monkeypatch.setattr(settings, "scraper_contact_email", "someone@example.org")
+    monkeypatch.setattr(settings, "page_cache_path", str(tmp_path / "pages.db"))
+    monkeypatch.setattr(settings, "performer_names_path", str(tmp_path / "names.txt"))
+    assert client.post("/admin/v1/scrapers/http/fetch").status_code == 202
+    monkeypatch.setattr(settings, "page_cache_enabled", False)
+    assert client.post("/admin/v1/scrapers/http/fetch").status_code == 202
+
+    names = tmp_path / "names.txt"
+    assert seen == [
+        FetchOptions("someone@example.org", tmp_path / "pages.db", names),
+        FetchOptions("someone@example.org", None, names),
+    ]
 
 
 def test_fetch_writes_snapshot_and_manifest(client: TestClient, bucket_path: Path) -> None:
@@ -356,9 +388,9 @@ def test_promote_body_resolves_url(
     calls: list[tuple[str, PromoteConfig]] = []
 
     def record_promote(
-        session: object, gold_url: str, config: PromoteConfig, phases: Phases | None = None
+        session: object, gold: BuildTarget, config: PromoteConfig, phases: Phases | None = None
     ) -> PromoteStats:
-        calls.append((gold_url, config))
+        calls.append((gold.describe(), config))
         return PromoteStats()
 
     monkeypatch.setattr(build_routes, "promote", record_promote)
@@ -371,9 +403,9 @@ def test_promote_body_resolves_url(
     body = {"gold_url": custom, "collapse_duplicates": False}
     assert client.post("/admin/v1/promote", json=body).status_code == 202
 
-    urls = [url for url, _ in calls]
+    targets = [target for target, _ in calls]
     configs = [config for _, config in calls]
-    assert urls == [f"sqlite:///{tmp_path / 'gold.db'}", custom]
+    assert targets == [str(tmp_path / "gold.db"), str(tmp_path / "elsewhere.db")]
     assert [c.collapse_duplicates for c in configs] == [True, False]
     assert all(c.drop_unevidenced_persons and c.prune_unreferenced for c in configs)
 
@@ -388,7 +420,7 @@ def test_promote_body_cannot_override_rule1_thresholds(
     configs: list[PromoteConfig] = []
 
     def record_promote(
-        session: object, gold_url: str, config: PromoteConfig, phases: Phases | None = None
+        session: object, gold: BuildTarget, config: PromoteConfig, phases: Phases | None = None
     ) -> PromoteStats:
         configs.append(config)
         return PromoteStats()
@@ -484,14 +516,14 @@ def test_promote_body_resolves_min_referrers(
     configs: list[PromoteConfig] = []
 
     def record_promote(
-        session: object, gold_url: str, config: PromoteConfig, phases: Phases | None = None
+        session: object, gold: BuildTarget, config: PromoteConfig, phases: Phases | None = None
     ) -> PromoteStats:
         configs.append(config)
         return PromoteStats()
 
     monkeypatch.setattr(build_routes, "promote", record_promote)
     monkeypatch.setattr(settings, "gold_database_url", f"sqlite:///{tmp_path / 'gold.db'}")
-    monkeypatch.setattr(build_routes, "DEFAULT_MIN_REFERRERS", 3)
+    monkeypatch.setattr(settings, "gold_min_referrers", 3)
 
     # omitted: the configured server default; explicit value wins over it
     assert client.post("/admin/v1/promote").status_code == 202
@@ -619,21 +651,34 @@ def test_silver_status_degrades_when_postgres_is_unreachable(
     assert body["error"]
 
 
+@pytest.fixture
+def postgres_settings(
+    pg_database: PostgresTestDatabase, monkeypatch: pytest.MonkeyPatch
+) -> PostgresTestDatabase:
+    """The app configured for Postgres, with schemas of this test's own."""
+    monkeypatch.setattr(settings, "database_url", pg_database.url)
+    monkeypatch.setattr(settings, "silver_schema", pg_database.silver_schema)
+    monkeypatch.setattr(settings, "gold_database_url", pg_database.url)
+    monkeypatch.setattr(settings, "gold_schema", pg_database.gold_schema)
+    return pg_database
+
+
 @requires_postgres
-def test_rebuild_silver_accepts_a_postgres_database(client: TestClient, pg_url: str) -> None:
-    from composer_build import BuildManifest
-    from composer_warehouse.rebuild import silver_target
+def test_rebuild_silver_accepts_a_postgres_database(
+    client: TestClient, postgres_settings: PostgresTestDatabase
+) -> None:
+    from composer_build import BuildManifest, build_target
 
     # No 400 any more: Postgres is a supported backend, not a rejected one.
     assert client.get("/admin/v1/silver").json()["backend"] == "postgres"
     # An in-progress rebuild is still refused, now read from the Postgres manifest.
-    silver_target(pg_url).write_manifest(BuildManifest.start())
+    build_target(postgres_settings.url, postgres_settings.silver_schema).write_manifest(BuildManifest.start())
     assert client.post("/admin/v1/rebuild-silver").status_code == 409
 
 
 @requires_postgres
-def test_promote_into_a_postgres_gold(client: TestClient, pg_url: str) -> None:
-    # pg_url points GOLD_DATABASE_URL at the test server; silver stays the
+def test_promote_into_a_postgres_gold(client: TestClient, postgres_settings: PostgresTestDatabase) -> None:
+    # postgres_settings points GOLD_DATABASE_URL at the test server; silver stays the
     # client's in-memory SQLite.
     snapshot_id = client.post("/admin/v1/scrapers/fake/fetch").json()["snapshot_id"]
     client.post(f"/admin/v1/snapshots/fake/{snapshot_id}/process")

@@ -14,12 +14,12 @@ from typing import Any
 import pytest
 from composer_api import create_app
 from composer_api.crud.common import deep_link
-from composer_gold import gold_engine, promote
+from composer_gold import promote
 from composer_graph import load_graph, snapshot_connections
 from composer_graph.testing import exclusive_neo4j
 from composer_models import ConnectionEdge, EntityConnections
 from composer_models.db import init_db
-from composer_models.testing import pg_url as pg_url
+from composer_models.testing import pg_database as pg_database
 from composer_models.testing import requires_postgres
 from composer_schema import EntityDocument, SourceAdapter, SourceClaim, WorkMentionDocument
 from composer_warehouse.concerts import derive_concerts
@@ -27,6 +27,7 @@ from composer_warehouse.recordings import derive_recordings
 from composer_warehouse.testing import FakeSource, ingest_source, mention, perf_mention
 from composer_warehouse.works.links import link_works
 from fastapi.testclient import TestClient
+from gold_database import GoldDatabase, postgres_gold, sqlite_gold  # pyright: ignore[reportImplicitRelativeImport]
 from neo4j import Driver, GraphDatabase
 from sqlalchemy import Engine, create_engine
 from sqlalchemy.orm import Session, sessionmaker
@@ -121,31 +122,30 @@ def client() -> Iterator[TestClient]:
 
 
 @pytest.fixture(params=["sqlite", pytest.param("postgres", marks=requires_postgres)])
-def gold_url(request: pytest.FixtureRequest, tmp_path: Path) -> str:
+def gold_database(request: pytest.FixtureRequest, tmp_path: Path) -> GoldDatabase:
     """Where the gold fixtures promote to: a SQLite file, or Postgres."""
     if request.param == "sqlite":
-        return f"sqlite:///{tmp_path / 'gold.db'}"
-    # pg_url gives this test its own gold schema on the test server.
-    return request.getfixturevalue("pg_url")
+        return sqlite_gold(tmp_path)
+    return postgres_gold(request)
 
 
 PromoteGold = Callable[[Session], sessionmaker[Session]]
 
 
 @pytest.fixture
-def promote_gold(gold_url: str) -> Iterator[PromoteGold]:
-    """Promote a silver session into ``gold_url``; a factory reading the result
+def promote_gold(gold_database: GoldDatabase) -> Iterator[PromoteGold]:
+    """Promote a silver session into ``gold_database``; a factory reading the result
     the way ``gold_app`` does."""
     engines: list[Engine] = []
 
     def _promote(silver: Session) -> sessionmaker[Session]:
-        promote(silver, gold_url)
-        engines.append(engine := gold_engine(gold_url))
+        promote(silver, gold_database.target())
+        engines.append(engine := gold_database.engine())
         return init_db(engine)
 
     yield _promote
     for engine in engines:
-        engine.dispose()  # before pg_url drops the schema under them
+        engine.dispose()  # before pg_database drops the schema under them
 
 
 @pytest.fixture
@@ -326,6 +326,7 @@ def composers_client() -> Iterator[TestClient]:
         ingest_source(s, concerts)
         ingest_source(s, catalogue)
         derive_concerts(s)
+        s.commit()
     yield TestClient(create_app("test-silver-composers", lambda: factory))
 
 
@@ -750,6 +751,7 @@ def test_gold_work_carries_identifiers_links_and_derived_works(promote_gold: Pro
             ),
         )
         link_works(s)
+        s.commit()
         gold_factory = promote_gold(s)
     gold = TestClient(create_app("test-gold", lambda: gold_factory))
 
@@ -850,6 +852,7 @@ def _concerts_gold(promote_gold: PromoteGold) -> sessionmaker[Session]:
     with factory() as s:
         ingest_source(s, berlinphil)
         derive_concerts(s)
+        s.commit()
         return promote_gold(s)
 
 
@@ -976,6 +979,7 @@ def composer_works_client(promote_gold: PromoteGold) -> Iterator[TestClient]:
         ingest_source(s, imslp)
         ingest_source(s, catalogue)
         derive_concerts(s)
+        s.commit()
         gold_factory = promote_gold(s)
     yield TestClient(create_app("test-gold-composer-works", lambda: gold_factory))
 
@@ -1060,6 +1064,7 @@ def played_works_client(promote_gold: PromoteGold) -> Iterator[TestClient]:
             ingest_source(s, source)
         derive_concerts(s)
         derive_recordings(s)
+        s.commit()
         gold_factory = promote_gold(s)
     yield TestClient(create_app("test-gold-played-works", lambda: gold_factory))
 
@@ -1180,6 +1185,7 @@ def recordings_client(promote_gold: PromoteGold) -> Iterator[TestClient]:
     with factory() as s:
         ingest_source(s, dg)
         derive_recordings(s)
+        s.commit()
         gold_factory = promote_gold(s)
     yield TestClient(create_app("test-gold-recordings", lambda: gold_factory))
 
@@ -1289,6 +1295,7 @@ def test_person_concerts_on_silver(tmp_path: Path) -> None:
     with factory() as s:
         ingest_source(s, berlinphil)
         derive_concerts(s)
+        s.commit()
     silver = TestClient(create_app("test-silver-concerts", lambda: factory))
 
     assert silver.get("/v1/concerts").json()["total"] == 1
@@ -1607,6 +1614,7 @@ def _promoted(promote_gold: PromoteGold, *records: Any) -> sessionmaker[Session]
     with factory() as s:
         ingest_source(s, FakeSource(records=records, name="berlinphil", base_url="https://bp.example"))
         derive_concerts(s)
+        s.commit()
         return promote_gold(s)
 
 

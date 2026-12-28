@@ -158,6 +158,15 @@ def test_opus_with_sub_number() -> None:
     assert f.musical_key == "b flat major"
 
 
+def test_a_number_within_an_opus_after_a_comma_or_a_slash() -> None:
+    for title in ("QUARTET, STRING, OP. 59, NO. 3, C MAJOR", "Streichquartett C-Dur, op. 59/3"):
+        f = extract_features(title)
+        assert (f.opus_number, f.number, f.number_in_opus) == ("59", 3, True)
+    f = extract_features("Prokofiev: SYMPHONY NO. 4, OP. 47, NO. 112")
+    assert (f.opus_number, f.number, f.number_in_opus) == ("47", 4, False)
+    assert extract_features("Slavonic Dances, op. 46/72").number is None
+
+
 def test_in_d_minor_is_not_read_as_a_catalogue_number() -> None:
     # "d" is a catalogue prefix (Schubert) but only with a following number
     f = extract_features("Toccata and Fugue in D minor")

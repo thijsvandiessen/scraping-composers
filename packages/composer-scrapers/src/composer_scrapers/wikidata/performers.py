@@ -27,7 +27,6 @@ from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from pathlib import Path
 
-from composer_config import settings
 from composer_http import SourceSession
 from composer_schema.instruments import instruments_in
 
@@ -214,7 +213,10 @@ class WikidataPerformersAdapter(HttpSourceAdapter[EntityDocument]):
 
         ``max_pages`` caps the name batches, which are most of the requests.
         The rest follows from what those find."""
-        names = read_names(Path(settings.performer_names_path))
+        path = self.options.performer_names_path
+        if path is None:
+            raise RuntimeError("no file of performer names to look up: set PERFORMER_NAMES_PATH")
+        names = read_names(path)
         musicians = fetch_musician_occupations(session)
         batches = [names[i : i + NAME_BATCH] for i in range(0, len(names), NAME_BATCH)]
         if max_pages is not None and max_pages < len(batches):

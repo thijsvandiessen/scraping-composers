@@ -11,7 +11,7 @@ import sys
 from pathlib import Path
 
 import pytest
-from composer_build import Phases
+from composer_build import BuildTarget, Phases
 from composer_cli import _log_level, main
 from composer_cli.export_cmds import cmd_export_kumu
 from composer_cli.genre_cmds import cmd_genres, cmd_link_genres
@@ -19,6 +19,7 @@ from composer_cli.ingest_cmds import (
     cmd_anchor_ensembles,
     cmd_compact,
     cmd_derive_concerts,
+    cmd_derive_recordings,
     cmd_fetch,
     cmd_load,
     cmd_rebuild_silver,
@@ -39,7 +40,16 @@ from composer_cli.query_cmds import (
     entity_claims,
 )
 from composer_cli.work_cmds import cmd_rematch, cmd_review, cmd_work_identity, cmd_works, work_identity
-from composer_models import Concert, Entity, EntityRecord, PersonMatch, RawWorkMention, Work, WorkIdentifier
+from composer_models import (
+    Concert,
+    Entity,
+    EntityRecord,
+    PersonMatch,
+    RawWorkMention,
+    Recording,
+    Work,
+    WorkIdentifier,
+)
 from composer_models.db import get_engine, init_db
 from composer_schema import SourceClaim
 from composer_warehouse.concerts import derive_concerts
@@ -343,6 +353,7 @@ def test_work_identity_reports_the_share_of_anchored_works(
             ),
         )
         link_works(session)
+        session.commit()
         rows = {row.source: row for row in work_identity(session)}
 
     catalogue = rows["catalogue"]
@@ -455,6 +466,26 @@ def test_cmd_dedupe_persons_reset_lets_the_pass_re_decide(
     out = capsys.readouterr().out
     assert "reset 2 machine match(es)" in out
     assert "auto-linked 1" in out
+
+
+def test_cmd_dedupe_persons_that_fails_after_a_reset_keeps_the_old_links(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    db_url = f"sqlite:///{tmp_path}/test.db"
+    _ingest_varied_people(db_url)
+    cmd_dedupe_persons(_ns(database_url=db_url))
+
+    def broken(_session: Session) -> None:
+        raise RuntimeError("boom")
+
+    monkeypatch.setattr("composer_cli.person_cmds.dedupe_persons", broken)
+    with pytest.raises(RuntimeError, match="boom"):
+        cmd_dedupe_persons(_ns(database_url=db_url, reset=True))
+
+    with init_db(get_engine(db_url))() as session:
+        assert session.scalar(select(func.count(PersonMatch.id))) == 2
+        linked = select(func.count(Entity.id)).where(Entity.canonical_entity_id.is_not(None))
+        assert session.scalar(linked) == 1
 
 
 def _ingest_labellable_people(db_url: str) -> None:
@@ -741,6 +772,31 @@ def test_cmd_derive_concerts_builds_concert_tables(
         assert concert.date == "1985-03-01"
 
 
+def test_cmd_derive_recordings_builds_recording_tables(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    db_url = f"sqlite:///{tmp_path}/test.db"
+    factory = init_db(get_engine(db_url))
+    payload: dict[str, object] = {
+        "_source": "llm",
+        "_kind": "recording",
+        "record_key": "https://dg.example/album",
+        "title": "Beethoven: Symphony No. 9",
+        "artists": [{"name": "Simon Rattle", "role": "conductor", "discipline": None}],
+    }
+    records = (perf_mention("w0", "Symphony No. 9", "Beethoven", payload), person("Simon Rattle"))
+    with factory() as session:
+        ingest_source(session, FakeSource(records=records, name="deutschegrammophon"))
+
+    assert cmd_derive_recordings(_ns(database_url=db_url)) == 0
+    out = capsys.readouterr().out
+    assert "derived 1 recordings" in out
+    assert "participant links      1" in out
+
+    with factory() as session:
+        assert session.scalars(select(Recording)).one().title == "Beethoven: Symphony No. 9"
+
+
 def test_cmd_performer_names_writes_the_credited_names(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
@@ -760,6 +816,7 @@ def test_cmd_performer_names_writes_the_credited_names(
     with factory() as session:
         ingest_source(session, FakeSource(records=records, name="berlinphil", base_url="https://bp.example"))
         derive_concerts(session)
+        session.commit()
     assert cmd_performer_names(args) == 0
     assert out.read_text() == "Herbert von Karajan\n"
     assert "wrote 1 names" in capsys.readouterr().out
@@ -1162,13 +1219,32 @@ def test_main_routes_to_runs_subcommand(
     assert "wikidata" in capsys.readouterr().out
 
 
-def test_get_engine_reads_database_url_env_var(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    db_url = f"sqlite:///{tmp_path}/env.db"
+def test_the_database_url_defaults_to_the_setting(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     from composer_config import settings
 
-    monkeypatch.setattr(settings, "database_url", db_url)
-    engine = get_engine()  # no explicit URL — falls back to env var
-    assert str(engine.url) == db_url
+    db_path = tmp_path / "env.db"
+    monkeypatch.setattr(settings, "database_url", f"sqlite:///{db_path}")
+    monkeypatch.setattr(sys, "argv", ["composer-ingest", "stats"])  # no --database-url
+    with pytest.raises(SystemExit) as exc:
+        main()
+    assert exc.value.code == 0
+    assert db_path.exists()
+
+
+def test_fetch_options_come_from_the_settings(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    from composer_cli.from_settings import fetch_options
+    from composer_config import settings
+
+    monkeypatch.setattr(settings, "scraper_contact_email", "someone@example.org")
+    monkeypatch.setattr(settings, "page_cache_path", str(tmp_path / "pages.db"))
+    monkeypatch.setattr(settings, "performer_names_path", str(tmp_path / "names.txt"))
+    options = fetch_options()
+    assert options.contact_email == "someone@example.org"
+    assert options.page_cache_path == tmp_path / "pages.db"
+    assert options.performer_names_path == tmp_path / "names.txt"
+
+    monkeypatch.setattr(settings, "page_cache_enabled", False)
+    assert fetch_options().page_cache_path is None
 
 
 def test_promote_cli_passes_thresholds(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -1182,7 +1258,7 @@ def test_promote_cli_passes_thresholds(tmp_path: Path, monkeypatch: pytest.Monke
     timed: list[str] = []
 
     def fake_promote(
-        session: object, gold_url: str, config: PromoteConfig, phases: Phases | None = None
+        session: object, gold: BuildTarget, config: PromoteConfig, phases: Phases | None = None
     ) -> PromoteStats:
         captured.append(config)
         timed.extend(phases.seconds if phases is not None else [])

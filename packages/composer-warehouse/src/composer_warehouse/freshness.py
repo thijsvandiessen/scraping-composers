@@ -82,14 +82,13 @@ def derived_is_current(session: Session) -> bool:
 
 
 def forget_derived(session: Session) -> None:
-    """Mark the derived state as unknown, before it is rewritten; commits."""
+    """Mark the derived state as unknown, before it is rewritten."""
     session.execute(delete(DerivedState))
-    session.commit()
 
 
 def record_derived(session: Session) -> None:
-    """Mark the derived state as computed from what silver holds now; commits."""
+    """Mark the derived state as computed from what silver holds now."""
     fingerprint = _fingerprint(session)
     if fingerprint is not None:
         session.add(DerivedState(fingerprint=fingerprint))
-    session.commit()
+        session.flush()

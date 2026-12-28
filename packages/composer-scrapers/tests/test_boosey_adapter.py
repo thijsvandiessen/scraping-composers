@@ -14,6 +14,7 @@ from composer_schema import EntityDocument, WorkMentionDocument
 from composer_scrapers import REGISTRY
 from composer_scrapers.boosey import BooseyAdapter
 from composer_scrapers.boosey.catalogue import WorkLink
+from composer_scrapers.testing import TEST_OPTIONS
 from test_boosey import WORK_PAGE, WORK_PAGE_SPARSE
 
 PageTuple = tuple[WorkLink, str, str]
@@ -37,7 +38,7 @@ def test_boosey_is_registered() -> None:
 
 def test_fetch_yields_a_mention_and_an_entity_per_work(monkeypatch: pytest.MonkeyPatch) -> None:
     _stub_pages(monkeypatch, [KERORI])
-    docs = list(BooseyAdapter().fetch())
+    docs = list(BooseyAdapter(TEST_OPTIONS).fetch())
 
     assert len(docs) == 2
     mention, entity = docs
@@ -50,7 +51,7 @@ def test_fetch_yields_a_mention_and_an_entity_per_work(monkeypatch: pytest.Monke
 
 def test_mention_carries_title_composer_and_full_metadata(monkeypatch: pytest.MonkeyPatch) -> None:
     _stub_pages(monkeypatch, [KERORI])
-    mention = next(d for d in BooseyAdapter().fetch() if isinstance(d, WorkMentionDocument))
+    mention = next(d for d in BooseyAdapter(TEST_OPTIONS).fetch() if isinstance(d, WorkMentionDocument))
 
     assert mention.title == "Kerori"
     assert mention.composer == "Walter Steffens"
@@ -62,7 +63,7 @@ def test_mention_carries_title_composer_and_full_metadata(monkeypatch: pytest.Mo
 def test_entity_label_is_composer_qualified(monkeypatch: pytest.MonkeyPatch) -> None:
     """A bare title would dedup two composers' same-named works into one entity."""
     _stub_pages(monkeypatch, [KERORI])
-    entity = next(d for d in BooseyAdapter().fetch() if isinstance(d, EntityDocument))
+    entity = next(d for d in BooseyAdapter(TEST_OPTIONS).fetch() if isinstance(d, EntityDocument))
     assert entity.name == "Kerori (Walter Steffens)"
 
 
@@ -70,7 +71,7 @@ def test_entity_claims_cover_composer_scoring_duration_and_year(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     _stub_pages(monkeypatch, [KERORI])
-    entity = next(d for d in BooseyAdapter().fetch() if isinstance(d, EntityDocument))
+    entity = next(d for d in BooseyAdapter(TEST_OPTIONS).fetch() if isinstance(d, EntityDocument))
     claims = {claim.predicate: claim for claim in entity.claims}
 
     assert claims["composed_by"].object_kind == "person"
@@ -85,7 +86,7 @@ def test_claims_are_omitted_for_fields_the_page_does_not_state(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     _stub_pages(monkeypatch, [SPARSE])
-    entity = next(d for d in BooseyAdapter().fetch() if isinstance(d, EntityDocument))
+    entity = next(d for d in BooseyAdapter(TEST_OPTIONS).fetch() if isinstance(d, EntityDocument))
     predicates = {claim.predicate for claim in entity.claims}
 
     assert "composed_in" in predicates
@@ -95,10 +96,10 @@ def test_claims_are_omitted_for_fields_the_page_does_not_state(
 
 def test_fetch_skips_pages_without_a_title(monkeypatch: pytest.MonkeyPatch) -> None:
     _stub_pages(monkeypatch, [(WorkLink("9", "/cr/music/x/9"), "https://www.boosey.com/x", "<html></html>")])
-    assert list(BooseyAdapter().fetch()) == []
+    assert list(BooseyAdapter(TEST_OPTIONS).fetch()) == []
 
 
 def test_fetch_passes_max_pages_through(monkeypatch: pytest.MonkeyPatch) -> None:
     _stub_pages(monkeypatch, [KERORI, SPARSE])
-    docs = list(BooseyAdapter().fetch(max_pages=1))
+    docs = list(BooseyAdapter(TEST_OPTIONS).fetch(max_pages=1))
     assert {d.id for d in docs} == {"27637"}

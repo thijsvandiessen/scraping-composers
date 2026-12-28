@@ -258,7 +258,6 @@ def derive_recordings(session: Session) -> DeriveRecordingsStats:
         session.execute(insert(RecordingWork), rows.works[i : i + INSERT_BATCH])
     refresh_composer_programmes(session)
     separate_namesakes(session)
-    session.commit()
 
     return DeriveRecordingsStats(
         recordings=len(rows.recordings),

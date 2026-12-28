@@ -151,17 +151,34 @@ cases one catalogue lists as two works, and title pairs an identifier ties
 together.
 
 **One opus, several pieces.** An equal opus matches, except where the titles say
-they are different pieces of it: two letters ("Op. 72a" / "Op. 72b"), or a
-lettered suite or overture against the plain opus ("Nutcracker Suite, Op. 71a" /
-"The Nutcracker, Op. 71"), never match, and three cases go to review
-(`opus_doubt`): two different forms ("Capriccio brillante" / "Serenade", both
-Op. 22), a letter on one side with other words ("Suite for
-Piano, Op. 98" / "Suite for Orchestra, Op. 98b"), and a numbered overture against the opera or an
-overture of another name ("Leonore Overture No. 3" / "Fidelio"). Another name alone is no doubt: "Die Hebriden" is
-"The Hebrides". Where several works share the opus, the one of the same name
-wins, then the one that is a suite or overture when the title is. An overture or suite under the larger work's own name still matches
-it, because a title does not tell "Coriolan" and "Coriolan Overture" (one work)
-from "Der Rosenkavalier" and its suite (two).
+they are different pieces of it. These never match (`opus_number_conflict`,
+`opus_conflict`):
+
+- two numbers, or two letters ("Op. 72a" / "Op. 72b");
+- a lettered suite or overture against the plain opus ("Nutcracker Suite, Op.
+  71a" / "The Nutcracker, Op. 71");
+- a numbered overture against an opera or overture of another name ("Leonore
+  Overture No. 3, Op. 72b" / "[Fidelio]: Overture, Op. 72b");
+- one numbered piece against the whole set ("At the Ball, Op. 38 No. 3" / "6
+  Romances, Op. 38"), or against a piece in another key.
+
+These go to review (`opus_doubt`):
+
+- two different forms ("Capriccio brillante" / "Serenade", both Op. 22);
+- a letter on one side with other words, or with words that name no work ("Suite
+  for Piano, Op. 98" / "Suite for Orchestra, Op. 98b");
+- a numbered overture or piece against an unnumbered title of another name or
+  form ("Valse triste, Op. 44 No. 1" / "Kuolema, Op. 44").
+
+A numbered overture is one work whatever letter a source gives it ("Leonore
+Overture No. 3" is Op. 72, 72a or 72b). A second opus in brackets counts as the
+work's too: "Op. 99 (Op. 77)" matches either. "Op. 46/3" is the third piece of
+Op. 46. Another name alone is no doubt: "Die Hebriden" is "The Hebrides". Where
+several works share the opus, the one of the same name wins, then the one of the
+same form, then the one that is a suite or overture when the title is. An
+overture or suite under the larger work's own name still matches it, because a
+title does not tell "Coriolan" and "Coriolan Overture" (one work) from "Der
+Rosenkavalier" and its suite (two).
 
 **Same title, other wording.** "PLANETS, THE, OP. 32" and "[The Planets]",
 "TRISTAN UND ISOLDE" and "Opera \`Tristan und Isolde\` (1854-59)",
@@ -180,7 +197,11 @@ not labels: "[Candide]: Overture" is a part of "CANDIDE". A generic title
 never qualifies, unless both titles give the same number among the composer's
 symphonies or concertos and only one work has it: "Symphony No. 5 in C sharp
 minor" is "Symphony No. 5", though one leaves out the key. A number within an
-opus ("Op. 3 No. 8") does not count as such. The matched work then keeps the mention's opus
+opus ("Op. 3 No. 8") does not count as such, and may be missing when the titles
+name the piece ("Legend, Op. 54 No. 5" / "Legend"). A form counts as the same word
+in every language ("Ouverture" / "Overture"), and "for orchestra" is dropped
+except from "Concerto for Orchestra". Among several works of those words, one
+with the title's own number goes first, then one that writes them the same. The matched work then keeps the mention's opus
 (`remember_opus`: its `opus_number` column, letter included, read back by `candidate_rows`),
 so "6 Romances, Op. 57" taking "Six Romances (1893)" leaves "6 Romances, Op.
 38" to conflict with it.
@@ -573,6 +594,13 @@ concerts, then recordings. It is what
 `rebuild-silver`, `composer-ingest promote` and the admin API's Promote call,
 so a pass added there reaches all three.
 
+A pass never commits. It writes to the session it is given and leaves the
+transaction to its caller, so it can be run and rolled back. The callers that
+commit are `refresh_derived` (after each pass, so silver is locked for one pass
+at a time), the rebuild (after each step on its staging database) and the
+`composer-ingest` commands (once, at the end). Ingest is the exception: it
+commits in batches, so a source that fails part-way keeps what it loaded.
+
 The passes take minutes, and most promotes follow a rebuild that has just run
 them. So a refresh records a fingerprint of what it read in `derived_state`
 (`freshness.py`), and a promote skips the passes while it still matches
@@ -680,8 +708,8 @@ factories) come from `composer_warehouse.testing`.
 
 | File | Covers |
 | --- | --- |
-| `test_work_extract.py` | Extracting catalogue numbers (BWV, K., Op.), key, type and number from titles, including German titles and their keys (`Es-Dur`, `fis-Moll`, `B` as B flat and `H` as B natural); titles in languages the parser doesn't read giving no key or number rather than a wrong one (`piano 4 hands` is not No. 4); numbers read for the composer (a bare `K` only for Mozart or Scarlatti), structured catalogue fields and pairs a source already normalised (`stated`), and the part/arrangement/version cues that make a parent's number the parent's, a range as one identifier, a set dropped when the title also gives its own number, a shared letter stored per composer (`H:Holst`) but shown bare (`H 125`, #456), several numbers in one title read as one set (two editions' numbers not), "(From the New World)" a nickname rather than a parent, and a key after a comma. |
-| `test_work_heuristics.py` | The title details of #184: a sequence (Roman numeral, ordinal word, numeric ordinal, a book number, a number after the first word; a lone "I" a word, a "No." not a sequence, a count not one), voices, a year only at the end (not `BWV 1041`), a count of pieces, a key's note without a mode, instruments (keyboards as one, ranges apart), and the words two wordings share; each differing detail making a new work, a stated year and a left-out instrument no conflict, a bare key on another note never auto-matching, a title that says less, or lacks the other's catalogue number, capped at review; the same-title rule taking the one work of those words, reading past labels ("Opera", "Song", "for piano", "pf") without a number, leaving two numbered titles, a title of only its kind, a part, a number or key on one side only, a shared generic title and a conflict; the only symphony of a number matching with or without its key, a number within an opus not; one opus on two pieces (other forms, letters, or an overture of another name) kept apart, in two wordings (translations too) matched, and the work of the same name preferred; two dated versions apart; and a work keeping the opus it gains, letter included, also across a reload. |
+| `test_work_extract.py` | Extracting catalogue numbers (BWV, K., Op., with a number within the opus after "No." or a slash), key, type and number from titles, including German titles and their keys (`Es-Dur`, `fis-Moll`, `B` as B flat and `H` as B natural); titles in languages the parser doesn't read giving no key or number rather than a wrong one (`piano 4 hands` is not No. 4); numbers read for the composer (a bare `K` only for Mozart or Scarlatti), structured catalogue fields and pairs a source already normalised (`stated`), and the part/arrangement/version cues that make a parent's number the parent's, a range as one identifier, a set dropped when the title also gives its own number, a shared letter stored per composer (`H:Holst`) but shown bare (`H 125`, #456), several numbers in one title read as one set (two editions' numbers not), "(From the New World)" a nickname rather than a parent, and a key after a comma. |
+| `test_work_heuristics.py` | The title details of #184: a sequence (Roman numeral, ordinal word, numeric ordinal, a book number, a number after the first word; a lone "I" a word, a "No." not a sequence, a count not one), voices, a year only at the end (not `BWV 1041`), a count of pieces, a key's note without a mode, instruments (keyboards as one, ranges apart), and the words two wordings share; each differing detail making a new work, a stated year and a left-out instrument no conflict, a bare key on another note never auto-matching, a title that says less, or lacks the other's catalogue number, capped at review; the same-title rule taking the one work of those words, reading past labels ("Opera", "Song", "for piano", "pf") without a number, leaving two numbered titles, a title of only its kind, a part, a number or key on one side only, a shared generic title and a conflict; the only symphony of a number matching with or without its key, a number within an opus not; one opus on two pieces (other forms, letters, an overture of another name, one piece of a set, or another key) kept apart, in two wordings (translations too) matched, and the work of the same name preferred; a numbered overture one work whatever its letter; a second opus in brackets; the same-title rule reading a form in any language, past "for orchestra" and past a piece's place in its opus; two dated versions apart; and a work keeping the opus it gains, letter included, also across a reload. |
 | `test_work_memory.py` | The searches a run remembers: property-based (Hypothesis), the same answer as a fresh search whatever works are added or gain a number between two mentions; a repeated title scoring only what changed, or everything once its own match did; composers searched apart; and, through an ingest, a repeated title sent to review by a work created in between, and matched by a number its work gained. |
 | `test_work_matching.py` | Scoring candidates and deciding auto-match, review or create; K and KV as one Köchel number, catalogue and Wikidata conflicts, old and new Köchel kept apart, derived works never matching their parent, a range or list conflicting with a piece inside it (#358), and the pruned candidate search giving exactly what scoring every candidate gives, with a fraction of the title comparisons (#366). |
 | `test_work_matching_properties.py` | Property-based (Hypothesis) over generated titles: the title ratio and the score the same whichever side is the mention, so ingest order can't decide a match (difflib's own ratio is not symmetric); the compiled ratio equal to difflib's; scores in [0, 1]; every work auto-matching itself; the pruned search equal to a full scan, first of equal best scores winning; and `resolve` following the best score, unless `same_title` names the one work of the same words. |
@@ -726,6 +754,7 @@ factories) come from `composer_warehouse.testing`.
 | `test_derive_recordings.py` | Grouping release payloads into recordings, merging one album across pages, keeping different performers or catalogue numbers apart, a page linked to two releases joining neither, IMSLP and scraper payloads, each composer's recording count, and ids derived from source + key. |
 | `test_recording_cluster_properties.py` | Property-based (Hypothesis) over generated pages: every row in exactly one cluster, never two catalogue numbers in one release, clusters unchanged when page keys are respelled (and so re-sorted), a page with another title changing nothing, and plain connected components of the performer links wherever no block has two catalogue numbers. |
 | `test_freshness.py` | Promote's refresh skipped while silver is unchanged, and run after a load (one of the same records too), a person match or link, a review decision, a changed work match, a code change, during a running load, and after a refresh that failed part-way. |
+| `test_transactions.py` | No pass over silver commits: each one, and all of them in a row, undone by a rollback; a caller's pending changes surviving the passes that expire the session; and a failing `refresh_derived` keeping the passes that finished. |
 | `test_rebuild.py` | `rebuild-silver`: replaying every bucket source and run (each load, the dedupe, the derive passes and the swap timed in the manifest), preserving human decisions (one on a performer split from a namesake too), skipping raw-page snapshots, failure keeping the old database, refusing a missing or pages-only bucket with the database and manifest untouched while one loadable source still rebuilds (#192), work links recreated on every rebuild, works split across a composer's duplicate entities folded after the dedupe (#362), the same genre entities and links as a live ingest when old label-only runs are replayed, and the cross-source caches loaded once per rebuild, not once per source (#136). Two cases also run on Postgres, one checking the rebuilt concert keeps its derived id. |
 | `test_pipeline_properties.py` | Property-based (Hypothesis) over generated sources (persons, plain, concert and recording mentions from a small shared vocabulary), comparing every silver table by content rather than by id: re-ingesting the same documents changing nothing, before and after the dedupe and derivation passes; the same silver for any source order, apart from what is first-come by design (entity labels, a work's canonical title, each mention's match status, a waiting mention's title and catalogue number counted with the work it waits on); and two `rebuild-silver` runs from one bucket building identical silver. A guard fails when a new table isn't in the comparison. |
 | `test_genres.py` | Genres and movements keyed on their QID across label changes, the record and claim paths meeting on one entity, label keys without a QID, linking label-only genres by label or alias (and not when ambiguous), relinking from scratch, the same genre set for any ingest order, and the orphan report's counts and ranking, musical forms counted apart from the orphans, and the share of person tags reached. |

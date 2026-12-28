@@ -59,12 +59,16 @@ def test_a_command_that_raises_is_recorded_as_failed() -> None:
     assert (entry["status"], entry["exit_code"]) == ("failed", None)
 
 
-def test_a_ctrl_c_is_recorded_as_interrupted() -> None:
+def test_a_ctrl_c_is_recorded_as_interrupted(tmp_path: Path) -> None:
     def interrupted(_args: argparse.Namespace) -> int:
         raise KeyboardInterrupt
 
     with pytest.raises(KeyboardInterrupt):
-        run_recorded(argparse.Namespace(command="rebuild-silver", func=interrupted, database_url=None))
+        run_recorded(
+            argparse.Namespace(
+                command="rebuild-silver", func=interrupted, database_url=f"sqlite:///{tmp_path / 'silver.db'}"
+            )
+        )
 
     assert _history()[0]["status"] == "interrupted"
 

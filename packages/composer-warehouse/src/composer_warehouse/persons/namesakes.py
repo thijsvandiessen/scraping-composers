@@ -114,5 +114,4 @@ def separate_namesakes(session: Session) -> int:
         log.debug("%s: credits moved to a namesake", entity.label)
         count += 1
     log.info("%d person(s) credited with someone else's performances, moved to a namesake", count)
-    session.commit()
     return count

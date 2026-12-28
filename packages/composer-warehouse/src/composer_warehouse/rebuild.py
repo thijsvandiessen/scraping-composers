@@ -42,7 +42,7 @@ from dataclasses import dataclass
 
 from composer_bronze.bucket import Bucket, all_document_run_ids
 from composer_bronze.scraper import iter_all_from_bucket
-from composer_build import BuildTarget, Phases, build_target, run_build
+from composer_build import Phases, build_target, run_build
 from composer_models import Base, Entity, PersonMatch, RawWorkMention, Source, Work
 from composer_models.alembic_support import stamp_head
 from composer_models.db import get_engine, init_db
@@ -101,17 +101,6 @@ class WorkDecision:
     composer_entity_id: uuid.UUID | None
     canonical_title: str
     title_key: str
-
-
-def silver_target(database_url: str | None = None) -> BuildTarget:
-    """The swap target for the silver database at ``database_url``.
-
-    See :func:`~composer_build.build.build_target`; on Postgres the swapped
-    schema is ``settings.silver_schema``.
-    """
-    from composer_config import settings
-
-    return build_target(database_url or settings.database_url, settings.silver_schema)
 
 
 def collect_decisions(session: Session) -> tuple[list[PersonDecision], list[WorkDecision]]:
@@ -176,7 +165,7 @@ def _apply_person_decisions(session: Session, decisions: Sequence[PersonDecision
         if decision.status == "accepted":
             duplicate.canonical_entity_id = decision.canonical_entity_id
         applied += 1
-    session.commit()
+    session.flush()
     return applied, dropped
 
 
@@ -216,7 +205,7 @@ def _apply_work_decisions(session: Session, decisions: Sequence[WorkDecision]) -
         mention.match_method = "manual"
         add_alias(session, work.id, mention.raw_title, mention.source_id)
         applied += 1
-    session.commit()
+    session.flush()
     return applied, dropped
 
 
@@ -278,7 +267,7 @@ def _replay(engine: Engine, plan: _Replay) -> RebuildStats:
     """Build a complete silver database on ``engine`` from the plan's sources in the bucket.
 
     Each source's load is timed as ``load.<source>``, and every pass after it
-    under its own name.
+    under its own name, and committed when it is done.
     """
     bucket, sources, base_url_for, phases = plan.bucket, plan.sources, plan.base_url_for, plan.phases
     person_decisions, work_decisions = plan.decisions
@@ -308,12 +297,16 @@ def _replay(engine: Engine, plan: _Replay) -> RebuildStats:
 
         # First: it mints the performers a reviewer may have decided on (see persons.namesakes).
         derive_credits(session, phases)
+        session.commit()
         with phases.phase("person_decisions"):
             person_applied, person_dropped = _apply_person_decisions(session, person_decisions)
+            session.commit()
         with phases.phase("dedupe_persons"):
             deduped = dedupe_persons(session)
+            session.commit()
         with phases.phase("work_decisions"):
             work_applied, work_dropped = _apply_work_decisions(session, work_decisions)
+            session.commit()
         derived = refresh_derived(session, phases=phases)
 
     return RebuildStats(
@@ -339,11 +332,14 @@ def _replay(engine: Engine, plan: _Replay) -> RebuildStats:
 
 def rebuild_silver(
     bucket: Bucket,
+    database_url: str,
+    schema: str,
     base_url_for: Callable[[str], str] | None = None,
-    database_url: str | None = None,
     sources: Sequence[tuple[str, list[str]]] | None = None,
 ) -> RebuildStats:
     """Rebuild the silver database at ``database_url`` from the bucket.
+
+    On Postgres silver is ``schema``, which the rebuild replaces; SQLite has none.
 
     Which sources are replayed is the bucket's business (see
     :func:`replayable_sources`). ``base_url_for`` only supplies the ``Source``
@@ -361,10 +357,7 @@ def rebuild_silver(
     land in the target's manifest. The old database is only replaced when every
     replay succeeds — a failure keeps it untouched.
     """
-    from composer_config import settings
-
-    url = database_url or settings.database_url
-    target = silver_target(url)
+    target = build_target(database_url, schema)
     # Before run_build: a refused rebuild must leave even the manifest alone.
     to_replay = require_replayable_sources(bucket) if sources is None else list(sources)
     if not to_replay:
@@ -374,7 +367,7 @@ def rebuild_silver(
     # Ask the target first: connecting to a sqlite URL creates the file, so a
     # first-ever rebuild would leave an empty database beside the real one.
     if target.exists():
-        old_engine = get_engine(url)
+        old_engine = get_engine(database_url, schema=schema)
         try:
             if inspect(old_engine).has_table(PersonMatch.__tablename__):
                 with Session(old_engine) as old:

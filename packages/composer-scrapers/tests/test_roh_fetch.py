@@ -11,6 +11,7 @@ from composer_http.testing import mock_session
 from composer_scrapers.roh import RohAdapter
 from composer_scrapers.roh.fetch import REQUEST_DELAY_S, fetch_index, fetch_page
 from composer_scrapers.roh.urls import index_url, work_url
+from composer_scrapers.testing import TEST_OPTIONS
 
 WORK_URL = work_url(551)
 
@@ -94,10 +95,10 @@ def test_the_delay_is_the_agreed_departure_from_the_stated_crawl_delay() -> None
 
 def test_the_client_follows_the_redirect_to_the_canonical_host() -> None:
     """An unfollowed 301 returns an empty body that parses as a page with no records."""
-    with RohAdapter().open_session() as session:
+    with RohAdapter(TEST_OPTIONS).open_session() as session:
         assert session.client.follow_redirects is True
 
 
 def test_the_client_identifies_itself_with_a_contact_address() -> None:
-    with RohAdapter().open_session() as session:
+    with RohAdapter(TEST_OPTIONS).open_session() as session:
         assert "composer-ingest" in session.client.headers["User-Agent"]

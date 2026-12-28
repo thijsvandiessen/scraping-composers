@@ -81,7 +81,8 @@ concert/recording/composer/sitelink thresholds live in
 [`rule1_config.json`](rule1_config.json) (CLI `--rule1-config PATH`) rather than
 CLI flags, so they can be tuned by editing that file or through the admin API's
 `GET`/`PUT /admin/v1/rule1-config` without touching code. In code the knobs
-travel as a single `PromoteConfig` passed to `promote()`.
+travel as a single `PromoteConfig` passed to `promote()`, next to the
+`BuildTarget` it writes.
 
 ## Where gold lives
 
