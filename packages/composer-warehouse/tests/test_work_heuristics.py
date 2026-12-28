@@ -299,6 +299,51 @@ def test_a_lettered_suite_is_not_the_ballet() -> None:
     assert _decision("Fidelio, op. 72", "Leonore Overture No. 3, op. 72b") == "created"
 
 
+@pytest.mark.parametrize(
+    ("whole", "suite"),
+    [
+        ("Der Rosenkavalier, op. 59", "Der Rosenkavalier: Suite, op. 59"),
+        ("ROSENKAVALIER, DER, OP. 59", "ROSENKAVALIER, DER: SUITE"),
+        ("Der Rosenkavalier", "Der Rosenkavalier, Konzertsuite"),
+        ("COUNT OF LUXEMBOURG, THE", "COUNT OF LUXEMBOURG: SUITE"),
+        ("PEER GYNT", "PEER GYNT SUITE NO. 1"),
+        ("PORGY AND BESS", "PORGY AND BESS: CATFISH ROW SUITE"),
+    ],
+)
+def test_a_suite_is_not_the_work_it_is_drawn_from(whole: str, suite: str) -> None:
+    assert score(extract_features(whole), extract_features(suite)) == (0.15, "suite_conflict")
+    assert score(extract_features(suite), extract_features(whole)) == (0.15, "suite_conflict")
+
+
+@pytest.mark.parametrize(
+    ("a", "b"),
+    [
+        ("Karelia, op. 11", "KARELIA SUITE, OP. 11"),
+        ("The Planets, op. 32", "The Planets, suite for large orchestra, op. 32"),
+        ("Pelléas et Mélisande, op. 80", "PELLÉAS ET MÉLISANDE, SUITE, OP.80"),
+        ("Antar, op. 9", "Antar, suite symphonique, op. 9"),
+        # no name in common: a translation, as for any other title of one opus
+        ("Aus Holbergs Zeit, op. 40", "Holberg Suite, op. 40"),
+    ],
+)
+def test_a_work_that_is_a_suite_matches_with_and_without_the_word(a: str, b: str) -> None:
+    assert _decision(a, b) == _decision(b, a) == "auto_matched"
+
+
+def test_a_shared_identifier_outweighs_the_word_suite() -> None:
+    a = extract_features("Der Rosenkavalier, TrV 227", composer="Strauss, Richard")
+    b = extract_features("Der Rosenkavalier: Suite, TrV 227", composer="Strauss, Richard")
+    assert score(a, b)[1] == "catalogue"
+
+
+def test_the_spellings_of_a_suite_gather_on_one_work() -> None:
+    works = _candidates("Der Rosenkavalier, op. 59", "ROSENKAVALIER, DER: SUITE")
+    for title in ("Rosenkavalier-Suite, op. 59", "Der Rosenkavalier, Orchestersuite, op. 59"):
+        assert resolve(extract_features(title), works).work_id == works[1].work_id
+    for title in ("ROSENKAVALIER, DER, OP. 59", "Der Rosenkavalier"):
+        assert resolve(extract_features(title), works).work_id == works[0].work_id
+
+
 def test_one_opus_prefers_the_work_of_the_same_name_and_form() -> None:
     works = _candidates("Der Bürger als Edelmann, suite, op. 60", "Ariadne auf Naxos, op. 60")
     assert resolve(extract_features("ARIADNE AUF NAXOS, OP. 60"), works).work_id == works[1].work_id

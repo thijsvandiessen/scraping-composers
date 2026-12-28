@@ -207,17 +207,55 @@ def _opus_score(a: WorkFeatures, b: WorkFeatures) -> tuple[float, str] | None:
     if _opus_in_doubt(a, b):
         return OPUS_DOUBT_SCORE, "opus_doubt"
     # of several works under one opus, the one of the same name, then of the same
-    # form, and a suite before the ballet it is from
+    # form, and an overture before the opera it is from
     if name_words(a.words) & name_words(b.words):
         return (0.93 if _one_extract(a, b) else 0.94), "opus"
     return (0.93 if forms(a.words) & forms(b.words) else 0.92), "opus"
 
 
+#: Works that are a suite themselves, so that "Karelia" and "Karelia Suite" are
+#: one work: each is a suite on Wikidata, or is published as one. Their
+#: ``name_words``, in the languages the sources write them in.
+_OWN_SUITES = frozenset(
+    frozenset(name.split())
+    for name in (
+        "planets", "planeten", "planetes", "karelia", "scheherazade", "dolly", "children corner",
+        "lieutenant kije", "leutnant kije", "masques bergamasques", "pelleas melisande",
+        "tombeau couperin", "carnival animals", "carnaval animaux", "karneval tiere", "caucasian sketches",
+        "scenes pittoresques", "scenes alsaciennes", "jeux enfants",
+    )
+)  # fmt: skip
+#: "Scheherazade, symphonic suite": the kind of work it is, not an extract.
+_SYMPHONIC = frozenset({"symphonic", "symphonique", "symphonische", "sinfonische"})
+
+
+def _names_a_suite(features: WorkFeatures) -> bool:
+    """Whether a title says suite, German compounds ("Konzertsuite") included."""
+    return any(word.endswith(("suite", "suiten", "suites")) for word in features.words)
+
+
+def _suite_conflict(a: WorkFeatures, b: WorkFeatures) -> tuple[float, str] | None:
+    """A suite drawn from a larger work is not that work: "Der Rosenkavalier:
+    Suite, Op. 59" / "Der Rosenkavalier, Op. 59". Only for titles that share a
+    name, since "Holberg Suite, Op. 40" is "Aus Holbergs Zeit, Op. 40", and not
+    for a work that is a suite itself."""
+    if _names_a_suite(a) == _names_a_suite(b):
+        return None
+    suite, whole = (a, b) if _names_a_suite(a) else (b, a)
+    name = name_words(whole.words)
+    if not name & name_words(suite.words) or suite.words & _SYMPHONIC:
+        return None
+    if any(own <= name for own in _OWN_SUITES):
+        return None
+    return 0.15, "suite_conflict"
+
+
 def _identifier_score(a: WorkFeatures, b: WorkFeatures) -> tuple[float, str] | None:
-    """The score decided by hard identifiers, or None when they don't settle it."""
+    """The score decided by hard identifiers, or by one title naming a suite
+    from the other's work; None when neither settles it."""
     if a.derivation is not None or b.derivation is not None:
         return _derivation_score(a, b)
-    return _strong_id_score(a, b) or _opus_score(a, b)
+    return _strong_id_score(a, b) or _suite_conflict(a, b) or _opus_score(a, b)
 
 
 def _conflict_factor(a: WorkFeatures, b: WorkFeatures) -> float:
