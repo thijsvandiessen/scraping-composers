@@ -268,7 +268,7 @@ def snapshot(session: Session, *, arrival: bool = True) -> dict[str, list[Row]]:
     if not arrival:
         waiting = session.scalars(select(RawWorkMention).where(RawWorkMention.match_status == "needs_review"))
         for m in waiting:
-            features = mention_features(source[m.source_id], m.raw_title, m.raw_composer, json.loads(m.raw))
+            features = mention_features(m.raw_title, m.raw_composer, json.loads(m.raw))
             for scheme, value in features.identifiers:
                 identifiers.setdefault((m.candidate_work_id, scheme, value), source[m.source_id])
 
@@ -396,8 +396,9 @@ def snapshot(session: Session, *, arrival: bool = True) -> dict[str, list[Row]]:
 
 
 # ingest_runs is provenance; entity_connections is the graph snapshot that
-# export-neo4j writes, never part of a silver build.
-_NOT_CONTENT = {"ingest_runs", "entity_connections"}
+# export-neo4j writes, never part of a silver build; derived_state fingerprints a
+# build by its run times.
+_NOT_CONTENT = {"ingest_runs", "entity_connections", "derived_state"}
 
 
 def test_snapshot_covers_every_silver_table() -> None:
@@ -587,7 +588,7 @@ def test_rebuild_is_deterministic(specs: list[Spec]) -> None:
         url = f"sqlite:///{Path(tmp) / 'silver.db'}"
         built: list[dict[str, list[Row]]] = []
         for _ in range(2):
-            rebuild_silver(bucket, database_url=url, sources=replay)
+            rebuild_silver(bucket, url, "silver", sources=replay)
             engine = get_engine(url)
             with Session(engine) as session:
                 built.append(snapshot(session))

@@ -4,24 +4,27 @@ from collections.abc import Callable
 from pathlib import Path
 
 from composer_models import PersonMatch
-from composer_models.db import get_engine, init_db
+from composer_models.db import init_db
+from composer_warehouse.credits import derive_credits
 from composer_warehouse.persons import (
     MODEL_PATH,
     Partition,
     apply_clusters,
     dedupe_persons,
+    performer_names,
     reset_person_links,
 )
-from composer_warehouse.persons.evaluation import (
+from composer_warehouse.persons.match import PersonScorer, default_model
+from composer_warehouse.persons.research.evaluation import (
     LabelledPair,
     downsample,
-    legacy_score,
     model_scorer,
     write_dataset,
 )
-from composer_warehouse.persons.match import PersonScorer, default_model
-from composer_warehouse.persons.training import TrainingResult
+from composer_warehouse.persons.research.training import TrainingResult
 from sqlalchemy import select
+
+from .from_settings import silver_engine
 
 # How many rows of each label provenance the committed evaluation set keeps.
 # The negatives run to hundreds of thousands; sampling them keeps the file
@@ -30,18 +33,22 @@ EVAL_CAPS = {"year_conflict": 20000, "distinct_musicbrainz": 20000}
 
 
 def cmd_dedupe_persons(args: argparse.Namespace) -> int:
-    engine = get_engine(args.database_url)
+    engine = silver_engine(args.database_url)
     session_factory = init_db(engine)
     with session_factory() as session:
         if args.recluster_only:
             # Scoring is the expensive half and its verdicts are already in
             # person_matches; rebuilding the partition from them is seconds.
-            print(_partition_summary(apply_clusters(session)))
+            partition = apply_clusters(session)
+            session.commit()
+            print(_partition_summary(partition))
             return 0
         if args.reset:
             deleted, unlinked = reset_person_links(session)
             print(f"reset {deleted} machine match(es), unlinked {unlinked} entity/ies")
+        derive_credits(session)
         result = dedupe_persons(session)
+        session.commit()
         summary = _partition_summary(result.partition)
     print(
         f"auto-linked {result.auto} duplicate(s) ({result.catalogue} on shared catalogue numbers), "
@@ -49,7 +56,8 @@ def cmd_dedupe_persons(args: argparse.Namespace) -> int:
     )
     anchor, resolved = result.anchor, result.anchor.resolution
     print(
-        f"wikidata anchors: {anchor.linked} link(s), {anchor.queued} queued, "
+        f"wikidata anchors: {anchor.linked} link(s) ({anchor.performed} on what they performed), "
+        f"{anchor.queued} queued, "
         f"{anchor.dated} name(s) held by several items told apart by dates, "
         f"{anchor.ambiguous} left unlinked, "
         f"{anchor.unmatched} naming no item\n"
@@ -80,11 +88,26 @@ def _partition_summary(partition: Partition) -> str:
     )
 
 
+def cmd_performer_names(args: argparse.Namespace) -> int:
+    """Write the names ``fetch wikidata_performers`` looks up."""
+    engine = silver_engine(args.database_url)
+    session_factory = init_db(engine)
+    with session_factory() as session:
+        names = performer_names(session)
+    if not names:
+        print("no credited performers in silver: load concerts or recordings, then derive-concerts")
+        return 1
+    path = Path(args.out)
+    path.write_text("".join(f"{name}\n" for name in names), encoding="utf-8")
+    print(f"wrote {len(names)} names to {path}")
+    return 0
+
+
 def cmd_person_train(args: argparse.Namespace) -> int:
     """Refit the linkage model and regenerate the evaluation set."""
-    from composer_warehouse.persons.training import train
+    from composer_warehouse.persons.research.training import train
 
-    engine = get_engine(args.database_url)
+    engine = silver_engine(args.database_url)
     session_factory = init_db(engine)
     with session_factory() as session:
         result = train(session)
@@ -106,11 +129,11 @@ def cmd_person_train(args: argparse.Namespace) -> int:
 
 
 def _contested(result: TrainingResult) -> Callable[[LabelledPair], bool]:
-    """Rows either scorer rates as a possible link, and so must be kept whole.
+    """Rows the model rates as a possible link, and so must be kept whole.
 
     These are the only rows that can ever turn into a false positive; sampling
     them would make the precision estimate a coin flip. See
-    :func:`~composer_warehouse.persons.evaluation.downsample`.
+    :func:`~composer_warehouse.persons.research.evaluation.downsample`.
     """
     scorer = PersonScorer(result.model, result.corpus)
     scored = (model_scorer(scorer), model_scorer(scorer, with_years=False))
@@ -118,14 +141,14 @@ def _contested(result: TrainingResult) -> Callable[[LabelledPair], bool]:
     def contested(pair: LabelledPair) -> bool:
         # Every scorer person-eval reports on, so each one's false positives are
         # counted exactly rather than extrapolated from a sample.
-        return any(score(pair) >= 0.5 for score in scored) or legacy_score(pair) >= 0.70
+        return any(score(pair) >= 0.5 for score in scored)
 
     return contested
 
 
 def cmd_person_eval(args: argparse.Namespace) -> int:
-    """Score the model and the pre-#173 baseline against the labelled set."""
-    from composer_warehouse.persons.evaluation import evaluate, read_dataset, split
+    """Score the model, with and without the dates, against the labelled set."""
+    from composer_warehouse.persons.research.evaluation import evaluate, read_dataset, split
 
     pairs = read_dataset(Path(args.dataset))
     if not args.all:
@@ -135,13 +158,12 @@ def cmd_person_eval(args: argparse.Namespace) -> int:
     print(f"{len(pairs)} labelled pair(s) ({'full set' if args.all else 'held-out test split'})")
     scorer = PersonScorer(default_model())
     runs = (
-        ("fellegi-sunter", model_scorer(scorer), args.threshold),
-        ("fellegi-sunter (names only)", model_scorer(scorer, with_years=False), args.threshold),
-        ("legacy scorer (baseline)", legacy_score, 0.90),
+        ("fellegi-sunter", model_scorer(scorer)),
+        ("fellegi-sunter (names only)", model_scorer(scorer, with_years=False)),
     )
-    for name, score_fn, threshold in runs:
-        print(f"\n{name} @ {threshold}")
-        for provenance, metrics in sorted(evaluate(pairs, score_fn, threshold).items()):
+    for name, score_fn in runs:
+        print(f"\n{name} @ {args.threshold}")
+        for provenance, metrics in sorted(evaluate(pairs, score_fn, args.threshold).items()):
             print(
                 f"  {provenance:22s} precision={metrics.precision:.4f} recall={metrics.recall:.4f}"
                 f" f1={metrics.f1:.4f} fp={metrics.false_positive:.0f}"
@@ -150,7 +172,7 @@ def cmd_person_eval(args: argparse.Namespace) -> int:
 
 
 def cmd_person_review(args: argparse.Namespace) -> int:
-    engine = get_engine(args.database_url)
+    engine = silver_engine(args.database_url)
     session_factory = init_db(engine)
     with session_factory() as session:
         if args.accept is not None or args.reject is not None:
@@ -165,11 +187,11 @@ def cmd_person_review(args: argparse.Namespace) -> int:
             else:
                 match.status = "rejected"
                 print(f"rejected match #{match.id}")
-            session.commit()
             # A decision changes the partition, not just this pair: an accept
             # can join two clusters and a reject can split one, and either way
             # the canonical is re-chosen from the whole membership.
             apply_clusters(session)
+            session.commit()
             return 0
 
         rows = session.scalars(
@@ -192,6 +214,7 @@ def cmd_person_review(args: argparse.Namespace) -> int:
 
 __all__ = [
     "cmd_dedupe_persons",
+    "cmd_performer_names",
     "cmd_person_eval",
     "cmd_person_review",
     "cmd_person_train",

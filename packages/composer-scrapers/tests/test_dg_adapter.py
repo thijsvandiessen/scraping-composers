@@ -14,6 +14,7 @@ import pytest
 from composer_schema import EntityDocument, WorkMentionDocument
 from composer_scrapers import REGISTRY
 from composer_scrapers.dg import SITE_URL, DgAdapter
+from composer_scrapers.testing import TEST_OPTIONS
 from composer_scrapers.universal.urls import DECCA, DG, Site
 
 _DG_SITEMAP = """<urlset>
@@ -95,7 +96,7 @@ def fake_site(monkeypatch: pytest.MonkeyPatch, requested: list[int]) -> None:
 
 
 def _documents() -> list[EntityDocument | WorkMentionDocument]:
-    return list(DgAdapter().fetch())
+    return list(DgAdapter(TEST_OPTIONS).fetch())
 
 
 def test_dg_is_registered() -> None:
@@ -130,5 +131,5 @@ def test_an_artist_page_is_on_the_dg_host() -> None:
 
 
 def test_max_pages_caps_what_is_left_after_the_exclusion(requested: list[int]) -> None:
-    list(DgAdapter().fetch(max_pages=1))
+    list(DgAdapter(TEST_OPTIONS).fetch(max_pages=1))
     assert requested == [1562]

@@ -228,6 +228,14 @@
       },
       "ComposerWorkOut": {
         "properties": {
+          "aliases": {
+            "default": [],
+            "items": {
+              "type": "string"
+            },
+            "title": "Aliases",
+            "type": "array"
+          },
           "canonical_title": {
             "title": "Canonical Title",
             "type": "string"
@@ -243,6 +251,18 @@
             ],
             "title": "Catalogue"
           },
+          "concert_count": {
+            "title": "Concert Count",
+            "type": "integer"
+          },
+          "decades": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/DecadeOut"
+            },
+            "title": "Decades",
+            "type": "array"
+          },
           "id": {
             "format": "uuid",
             "title": "Id",
@@ -255,6 +275,17 @@
             },
             "title": "Identifiers",
             "type": "array"
+          },
+          "last_performed": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Performed"
           },
           "mention_count": {
             "title": "Mention Count",
@@ -304,11 +335,34 @@
             ],
             "title": "Premiere Date"
           },
+          "premiere_place": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Premiere Place"
+          },
           "proof": {
             "items": {
               "$ref": "#/components/schemas/WorkProofOut"
             },
             "title": "Proof",
+            "type": "array"
+          },
+          "recording_count": {
+            "title": "Recording Count",
+            "type": "integer"
+          },
+          "sources": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/WorkSourceOut"
+            },
+            "title": "Sources",
             "type": "array"
           },
           "wikidata_id": {
@@ -344,6 +398,8 @@
           "number",
           "premiere_date",
           "mention_count",
+          "concert_count",
+          "recording_count",
           "proof"
         ],
         "title": "ComposerWorkOut",
@@ -359,6 +415,14 @@
           "composer_label": {
             "title": "Composer Label",
             "type": "string"
+          },
+          "decades": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/DecadeOut"
+            },
+            "title": "Decades",
+            "type": "array"
           },
           "items": {
             "items": {
@@ -918,6 +982,25 @@
           "rank"
         ],
         "title": "ConnectionsOut",
+        "type": "object"
+      },
+      "DecadeOut": {
+        "description": "How many concerts one decade holds.",
+        "properties": {
+          "concert_count": {
+            "title": "Concert Count",
+            "type": "integer"
+          },
+          "start": {
+            "title": "Start",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "start",
+          "concert_count"
+        ],
+        "title": "DecadeOut",
         "type": "object"
       },
       "EnsembleDetail": {
@@ -2692,6 +2775,47 @@
         "title": "WorkScoringOut",
         "type": "object"
       },
+      "WorkSourceOut": {
+        "description": "What one source holds on a work.",
+        "properties": {
+          "concert_count": {
+            "title": "Concert Count",
+            "type": "integer"
+          },
+          "mention_count": {
+            "title": "Mention Count",
+            "type": "integer"
+          },
+          "recording_count": {
+            "title": "Recording Count",
+            "type": "integer"
+          },
+          "source": {
+            "title": "Source",
+            "type": "string"
+          },
+          "source_url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Source Url"
+          }
+        },
+        "required": [
+          "source",
+          "source_url",
+          "mention_count",
+          "concert_count",
+          "recording_count"
+        ],
+        "title": "WorkSourceOut",
+        "type": "object"
+      },
       "WorkSummary": {
         "properties": {
           "aliases": {
@@ -3055,7 +3179,7 @@
     },
     "/v1/composers/{composer_id}/works": {
       "get": {
-        "description": "The composer's works, each with proof (source, and a concert/recording link when one exists).",
+        "description": "The composer's works, each with how often it is performed and recorded, what every source holds\non it, and proof (source, and a concert/recording link when one exists). ``sort=concerts`` puts the\nmost performed first, ``sort=recordings`` the most recorded.\n``from_year`` and ``to_year`` (inclusive) keep the works performed or released in those years, and\ncount only those concerts and recordings; ``decades`` says which decades have concerts at all.",
         "operationId": "get_composer_works_v1_composers__composer_id__works_get",
         "parameters": [
           {
@@ -3076,7 +3200,9 @@
               "default": "label",
               "enum": [
                 "label",
-                "mentions"
+                "mentions",
+                "concerts",
+                "recordings"
               ],
               "title": "Sort",
               "type": "string"
@@ -3103,6 +3229,42 @@
               "minimum": 1,
               "title": "Limit",
               "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "from_year",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maximum": 2999,
+                  "minimum": 1000,
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "From Year"
+            }
+          },
+          {
+            "in": "query",
+            "name": "to_year",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maximum": 2999,
+                  "minimum": 1000,
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "To Year"
             }
           }
         ],

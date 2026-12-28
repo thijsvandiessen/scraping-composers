@@ -6,8 +6,8 @@ requires-python = ">=3.12"
 dependencies = [
     "composer-models",
     "composer-schema",
-    "fastapi>=0.165.0",
-    "uvicorn[standard]>=0.55.0",
+    "fastapi>=0.168.3",
+    "uvicorn[standard]>=0.56.0",
     "python-dotenv>=1.2.4",
     "composer-config",
 ]

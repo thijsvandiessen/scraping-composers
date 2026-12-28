@@ -34,7 +34,7 @@ class LinkPlacesStats:
 
 
 def link_places(session: Session) -> LinkPlacesStats:
-    """Point every bare place at the one pinned place sharing its name; commits."""
+    """Point every bare place at the one pinned place sharing its name."""
     session.execute(update(Entity).where(Entity.kind == PLACE_KIND).values(canonical_entity_id=None))
     pinned: dict[str, list[uuid.UUID]] = {}
     bare: list[tuple[uuid.UUID, str]] = []
@@ -59,5 +59,4 @@ def link_places(session: Session) -> LinkPlacesStats:
             ambiguous += 1
         else:
             unmatched += 1
-    session.commit()
     return LinkPlacesStats(linked=linked, ambiguous=ambiguous, unmatched=unmatched)

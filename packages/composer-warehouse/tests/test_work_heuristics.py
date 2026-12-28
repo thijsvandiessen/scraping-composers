@@ -129,9 +129,37 @@ def test_same_title_takes_the_one_work_of_those_words() -> None:
     )
 
 
-def test_same_title_needs_a_number_on_one_side_only() -> None:
-    assert same_title(extract_features("Kreisleriana"), _candidates("Kreisleriana (1838)")) is None
+def test_same_title_leaves_two_numbers_to_themselves() -> None:
     assert same_title(extract_features("Kreisleriana, Op. 16"), _candidates("Kreisleriana, Op. 16a")) is None
+
+
+@pytest.mark.parametrize(
+    ("title", "candidate"),
+    [
+        ("Kreisleriana", "Kreisleriana (1838)"),
+        ("BARTERED BRIDE, THE", "The Bartered Bride"),
+        ("TRISTAN UND ISOLDE", "Opera `Tristan und Isolde` (1854-59)"),
+        ("Mondnacht", "Song `Mondnacht`"),
+        ("Bohemian Polka", "Bohemian Polka for piano"),
+        ("Music of Changes, pf", "`Music of Changes` (1951)"),
+    ],
+)
+def test_same_title_reads_past_labels_without_a_number(title: str, candidate: str) -> None:
+    candidates = _candidates(candidate)
+    assert same_title(extract_features(title), candidates) == candidates[0].work_id
+
+
+@pytest.mark.parametrize(
+    ("title", "candidate"),
+    [
+        ("Impromptu for piano", "Impromptu"),  # only its kind: which impromptu?
+        ("CANDIDE", "[Candide]: Overture"),  # an overture is a part
+        ("Capriccio", "Capriccio No. 2"),  # a number on one side only
+        ("Tantum ergo", "Tantum ergo in A"),  # a key on one side only
+    ],
+)
+def test_same_title_without_a_number_leaves(title: str, candidate: str) -> None:
+    assert same_title(extract_features(title), _candidates(candidate)) is None
 
 
 def test_same_title_leaves_a_title_several_works_share() -> None:
@@ -142,6 +170,146 @@ def test_same_title_leaves_a_title_several_works_share() -> None:
 def test_same_title_leaves_a_conflict_or_a_part() -> None:
     assert same_title(extract_features("Symphony in D, Op. 4"), _candidates("Symphony in F")) is None
     assert same_title(extract_features("Allegro (from Sonata, Op. 2)"), _candidates("Allegro")) is None
+
+
+@pytest.mark.parametrize(
+    ("title", "candidates"),
+    [
+        ("Symphony No. 5 in C sharp minor", ("Symphony No. 5", "Symphony No. 4")),
+        ("Symphony No. 5", ("Symphony No. 5 in C minor, Op. 67", "Symphony No. 4, Op. 60")),
+    ],
+)
+def test_same_title_takes_the_only_symphony_of_a_number(title: str, candidates: tuple[str, ...]) -> None:
+    works = _candidates(*candidates)
+    assert same_title(extract_features(title), works) == works[0].work_id
+
+
+@pytest.mark.parametrize(
+    ("title", "candidates"),
+    [
+        # two works already claim the number
+        ("Symphony No. 5 in C sharp minor", ("Symphony No. 5", "Symphony No. 5 in D")),
+        ("Symphony No. 5 in C sharp minor", ("Symphony No. 5 in D",)),
+        ("Symphony No. 5", ("Symphony in C minor",)),
+        # a number within an opus is no number among the composer's works
+        ("Concerto No. 8", ("Concerto, Op. 3 No. 8",)),
+        ("Quartet No. 1", ("Quartet, Op. 59 No. 1",)),
+    ],
+)
+def test_same_title_leaves_a_number_that_does_not_settle_it(title: str, candidates: tuple[str, ...]) -> None:
+    assert same_title(extract_features(title), _candidates(*candidates)) is None
+
+
+@pytest.mark.parametrize(
+    ("a", "b"),
+    [
+        ("[Fidelio]: Overture, op. 72b", 'Overture No. 3 to "Fidelio" ("Leonora Overture"), op. 72b'),
+        ("Kuolema, op. 44", "VALSE TRISTE, OP. 44, NO. 1"),
+        ("Leonore oder Der Triumph der ehelichen Liebe, op. 72", "Ouverture 'Leonore' nr. 3, op. 72"),
+        ("CAPRICCIO BRILLANTE FOR PIANO AND ORCHESTRA, OP.22", "Serenade for Strings in E, Op.22"),
+        ("Suite for Piano in A major, op. 98", "Suite for Orchestra in A major, op. 98b"),
+    ],
+)
+def test_one_opus_on_two_different_pieces_is_reviewed(a: str, b: str) -> None:
+    assert _decision(a, b) == _decision(b, a) == "needs_review"
+
+
+@pytest.mark.parametrize(
+    ("a", "b"),
+    [
+        ("Variations on a Theme by Haydn, op. 56", "Variations on a Theme by Haydn, op. 56a"),
+        ("Coriolan, op. 62", "Coriolan Overture, op. 62"),
+        ("The Hebrides, op. 26", "Ouverture 'Die Hebriden', op. 26"),
+        ("[Academic Festival Overture], op. 80", "Akademische Festouvertüre, op. 80"),
+        ("Scheherazade, op. 35", "Scheherazade, symphonic suite, op. 35"),
+        ("Das Lied von der Erde, op. 9", "The Song of the Earth, op. 9"),
+        ("Symphony No. 9 in E minor, Op. 95", "SYMPHONY NO. 9, E MINOR, OP.95 (FROM THE NEW WORLD)"),
+    ],
+)
+def test_one_opus_in_two_wordings_matches(a: str, b: str) -> None:
+    assert _decision(a, b) == "auto_matched"
+
+
+def test_two_letters_of_one_opus_are_two_works() -> None:
+    assert _decision("Leonore Overture, op. 72a", "Leonore Overture, op. 72b") == "created"
+    assert extract_features("Romeo and Juliet, op. 64bis").opus_letter == "bis"
+    assert extract_features("Nocturne, op. 9n2").opus_letter is None
+
+
+@pytest.mark.parametrize(
+    ("a", "b"),
+    [
+        ("Fidelio, op. 72", "Leonore Overture No. 3, op. 72"),
+        ("[Fidelio]: Overture, op. 72b", "LEONORE OVERTURE NO. 3, OP. 72B"),
+        ("Leonore Overture No. 2, op. 72a", "Leonore Overture No. 3, op. 72a"),
+        # one piece of a set, or a piece in another key
+        ("6 Romances, op. 38", "AT THE BALL, OP. 38, NO. 3"),
+        ("Slavonic Dances, op. 46", "Slawischer Tanz in As-Dur, op. 46/3"),
+        ("String Quartets op. 18", "QUARTET, STRING, OP. 18, NO. 4, C MINOR"),
+        ("Concerto grosso in F major, op. 6", "CONCERTO GROSSO, OP. 6, NO. 12, B MINOR"),
+    ],
+)
+def test_one_opus_on_two_pieces_the_titles_tell_apart_makes_two_works(a: str, b: str) -> None:
+    assert score(extract_features(a), extract_features(b)) == (0.15, "opus_number_conflict")
+    assert _decision(a, b) == _decision(b, a) != "auto_matched"
+
+
+def test_a_numbered_overture_is_one_work_whatever_its_letter() -> None:
+    works = _candidates(
+        "Leonore Overture for Orchestra no. 2",
+        "Leonore Overture for Orchestra no. 3",
+        "[Fidelio]: Overture, op. 72b",
+    )
+    for title in ("LEONORE OVERTURE NO. 3, OP. 72B", "Ouverture 'Leonore' nr. 3, op. 72a"):
+        assert resolve(extract_features(title), works).work_id == works[1].work_id
+    assert _decision("Leonore Overture No. 3, op. 72b", "Ouverture 'Leonore' nr. 3 in C, op. 72a") == (
+        "auto_matched"
+    )
+
+
+def test_a_second_opus_in_brackets_is_the_same_works_other_number() -> None:
+    title = "CONCERTO, VIOLIN, NO. 1, A MINOR, OP. 99 (OP. 77)"
+    assert (extract_features(title).opus_number, extract_features(title).other_opus) == ("99", "77")
+    assert _decision("Violin Concerto No. 1 in A minor, op. 77", title) == "auto_matched"
+    assert extract_features("Symphony, op. 47 (op. 47)").other_opus is None
+
+
+def test_a_piece_of_an_opus_is_the_work_of_its_name() -> None:
+    works = _candidates("Legend", "Chant")
+    result = resolve(extract_features("LEGEND, OP. 54 NO. 5"), works)
+    assert (result.method, result.work_id) == ("same_title", works[0].work_id)
+
+
+def test_same_title_reads_a_form_in_any_language() -> None:
+    works = _candidates("[Guillaume Tell]: Overture")
+    assert same_title(extract_features("Ouverture 'Guillaume Tell'"), works) == works[0].work_id
+    # a title in the same language goes first, and a work of the same number
+    works = _candidates("Symphonie no. 7", "Symphony No. 7 in E major", "Symphony in F minor")
+    assert same_title(extract_features("SYMPHONY NO. 7, E MAJOR"), works) == works[1].work_id
+
+
+def test_same_title_drops_for_orchestra_but_not_from_a_concerto() -> None:
+    works = _candidates("Kaisermarsch for orchestra (1871)")
+    assert same_title(extract_features("KAISERMARSCH"), works) == works[0].work_id
+    assert "orchestra" in extract_features("Concerto for Orchestra").words
+
+
+def test_a_lettered_suite_is_not_the_ballet() -> None:
+    assert _decision("The Nutcracker, op. 71", "Nutcracker Suite, op. 71a") == "created"
+    assert _decision("Fidelio, op. 72", "Leonore Overture No. 3, op. 72b") == "created"
+
+
+def test_one_opus_prefers_the_work_of_the_same_name_and_form() -> None:
+    works = _candidates("Der Bürger als Edelmann, suite, op. 60", "Ariadne auf Naxos, op. 60")
+    assert resolve(extract_features("ARIADNE AUF NAXOS, OP. 60"), works).work_id == works[1].work_id
+    works = _candidates("Serenade, op. 7", "Serenade for winds, op. 7")
+    assert resolve(extract_features("SERENADE, WINDS, OP. 7"), works).work_id == works[1].work_id
+    works = _candidates("Swan Lake: Suite, op. 20", "Swan Lake, op. 20")
+    assert resolve(extract_features("SWAN LAKE, OP. 20"), works).work_id == works[1].work_id
+
+
+def test_two_dated_versions_are_two_works() -> None:
+    assert _decision("PETRUSHKA (1911 VERSION)", "PETRUSHKA (1947 VERSION)") == "created"
 
 
 def test_a_work_keeps_the_opus_it_gains(session: Session) -> None:
@@ -168,3 +336,23 @@ def test_a_work_keeps_the_opus_it_gains(session: Session) -> None:
     reloaded = load_candidates(session)
     held = next(c for c in reloaded.of(mentions["m1"].composer_entity_id) if c.work_id == work.id)
     assert held.features.opus_number == "57"
+
+
+def test_a_work_keeps_the_letter_of_the_opus_it_gains(session: Session) -> None:
+    composer = "Tchaikovsky, Pyotr"
+    ingest_source(
+        session,
+        FakeSource(
+            (
+                mention("The Sleeping Beauty: Suite", composer, external_id="m1"),
+                mention("SLEEPING BEAUTY: SUITE, THE, OP. 66A", composer, external_id="m2"),
+            )
+        ),
+    )
+    first, second = session.scalars(select(RawWorkMention).order_by(RawWorkMention.external_id))
+    assert first.work_id == second.work_id
+    work = session.get(Work, first.work_id)
+    assert work is not None and work.opus_number == "66a"
+    session.commit()
+    (held,) = load_candidates(session).of(first.composer_entity_id)
+    assert (held.features.opus_number, held.features.opus_letter) == ("66", "a")

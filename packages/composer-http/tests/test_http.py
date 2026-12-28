@@ -10,14 +10,17 @@ import pytest
 from composer_http import (
     browser_user_agent,
     call_with_retries,
-    contact_email,
     get_json,
     get_text,
     is_wikimedia_host,
     new_client,
+    require_contact_email,
     user_agent,
     wikimedia_user_agent,
 )
+
+#: The contact email the tests advertise.
+CONTACT = "test-contact@example.com"
 
 # ---------------------------------------------------------------------------
 # call_with_retries
@@ -128,29 +131,15 @@ def test_retry_on_extends_the_retryable_exceptions(monkeypatch: pytest.MonkeyPat
 # ---------------------------------------------------------------------------
 
 
-def test_contact_email_reads_the_environment(monkeypatch: pytest.MonkeyPatch) -> None:
-    from composer_config import settings
-
-    monkeypatch.setattr(settings, "scraper_contact_email", "someone@example.org")
-    assert contact_email() == "someone@example.org"
-    assert "someone@example.org" in user_agent()
-    assert "someone@example.org" in browser_user_agent()
+def test_every_user_agent_carries_the_contact_email() -> None:
+    for agent in (user_agent, wikimedia_user_agent, browser_user_agent):
+        assert CONTACT in agent(CONTACT)
 
 
-def test_contact_email_is_required(monkeypatch: pytest.MonkeyPatch) -> None:
-    from composer_config import settings
-
-    monkeypatch.setattr(settings, "scraper_contact_email", None)
+@pytest.mark.parametrize("email", [None, ""])
+def test_a_contact_email_is_required(email: str | None) -> None:
     with pytest.raises(RuntimeError, match="SCRAPER_CONTACT_EMAIL"):
-        contact_email()
-
-
-def test_empty_contact_email_is_rejected(monkeypatch: pytest.MonkeyPatch) -> None:
-    from composer_config import settings
-
-    monkeypatch.setattr(settings, "scraper_contact_email", "")
-    with pytest.raises(RuntimeError, match="SCRAPER_CONTACT_EMAIL"):
-        user_agent()
+        require_contact_email(email)
 
 
 # ---------------------------------------------------------------------------
@@ -159,21 +148,21 @@ def test_empty_contact_email_is_rejected(monkeypatch: pytest.MonkeyPatch) -> Non
 
 
 def test_new_client_advertises_the_contact_user_agent() -> None:
-    with new_client() as client:
-        assert client.headers["User-Agent"] == user_agent()
+    with new_client(CONTACT) as client:
+        assert client.headers["User-Agent"] == user_agent(CONTACT)
         assert "test-contact@example.com" in client.headers["User-Agent"]
 
 
 def test_new_client_merges_extra_headers() -> None:
-    with new_client(headers={"Accept-Language": "en"}) as client:
+    with new_client(CONTACT, headers={"Accept-Language": "en"}) as client:
         assert client.headers["Accept-Language"] == "en"
         assert "test-contact@example.com" in client.headers["User-Agent"]
 
 
 def test_the_wikimedia_user_agent_follows_their_policy() -> None:
-    agent = wikimedia_user_agent()
+    agent = wikimedia_user_agent(CONTACT)
     assert agent == f"composer-ingest-bot/0.1 (research; test-contact@example.com) httpx/{httpx.__version__}"
-    assert "bot" not in user_agent()
+    assert "bot" not in user_agent(CONTACT)
 
 
 @pytest.mark.parametrize(
@@ -204,7 +193,7 @@ def _sent_user_agents(monkeypatch: pytest.MonkeyPatch, urls: list[str], **kwargs
         return httpx.Response(200)
 
     monkeypatch.setattr(composer_http, "DeadlineTransport", lambda _timeout: httpx.MockTransport(handler))
-    with new_client(**kwargs) as client:
+    with new_client(CONTACT, **kwargs) as client:
         for url in urls:
             client.get(url)
     return seen
@@ -215,7 +204,7 @@ def test_new_client_identifies_as_a_bot_to_wikimedia_hosts_only(monkeypatch: pyt
         monkeypatch,
         ["https://query.wikidata.org/sparql", "https://en.wikipedia.org/w/api.php", "https://imslp.org/"],
     )
-    assert sent == [wikimedia_user_agent(), wikimedia_user_agent(), user_agent()]
+    assert sent == [wikimedia_user_agent(CONTACT), wikimedia_user_agent(CONTACT), user_agent(CONTACT)]
 
 
 def test_new_client_keeps_a_user_agent_the_caller_set(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -226,16 +215,13 @@ def test_new_client_keeps_a_user_agent_the_caller_set(monkeypatch: pytest.Monkey
 
 
 def test_new_client_honours_the_timeout() -> None:
-    with new_client(timeout=90) as client:
+    with new_client(CONTACT, timeout=90) as client:
         assert client.timeout.read == 90
 
 
-def test_new_client_requires_a_contact_email(monkeypatch: pytest.MonkeyPatch) -> None:
-    from composer_config import settings
-
-    monkeypatch.setattr(settings, "scraper_contact_email", None)
+def test_new_client_requires_a_contact_email() -> None:
     with pytest.raises(RuntimeError, match="SCRAPER_CONTACT_EMAIL"):
-        new_client()
+        new_client(None)
 
 
 # ---------------------------------------------------------------------------

@@ -14,11 +14,13 @@ from composer_models import (
     Work,
     WorkTitle,
 )
-from composer_models.db import get_engine, init_db
+from composer_models.db import init_db
 from composer_models.normalize import dedup_key, wikidata_id
 from composer_warehouse.ingestion import unconfirmed_counts
 from sqlalchemy import func, or_, select
 from sqlalchemy.orm import Session, aliased
+
+from .from_settings import silver_engine
 
 
 def _ensemble_appearances(session: Session) -> dict[object, int]:
@@ -42,7 +44,7 @@ def _ensemble_appearances(session: Session) -> dict[object, int]:
 def cmd_ensembles(args: argparse.Namespace) -> int:
     """Ensembles, most credited first; ``--unanchored`` keeps the ones no
     Wikidata ensemble accounts for (see ``anchor-ensembles``)."""
-    engine = get_engine(args.database_url)
+    engine = silver_engine(args.database_url)
     session_factory = init_db(engine)
     with session_factory() as session:
         appearances = _ensemble_appearances(session)
@@ -72,7 +74,7 @@ def cmd_ensembles(args: argparse.Namespace) -> int:
 
 
 def cmd_stats(args: argparse.Namespace) -> int:
-    engine = get_engine(args.database_url)
+    engine = silver_engine(args.database_url)
     session_factory = init_db(engine)
     with session_factory() as session:
         entities = session.scalar(select(func.count(Entity.id)))
@@ -161,7 +163,7 @@ def entity_claims(session: Session, name: str, filters: ClaimFilters | None = No
 
 
 def cmd_claims(args: argparse.Namespace) -> int:
-    engine = get_engine(args.database_url)
+    engine = silver_engine(args.database_url)
     session_factory = init_db(engine)
     with session_factory() as session:
         results = entity_claims(
@@ -187,7 +189,7 @@ def cmd_claims(args: argparse.Namespace) -> int:
 
 
 def cmd_runs(args: argparse.Namespace) -> int:
-    engine = get_engine(args.database_url)
+    engine = silver_engine(args.database_url)
     session_factory = init_db(engine)
     with session_factory() as session:
         runs = session.execute(

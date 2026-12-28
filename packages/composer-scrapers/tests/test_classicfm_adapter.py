@@ -5,6 +5,7 @@ from __future__ import annotations
 import pytest
 from composer_scrapers import REGISTRY
 from composer_scrapers.classicfm import ClassicFmAdapter
+from composer_scrapers.testing import TEST_OPTIONS
 
 COMPOSERS_HTML = """
 <div class="grouped_links__groups">
@@ -42,13 +43,13 @@ def test_classicfm_is_registered() -> None:
 
 def test_fetch_yields_one_entity_per_name(monkeypatch: pytest.MonkeyPatch) -> None:
     _stub_pages(monkeypatch, COMPOSERS_HTML, ARTISTS_HTML)
-    docs = list(ClassicFmAdapter().fetch())
+    docs = list(ClassicFmAdapter(TEST_OPTIONS).fetch())
     assert [d.name for d in docs] == ["Bach", "Mozart", "Lang Lang"]
 
 
 def test_entity_id_and_url_derive_from_path(monkeypatch: pytest.MonkeyPatch) -> None:
     _stub_pages(monkeypatch, COMPOSERS_HTML, "")
-    (bach, _mozart) = list(ClassicFmAdapter().fetch())
+    (bach, _mozart) = list(ClassicFmAdapter(TEST_OPTIONS).fetch())
     assert bach.id == "/composers/bach/"
     assert bach.url == "https://www.classicfm.com/composers/bach/"
     assert bach.source_name == "classicfm"
@@ -57,7 +58,7 @@ def test_entity_id_and_url_derive_from_path(monkeypatch: pytest.MonkeyPatch) -> 
 
 def test_composer_entries_get_has_profession_claim(monkeypatch: pytest.MonkeyPatch) -> None:
     _stub_pages(monkeypatch, COMPOSERS_HTML, "")
-    (bach, _mozart) = list(ClassicFmAdapter().fetch())
+    (bach, _mozart) = list(ClassicFmAdapter(TEST_OPTIONS).fetch())
     assert len(bach.claims) == 1
     claim = bach.claims[0]
     assert claim.predicate == "has_profession"
@@ -67,16 +68,16 @@ def test_composer_entries_get_has_profession_claim(monkeypatch: pytest.MonkeyPat
 
 def test_artist_entries_get_no_claims(monkeypatch: pytest.MonkeyPatch) -> None:
     _stub_pages(monkeypatch, "", ARTISTS_HTML)
-    (lang_lang,) = list(ClassicFmAdapter().fetch())
+    (lang_lang,) = list(ClassicFmAdapter(TEST_OPTIONS).fetch())
     assert lang_lang.claims == ()
 
 
 def test_fetch_passes_max_pages_through_as_a_cap_on_entries(monkeypatch: pytest.MonkeyPatch) -> None:
     _stub_pages(monkeypatch, COMPOSERS_HTML, ARTISTS_HTML)
-    docs = list(ClassicFmAdapter().fetch(max_pages=2))
+    docs = list(ClassicFmAdapter(TEST_OPTIONS).fetch(max_pages=2))
     assert [d.name for d in docs] == ["Bach", "Mozart"]
 
 
 def test_fetch_with_no_entries_yields_nothing(monkeypatch: pytest.MonkeyPatch) -> None:
     _stub_pages(monkeypatch, "", "")
-    assert list(ClassicFmAdapter().fetch()) == []
+    assert list(ClassicFmAdapter(TEST_OPTIONS).fetch()) == []

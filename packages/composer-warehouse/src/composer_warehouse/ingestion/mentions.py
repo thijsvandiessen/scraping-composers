@@ -42,7 +42,7 @@ def resolve_mention(
     state: IngestState, composer_id: uuid.UUID | None, mention: WorkMentionDocument
 ) -> tuple[MatchResult, uuid.UUID | None, WorkFeatures]:
     """Resolve a mention to a canonical work (match/review/create) against
-    ``state.work_candidates``, creating a new ``Work`` when needed. The
+    ``state.caches.work_candidates``, creating a new ``Work`` when needed. The
     mention's title is read for its composer, and the catalogue numbers and
     external ids its source states in ``raw`` join the title's (see
     :mod:`composer_warehouse.works.sources`). Shared by the create path
@@ -56,18 +56,19 @@ def resolve_mention(
     Deleting it here would be irreversible and would have to account for
     ``raw_work_mentions.candidate_work_id``, a second foreign key into
     ``works``."""
-    features = mention_features(state.source.name, mention.title, mention.composer, mention.raw)
-    candidates = state.work_candidates
-    result = candidates.resolve(features, composer_id, state.source.name, mention.id)
+    features = mention_features(mention.title, mention.composer, mention.raw)
+    works = state.caches.work_candidates
+    result = works.resolve(features, composer_id, state.source.name, mention.id, state.matches)
 
     matched_work_id = result.work_id
     if result.status == "created":
         work = new_work(composer_id, mention.title, features)
         state.session.add(work)
         matched_work_id = work.id
-        candidates.of(composer_id).append(Candidate(matched_work_id, features))
+        works.of(composer_id).append(Candidate(matched_work_id, features))
+        state.caches.touched_works.add(matched_work_id)
     if matched_work_id is not None:
-        candidates.add_listing(matched_work_id, state.source.name, mention.id)
+        works.add_listing(matched_work_id, state.source.name, mention.id)
 
     return result, matched_work_id, features
 
@@ -92,7 +93,8 @@ def add_work_identifiers(
 ) -> None:
     """Store the mention's identifiers on ``work_id`` (once per work, scheme,
     value and source), and let the work's candidate carry them, so the next
-    mention -- in this run or the next, see ``works.load_candidates`` --
+    mention -- in this run or the next, see ``works.load_candidates`` and
+    :meth:`IngestCaches.sync` --
     matches on them."""
     for scheme, value in sorted(features.identifiers):
         value = value[:MAX_KEY_CHARS]
@@ -103,8 +105,14 @@ def add_work_identifiers(
             )
             state.existing_work_identifiers.add(key)
 
-    refresh_candidate(state.work_candidates.of(composer_id), work_id, features.identifiers)
-    remember_opus(state.session, state.work_candidates.of(composer_id), work_id, features.opus_number)
+    works = state.caches.work_candidates
+    group, candidates = works.key(composer_id), works.of(composer_id)
+    if features.identifiers:
+        state.matches.replaced(group, refresh_candidate(candidates, work_id, features.identifiers))
+        state.caches.touched_works.add(work_id)
+    if features.opus_number is not None:
+        state.matches.replaced(group, remember_opus(state.session, candidates, work_id, features))
+        state.caches.touched_works.add(work_id)
 
 
 def apply_premiere(state: IngestState, work_id: uuid.UUID, raw: dict[str, Any]) -> None:
@@ -119,24 +127,24 @@ def apply_premiere(state: IngestState, work_id: uuid.UUID, raw: dict[str, Any]) 
     if premiere is None:
         return
     date, place = premiere
-    if not supersedes(date, state.work_premieres.get(work_id)):
+    if not supersedes(date, state.caches.work_premieres.get(work_id)):
         return
     state.session.execute(
         update(Work)
         .where(Work.id == work_id)
         .values(premiere_date=date, premiere_place=place, premiere_source_id=state.source.id)
     )
-    state.work_premieres[work_id] = date
+    state.caches.work_premieres[work_id] = date
 
 
-def ingest_mention(state: IngestState, mention: WorkMentionDocument) -> tuple[int, str]:
+def ingest_mention(state: IngestState, mention: WorkMentionDocument) -> None:
     """Resolve one work mention to a canonical work (match/review/create), store
-    the mention with the decision, and save its title as an alias. Returns the
-    new mention's (id, content hash)."""
+    the mention with the decision, and save its title as an alias. The row is written
+    with its batch (see :meth:`IngestState.settle`)."""
     session = state.session
     composer_id: uuid.UUID | None = None
     if mention.composer and not is_placeholder_person(mention.composer):
-        composer_id = get_or_create_entity(session, state.entities_by_key, "person", mention.composer)
+        composer_id = get_or_create_entity(session, state.caches.entities_by_key, "person", mention.composer)
         state.seen_entity_ids.add(composer_id)
 
     result, matched_work_id, features = resolve_mention(state, composer_id, mention)
@@ -159,11 +167,12 @@ def ingest_mention(state: IngestState, mention: WorkMentionDocument) -> tuple[in
         last_run_id=state.run.id,
     )
     session.add(mention_row)
-    session.flush()
+    state.unflushed_mentions[mention.id] = (
+        mention_row,
+        content_hash(mention.title, mention.composer, raw_json),
+    )
 
     if matched_work_id is not None:
         add_work_title_alias(state, matched_work_id, mention.title, features)
         add_work_identifiers(state, composer_id, matched_work_id, features)
         apply_premiere(state, matched_work_id, mention.raw)
-
-    return mention_row.id, content_hash(mention.title, mention.composer, raw_json)

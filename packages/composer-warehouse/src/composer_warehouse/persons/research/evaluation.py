@@ -45,9 +45,9 @@ from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import asdict, dataclass, replace
 from pathlib import Path
 
-from .corpus import PersonRecord, alias_identity, candidate_pairs
-from .extract import parse_name
-from .match import PersonProfile, PersonScorer, comparison_levels, deciding_names
+from ..corpus import PersonRecord, alias_identity, candidate_pairs
+from ..extract import parse_name
+from ..match import PersonProfile, PersonScorer, comparison_levels, deciding_names
 
 MATCH = "match"
 NON_MATCH = "non_match"
@@ -267,7 +267,7 @@ def evaluate(pairs: Sequence[LabelledPair], score_fn: ScoreFn, threshold: float)
     """Confusion counts overall and per label provenance.
 
     The per-provenance split is not decoration: ``distinct_musicbrainz`` is the
-    stratum the old scorer failed on, and an overall number that averages it
+    stratum the pre-#173 scorer failed on, and an overall number that averages it
     with the easy strata hides exactly the defect this exists to catch.
     """
     results: dict[str, Metrics] = {"overall": Metrics()}
@@ -301,12 +301,12 @@ def profiles(pair: LabelledPair, *, with_years: bool = True) -> tuple[PersonProf
 
 
 def model_scorer(scorer: PersonScorer, *, with_years: bool = True) -> ScoreFn:
-    """Score rows with a trained :class:`~.match.PersonScorer`.
+    """Score rows with a trained :class:`~composer_warehouse.persons.match.PersonScorer`.
 
     The row's stored ``tf_bits`` is reused rather than recomputed: it is a
     snapshot of the corpus the labels were drawn from, which keeps the frozen
     dataset self-contained. The names are compared on the same pairing the
-    stored bits were computed for (:func:`~.match.deciding_names`), so a pair
+    stored bits were computed for (:func:`~composer_warehouse.persons.match.deciding_names`), so a pair
     that only agrees under an alternate reading of a name is scored under it.
     The bits survive the ablation — surname rarity is a property of the names,
     and hiding it would measure something the scorer is never actually asked
@@ -319,41 +319,3 @@ def model_scorer(scorer: PersonScorer, *, with_years: bool = True) -> ScoreFn:
         return scorer.model.match_probability(levels, pair.tf_bits)
 
     return run
-
-
-def legacy_score(pair: LabelledPair, *, with_years: bool = True) -> float:
-    """The pre-#173 hand-tuned scorer, preserved verbatim as the baseline.
-
-    Kept here rather than in :mod:`match` because its only remaining purpose is
-    to be beaten: the acceptance criteria ask for the new engine's numbers
-    *and* the old scorer's on the same data. The bug is intact on purpose —
-    ``_initials_compatible`` compared initials instead of the spelled-out given
-    names, so "Jules" and "Jochen" both reduced to ("j",) and scored 0.90.
-    """
-    a, b = parse_name(pair.a_label), parse_name(pair.b_label)
-    if a.surname != b.surname:
-        return 0.0
-
-    if a.given and b.given and a.given == b.given:
-        base = 0.95
-    elif _legacy_initials_compatible(a.given_initials, b.given_initials):
-        base = 0.90
-    elif not a.given or not b.given:
-        base = 0.70
-    else:
-        base = 0.20
-
-    a_year = pair.a_birth if with_years else None
-    b_year = pair.b_birth if with_years else None
-    if a_year is not None and b_year is not None:
-        if abs(a_year - b_year) > 1:
-            return 0.05
-        return round(min(1.0, base + 0.2), 4)
-    return base
-
-
-def _legacy_initials_compatible(a: tuple[str, ...], b: tuple[str, ...]) -> bool:
-    if not a or not b:
-        return False
-    short, long = sorted((a, b), key=len)
-    return long[: len(short)] == short

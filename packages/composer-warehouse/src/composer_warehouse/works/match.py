@@ -17,12 +17,13 @@ from __future__ import annotations
 
 import uuid
 from collections import Counter
+from collections.abc import Iterable
 from dataclasses import dataclass
-from difflib import SequenceMatcher
 
 from composer_schema.catalogues import is_catalogue_set
+from cydifflib import SequenceMatcher
 
-from .extract import WorkFeatures
+from .extract import WorkFeatures, forms, name_words, names_a_work
 
 AUTO_THRESHOLD = 0.90
 REVIEW_THRESHOLD = 0.60
@@ -36,6 +37,20 @@ ONE_SIDED_CAP = 0.89
 #: catalogue number.
 EXTERNAL_SCHEMES: dict[str, float] = {"wikidata": 0.99, "musicbrainz": 0.99, "iswc": 0.99}
 CATALOGUE_SCORE = 0.97
+#: Two titles sharing an opus that seem to name different pieces of it: a
+#: person decides.
+OPUS_DOUBT_SCORE = 0.80
+#: Plurals that make a title of an opus the set, not one of its pieces.
+_SETS = frozenset(
+    {
+        "quartets", "quartette", "quintets", "trios", "sonatas", "sonaten", "concertos", "concerti",
+        "konzerte", "songs", "lieder", "gesange", "romances", "dances", "tanze", "pieces", "stucke",
+        "rhapsodies", "humoresques", "waltzes", "preludes", "etudes", "nocturnes", "mazurkas",
+        "marches", "impromptus", "intermezzi", "ballades",
+    }
+)  # fmt: skip
+#: The kinds a composer's works are numbered through: there is one Symphony No. 5.
+NUMBERED_KINDS = frozenset({"symphony", "concerto"})
 
 
 @dataclass(frozen=True)
@@ -98,14 +113,104 @@ def _strong_id_score(a: WorkFeatures, b: WorkFeatures) -> tuple[float, str] | No
     return None
 
 
+#: Pieces taken from, or written for, a larger work under the same opus.
+_EXTRACTS = frozenset({"overture", "suite"})
+
+
+def _opus_in_doubt(a: WorkFeatures, b: WorkFeatures) -> bool:
+    """Whether two titles of one opus may be different pieces: they name
+    different forms ("Capriccio brillante, Op. 22" / "Serenade, Op. 22"), only
+    one gives the opus a letter and their words differ or name no work ("Suite
+    for Piano, Op. 98" / "Suite for Orchestra, Op. 98b", but not Brahms's Haydn
+    Variations as Op. 56 and Op. 56a), only one is numbered and is the only
+    overture or an overture of other names, or only one is a numbered piece of the opus, of another name or
+    form ("Valse triste, Op. 44 No. 1" / "Kuolema, Op. 44"). Another name alone
+    proves nothing: "Die Hebriden, Ouvertüre" and "The Hebrides" are one work."""
+    ours, theirs = forms(a.words), forms(b.words)
+    if ours and theirs and not ours & theirs:
+        return True
+    if a.number is not None and a.number == b.number:
+        return False  # "Leonore Overture No. 3" as Op. 72 and as Op. 72b
+    if _one_letter(a, b) and (a.words != b.words or not name_words(a.words)):
+        return True
+    if (a.number is None) == (b.number is None):
+        return False
+    if a.number_in_opus != b.number_in_opus:
+        return ours != theirs or not name_words(a.words) or name_words(a.words) != name_words(b.words)
+    return "overture" in ours ^ theirs or (
+        # "Overture No. 3 to Fidelio (Leonore), Op. 72b" / "[Fidelio]: Overture, Op. 72b"
+        "overture" in ours & theirs and name_words(a.words) != name_words(b.words)
+    )
+
+
+def _another_piece(numbered: WorkFeatures, other: WorkFeatures) -> bool:
+    """Whether only ``numbered`` gives a number and ``other``, of the same opus,
+    is not that piece: the whole set ("At the Ball, Op. 38 No. 3" / "6 Romances,
+    Op. 38"), a piece in another key, or, for a numbered overture, an opera or
+    overture of another name ("Leonore Overture No. 3, Op. 72b" / "[Fidelio]:
+    Overture, Op. 72b")."""
+    if numbered.number is None or other.number is not None:
+        return False
+    if numbered.number_in_opus:
+        ours, theirs = _key_note(numbered), _key_note(other)
+        return _is_set(other) or (ours is not None and theirs is not None and ours != theirs)
+    ours_named, theirs_named = name_words(numbered.words), name_words(other.words)
+    return "overture" in forms(numbered.words) and bool(theirs_named) and not ours_named & theirs_named
+
+
+def _is_set(features: WorkFeatures) -> bool:
+    """Whether a title is of several pieces: "6 Romances", "String Quartets"."""
+    return features.count is not None or bool(features.words & _SETS)
+
+
+def _one_letter(a: WorkFeatures, b: WorkFeatures) -> bool:
+    return (a.opus_letter is None) != (b.opus_letter is None)
+
+
+def _one_extract(a: WorkFeatures, b: WorkFeatures) -> bool:
+    """Whether only one title is an overture or a suite."""
+    return bool((forms(a.words) ^ forms(b.words)) & _EXTRACTS)
+
+
+def _one_overture_number(a: WorkFeatures, b: WorkFeatures) -> bool:
+    """Whether both are the same numbered overture. Its number is steadier than
+    the letter: "Leonore Overture No. 3" is Op. 72b to most sources, Op. 72a to
+    some."""
+    return a.number is not None and a.number == b.number and "overture" in forms(a.words) & forms(b.words)
+
+
+def _opuses(features: WorkFeatures) -> set[str]:
+    return {opus for opus in (features.opus_number, features.other_opus) if opus is not None}
+
+
+def _opus_conflict(a: WorkFeatures, b: WorkFeatures) -> tuple[float, str] | None:
+    """What tells two works apart by their opus numbers alone."""
+    if not _opuses(a) & _opuses(b):
+        return 0.10, "opus_conflict"
+    differ = a.number is not None and b.number is not None and a.number != b.number
+    if differ or _another_piece(a, b) or _another_piece(b, a):
+        return 0.15, "opus_number_conflict"  # same opus, different work within it
+    if _one_overture_number(a, b):
+        return None
+    if a.opus_letter and b.opus_letter and a.opus_letter != b.opus_letter:
+        return 0.10, "opus_conflict"  # "Op. 72a" is not "Op. 72b"
+    if _one_letter(a, b) and _one_extract(a, b):
+        return 0.10, "opus_conflict"  # "Nutcracker Suite, Op. 71a" is not "The Nutcracker, Op. 71"
+    return None
+
+
 def _opus_score(a: WorkFeatures, b: WorkFeatures) -> tuple[float, str] | None:
     if not (a.opus_number and b.opus_number):
         return None
-    if a.opus_number != b.opus_number:
-        return 0.10, "opus_conflict"
-    if a.number is not None and b.number is not None and a.number != b.number:
-        return 0.15, "opus_number_conflict"  # same opus, different work within it
-    return 0.92, "opus"
+    if (conflict := _opus_conflict(a, b)) is not None:
+        return conflict
+    if _opus_in_doubt(a, b):
+        return OPUS_DOUBT_SCORE, "opus_doubt"
+    # of several works under one opus, the one of the same name, then of the same
+    # form, and a suite before the ballet it is from
+    if name_words(a.words) & name_words(b.words):
+        return (0.93 if _one_extract(a, b) else 0.94), "opus"
+    return (0.93 if forms(a.words) & forms(b.words) else 0.92), "opus"
 
 
 def _identifier_score(a: WorkFeatures, b: WorkFeatures) -> tuple[float, str] | None:
@@ -231,7 +336,11 @@ def title_ratio(a: str, b: str) -> float:
     mention would then score differently against a work than the work against
     it, so whether two works matched depended on which was ingested first.
     Comparing in a fixed order makes the score a function of the pair alone,
-    at the cost of one comparison as before."""
+    at the cost of one comparison as before.
+
+    The matcher is ``cydifflib``'s, a compiled ``difflib`` that returns the same
+    ratios several times faster: this comparison is about half of a rebuild's load
+    time (#386)."""
     first, second = (a, b) if a <= b else (b, a)
     return SequenceMatcher(None, first, second).ratio()
 
@@ -257,13 +366,23 @@ def score(a: WorkFeatures, b: WorkFeatures) -> tuple[float, str]:
     return _title_score(a, b, title_ratio(a.core_title, b.core_title)), "title_fuzzy"
 
 
+@dataclass(frozen=True)
+class Best:
+    """A finished search: the best score, the method that gave it and the
+    index of its candidate (-1 when nothing scored)."""
+
+    score: float = 0.0
+    method: str = "new"
+    index: int = -1
+
+
 class _Best:
     """The best candidate so far, by index. Equal scores go to the earlier
     candidate, and nothing scoring 0 replaces "new" -- as in a plain scan
     that keeps the first strictly better score."""
 
-    def __init__(self) -> None:
-        self.score, self.method, self.index = 0.0, "new", -1
+    def __init__(self, start: Best) -> None:
+        self.score, self.method, self.index = start.score, start.method, start.index
 
     def beaten_by(self, value: float, index: int) -> bool:
         return value > self.score or (value == self.score and self.index != -1 and index < self.index)
@@ -298,8 +417,8 @@ def _compare_titles(
         best.offer(_title_score(features, other, ratio), "title_fuzzy", index)
 
 
-def best_match(features: WorkFeatures, candidates: list[Candidate]) -> tuple[float, str, uuid.UUID | None]:
-    """The highest-scoring candidate: (score, method, work_id).
+def search(features: WorkFeatures, candidates: list[Candidate], indices: Iterable[int], start: Best) -> Best:
+    """The best of ``start`` and the candidates at ``indices``.
 
     The same as taking :func:`score` against every candidate in turn, the
     first of equal best scores winning. A prolific composer has thousands of
@@ -308,10 +427,10 @@ def best_match(features: WorkFeatures, candidates: list[Candidate]) -> tuple[flo
     first (by an upper bound on their score), and only while a bound can still
     beat the best so far (#366).
     """
-    best = _Best()
+    best = _Best(start)
     bounds: list[tuple[float, int]] = []
-    for index, cand in enumerate(candidates):
-        other = cand.features
+    for index in indices:
+        other = candidates[index].features
         if (identified := _identifier_score(features, other)) is not None:
             best.offer(*identified, index)
         else:
@@ -319,6 +438,12 @@ def best_match(features: WorkFeatures, candidates: list[Candidate]) -> tuple[flo
                 (_title_score(features, other, _length_bound(features.core_title, other.core_title)), index)
             )
     _compare_titles(features, candidates, bounds, best)
+    return Best(best.score, best.method, best.index)
+
+
+def best_match(features: WorkFeatures, candidates: list[Candidate]) -> tuple[float, str, uuid.UUID | None]:
+    """The highest-scoring candidate: (score, method, work_id)."""
+    best = search(features, candidates, range(len(candidates)), Best())
     return best.score, best.method, candidates[best.index].work_id if best.index != -1 else None
 
 
@@ -348,37 +473,110 @@ def _agrees(a: WorkFeatures, b: WorkFeatures) -> bool:
 
 
 def same_title(features: WorkFeatures, candidates: list[Candidate]) -> uuid.UUID | None:
-    """The one work a numbered title and an unnumbered one both name, if any.
+    """The one work two wordings of a title both name, if any.
 
     "Kreisleriana, Op. 16" and "`Kreisleriana` (1838)", "PLANETS, THE, OP. 32"
-    and "[The Planets]": one side carries the composer's catalogue or opus
-    number, the other none, so no identifier can decide, and their wording
-    differs enough for the fuzzy score to send them to review. When their
-    words agree (order, number spelling and a stated year aside), nothing else
-    tells them apart, and the composer has no other work of those words, they
-    are one work. A generic title ("String Quartet") is shared by many works
-    of a prolific composer and so never qualifies. Parts, arrangements and
-    versions are left to the derivation rules. On corpus-labelled pairs (#184)
-    this fires for 0.03% of pairs one catalogue lists as two works.
+    and "[The Planets]", "TRISTAN UND ISOLDE, WWV 90" and "Opera `Tristan und
+    Isolde` (1854-59)", "BARTERED BRIDE, THE" and "The Bartered Bride": the
+    wording differs enough (an article moved to the end, brackets, a label
+    such as "Opera" or "for piano", a number on one side) for the fuzzy score
+    to send them to review. When their words agree (order, number spelling,
+    labels and a stated year aside), nothing tells them apart, and the
+    composer has no other work of those words, they are one work.
+
+    Two numbered titles are left to their numbers. A title with no number on
+    either side must name a work by more than its kind ("Impromptu for piano" does
+    not), and neither side may give a number, a place in a series or a key the
+    other lacks (a key may be missing when both give the number). A generic title
+    ("String Quartet") is shared by many works of a prolific composer and so never
+    qualifies, unless both titles give its number among the composer's symphonies
+    or concertos: "Symphony No. 5" and "Symphony No. 5 in C sharp minor" are one
+    when the composer has a single such work. A number within an opus ("Op. 59 No.
+    1") is not one of those. Parts, arrangements and versions are left to the
+    derivation rules; "Overture" and "Suite" count as words, so "[Candide]:
+    Overture" stays apart from "CANDIDE". On corpus-labelled pairs (#184) this
+    fires for 0.1% of pairs one catalogue lists as two works, most of them one
+    work listed twice.
     """
     if not features.words or features.derivation is not None:
         return None
-    alike = [c for c in candidates if c.features.words == features.words]
+    alike = _of_the_same_words(features, candidates)
     if len(alike) != 1:
         return None
     other = alike[0].features
-    if (
-        other.derivation is not None
-        or _numbered(other) == _numbered(features)
-        or not _agrees(features, other)
-    ):
+    if other.derivation is not None or not _agrees(features, other) or _says_more(features, other):
+        return None
+    if _numbered(other) and _numbered(features):
+        return None
+    if not _pinned(features, other):
         return None
     return alike[0].work_id
 
 
+def _of_the_same_words(features: WorkFeatures, candidates: list[Candidate]) -> list[Candidate]:
+    """The candidates whose title has the words of ``features``. Those that also
+    give its number go before those that give none, and those that write the
+    words the same before those in another language ("Ouverture 'Leonore' Nr. 3"
+    / "Leonore Overture for Orchestra No. 3")."""
+    alike = [
+        c
+        for c in candidates
+        if c.features.words == features.words and not _numbered_apart(features, c.features)
+    ]
+    if features.number is not None and not features.number_in_opus:
+        alike = [c for c in alike if c.features.number == features.number] or alike
+    return [c for c in alike if c.features.words_as_written == features.words_as_written] or alike
+
+
+def _pinned(a: WorkFeatures, b: WorkFeatures) -> bool:
+    """Whether two titles of the same words say which work they mean: by a name,
+    by its number among the composer's works, or by a catalogue or opus number
+    on one side -- but "Concerto No. 8" is not "Concerto, Op. 3 No. 8"."""
+    if names_a_work(a.words) or _same_place(a, b):
+        return True
+    return (_numbered(a) or _numbered(b)) and a.number_in_opus == b.number_in_opus
+
+
+def _numbered_apart(a: WorkFeatures, b: WorkFeatures) -> bool:
+    """Two numbers in one series of the composer's works: "Symphony No. 4" is
+    no other wording of "Symphony No. 5", nor "Leonore Overture No. 2" of
+    "Leonore Overture No. 3". A number within an opus says nothing here."""
+    in_series = not (a.number_in_opus or b.number_in_opus)
+    return in_series and a.number is not None and b.number is not None and a.number != b.number
+
+
+def _place(features: WorkFeatures) -> int | None:
+    """The number among the composer's symphonies or concertos, if the title gives it."""
+    if features.number_in_opus or features.work_type not in NUMBERED_KINDS:
+        return None
+    return features.number
+
+
+def _same_place(a: WorkFeatures, b: WorkFeatures) -> bool:
+    return _place(a) is not None and a.work_type == b.work_type and _place(a) == _place(b)
+
+
+def _says_more(a: WorkFeatures, b: WorkFeatures) -> bool:
+    """A number, a place in a series or a key on one side only; a key says
+    nothing more once both give the same number, nor a place within the opus once
+    both titles name the piece ("Legend, Op. 54 No. 5" / "Legend")."""
+    pairs: list[tuple[object, object]] = [(a.sequence, b.sequence)]
+    if not (names_a_work(a.words) and (a.number_in_opus or b.number_in_opus)):
+        pairs.append((a.number, b.number))
+    if not _same_place(a, b):
+        pairs.append((_key_note(a), _key_note(b)))
+    return any((ours is None) != (theirs is None) for ours, theirs in pairs)
+
+
 def resolve(features: WorkFeatures, candidates: list[Candidate]) -> MatchResult:
     """Decide what to do with a mention given its candidate works."""
-    best_score, method, work_id = best_match(features, candidates)
+    return decide(features, candidates, search(features, candidates, range(len(candidates)), Best()))
+
+
+def decide(features: WorkFeatures, candidates: list[Candidate], best: Best) -> MatchResult:
+    """What to do with a mention whose best candidate is ``best``."""
+    best_score, method = best.score, best.method
+    work_id = candidates[best.index].work_id if best.index != -1 else None
     status = classify(best_score)
     if status == "auto_matched":
         return MatchResult(status, best_score, method, work_id, work_id)

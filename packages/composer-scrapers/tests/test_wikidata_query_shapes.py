@@ -16,9 +16,27 @@ import re
 from types import ModuleType
 
 import pytest
-from composer_scrapers.wikidata import catalogue, ensembles, genres, instrumentation, places, query, works
+from composer_scrapers.wikidata import (
+    catalogue,
+    ensembles,
+    genres,
+    instrumentation,
+    performers,
+    places,
+    query,
+    works,
+)
 
-MODULES: tuple[ModuleType, ...] = (query, works, places, genres, ensembles, catalogue, instrumentation)
+MODULES: tuple[ModuleType, ...] = (
+    query,
+    works,
+    places,
+    genres,
+    ensembles,
+    catalogue,
+    instrumentation,
+    performers,
+)
 
 
 def _queries() -> dict[str, str]:
@@ -79,6 +97,7 @@ def test_every_adapter_query_is_collected() -> None:
         "ensembles.ENSEMBLE_MULTI_QUERY",
         "catalogue.CATALOGUE_ID_QUERY",
         "instrumentation.INSTRUMENTATION_ID_QUERY",
+        "performers.NAME_QUERY",
     ):
         assert name in QUERIES
 

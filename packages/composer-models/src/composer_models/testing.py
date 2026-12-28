@@ -11,9 +11,9 @@ from __future__ import annotations
 import os
 import uuid
 from collections.abc import Iterator
+from dataclasses import dataclass
 
 import pytest
-from composer_config import settings
 from sqlalchemy import text
 
 from .db import get_engine
@@ -59,25 +59,29 @@ def drop_test_schemas(url: str, prefix: str) -> None:
         engine.dispose()
 
 
-@pytest.fixture
-def pg_url(monkeypatch: pytest.MonkeyPatch) -> Iterator[str]:
-    """A Postgres URL whose silver and gold schemas are this test's own throwaways.
+@dataclass(frozen=True)
+class PostgresTestDatabase:
+    """The server under test and the schemas one test may use on it."""
 
-    ``settings.silver_schema`` and ``settings.gold_schema`` are patched, so
-    ``get_engine()`` and every build target derived from settings land in
-    schemas no other test shares — tests stay isolated and can run in parallel
-    against one database. Silver and gold share the server here; in real use
-    gold has one of its own, which the code only ever sees as a second URL.
+    url: str
+    silver_schema: str
+    gold_schema: str
+
+
+@pytest.fixture
+def pg_database() -> Iterator[PostgresTestDatabase]:
+    """A scratch Postgres with silver and gold schemas of this test's own.
+
+    No other test shares the schemas, so tests stay isolated and can run in
+    parallel against one database; they are dropped afterwards. Silver and gold
+    share the server here; in real use gold has one of its own, which the code
+    only ever sees as a second URL.
     """
     url = postgres_test_url()
     if url is None:  # pragma: no cover - guarded by requires_postgres
         pytest.skip(f"{POSTGRES_URL_ENV} is not set")
     schema = f"t{uuid.uuid4().hex[:10]}"
-    monkeypatch.setattr(settings, "silver_schema", schema)
-    monkeypatch.setattr(settings, "database_url", url)
-    monkeypatch.setattr(settings, "gold_schema", f"{schema}_gold")
-    monkeypatch.setattr(settings, "gold_database_url", url)
     try:
-        yield url
+        yield PostgresTestDatabase(url, silver_schema=schema, gold_schema=f"{schema}_gold")
     finally:
         drop_test_schemas(url, schema)

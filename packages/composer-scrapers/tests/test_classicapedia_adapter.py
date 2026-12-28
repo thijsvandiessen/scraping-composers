@@ -21,6 +21,7 @@ from composer_scrapers.classicapedia import (
 from composer_scrapers.classicapedia.fetch import IndexEntry, PageRef
 from composer_scrapers.classicapedia.people import Relation
 from composer_scrapers.classicapedia.resolve import WikidataItem
+from composer_scrapers.testing import TEST_OPTIONS
 
 Doc = EntityDocument | WorkMentionDocument
 
@@ -170,7 +171,7 @@ def documents(monkeypatch: pytest.MonkeyPatch) -> list[Doc]:
     )
     monkeypatch.setattr(f"{module}.search_people", lambda session, name: SEARCHES.get(name, []))
     monkeypatch.setattr(f"{module}.wikidata_items", lambda session, qids: {q: ITEMS[q] for q in qids})
-    return list(ClassicapediaAdapter().fetch())
+    return list(ClassicapediaAdapter(TEST_OPTIONS).fetch())
 
 
 def _entity(docs: list[Doc], doc_id: str) -> EntityDocument:
@@ -409,4 +410,4 @@ def test_an_empty_site_fails_the_run(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(f"{module}.fetch_sitemap", lambda session: "")
     monkeypatch.setattr(f"{module}.fetch_index", lambda session: "window.INDICE=[]")
     with pytest.raises(RuntimeError, match="no biographies"):
-        list(ClassicapediaAdapter().fetch())
+        list(ClassicapediaAdapter(TEST_OPTIONS).fetch())

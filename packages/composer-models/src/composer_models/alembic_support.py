@@ -10,7 +10,6 @@ from __future__ import annotations
 from pathlib import Path
 from typing import TYPE_CHECKING
 
-from composer_config import settings
 from sqlalchemy import Engine
 
 if TYPE_CHECKING:
@@ -19,7 +18,7 @@ if TYPE_CHECKING:
 MIGRATIONS_DIR = Path(__file__).parent / "migrations"
 
 
-def alembic_config(url: str | None = None) -> Config:
+def _tree_config() -> Config:
     """An Alembic config pointing at the packaged migration tree.
 
     The tree ships inside the package rather than at the repo root, so a
@@ -29,7 +28,18 @@ def alembic_config(url: str | None = None) -> Config:
 
     config = Config()
     config.set_main_option("script_location", str(MIGRATIONS_DIR))
-    config.set_main_option("sqlalchemy.url", url or settings.database_url)
+    return config
+
+
+def alembic_config(url: str, schema: str) -> Config:
+    """The packaged migration tree, aimed at ``schema`` of the database at ``url``.
+
+    Passed as attributes, which ``migrations/env.py`` reads: a main option would
+    have ``%`` in a URL-encoded password interpolated.
+    """
+    config = _tree_config()
+    config.attributes["database_url"] = url
+    config.attributes["schema"] = schema
     return config
 
 
@@ -44,6 +54,6 @@ def stamp_head(engine: Engine) -> None:
     from alembic.runtime.migration import MigrationContext
     from alembic.script import ScriptDirectory
 
-    script = ScriptDirectory.from_config(alembic_config())
+    script = ScriptDirectory.from_config(_tree_config())
     with engine.begin() as connection:
         MigrationContext.configure(connection).stamp(script, "head")

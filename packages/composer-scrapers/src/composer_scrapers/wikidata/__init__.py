@@ -14,6 +14,8 @@ ensembles are folded onto. ``catalogue`` a sixth: works with a catalogue
 number, carrying their MusicBrainz ids, ISWCs and parent works for the
 warehouse's work identity. ``instrumentation`` a seventh: works with a stated
 instrumentation (P870), as instrumentation claims and parts with their counts.
+``performers`` an eighth: the musicians sharing a name with a performer the
+concert and recording sources credit.
 """
 
 from __future__ import annotations
@@ -30,6 +32,7 @@ from .ensembles import WikidataEnsemblesAdapter
 from .genres import WikidataGenresAdapter
 from .instrumentation import WikidataInstrumentationAdapter
 from .parse import BASE_URL, records_from_rows
+from .performers import WikidataPerformersAdapter
 from .places import WikidataPlacesAdapter
 from .query import (
     PAGE_SIZE,
@@ -51,6 +54,7 @@ __all__ = [
     "WikidataEnsemblesAdapter",
     "WikidataGenresAdapter",
     "WikidataInstrumentationAdapter",
+    "WikidataPerformersAdapter",
     "WikidataPlacesAdapter",
     "WikidataWorksAdapter",
 ]
