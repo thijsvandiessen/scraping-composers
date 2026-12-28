@@ -30,6 +30,7 @@ from .records import SourceRecord, SourceWorkMention
 from .baerenreiter import BaerenreiterAdapter
 from .berlinphil import BerlinPhilAdapter
 from .boosey import BooseyAdapter
+from .carnegiehall import CarnegieHallAdapter
 from .classicalmusiconline import ClassicalMusicOnlineAdapter
 from .classicapedia import ClassicapediaAdapter
 from .classicfm import ClassicFmAdapter
@@ -94,6 +95,7 @@ REGISTRY: dict[str, SourceAdapter] = {
     "nyphil": NyPhilAdapter(),
     "berlinphil": BerlinPhilAdapter(),
     "rco": RcoAdapter(),
+    "carnegiehall": CarnegieHallAdapter(),
     "openopus": OpenOpusAdapter(),
     "classicalmusiconline": ClassicalMusicOnlineAdapter(),
     "classicapedia": ClassicapediaAdapter(),

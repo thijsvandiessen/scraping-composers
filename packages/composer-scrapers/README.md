@@ -32,6 +32,7 @@ everything after that (bucket, ingest, matching) is shared.
 | `nyphil` | New York Philharmonic performance history (Kaggle dataset) | static | |
 | `berlinphil` | Berliner Philharmoniker Digital Concert Hall archive | static | |
 | `wienerphil` | Vienna Philharmonic concert archive | static | |
+| `carnegiehall` | Carnegie Hall performance history: concerts and recitals since 1891 | yearly | one CC0 download (about 30 seconds); without the concerts `nyphil`, `wienerphil` and `concertgebouw_archive` already hold; [carnegiehall](docs/carnegiehall.md) |
 | `laphil` | Los Angeles Philharmonic concert programmes | yearly | a walk over the event and person pages, seeded from the home page: robots.txt disallows the files `sitemap.xml` indexes |
 | `roh` | Royal Opera House Collections performance database | static | [roh](docs/roh.md) |
 | `decca` | Decca Classics recorded catalogue | yearly | reads Universal Music's GraphQL API (shared with `dg`, in `universal/`); [dg](docs/dg.md) |
@@ -239,6 +240,7 @@ Most sources are tested in three layers, one file each:
 | `baerenreiter` | `test_baerenreiter.py`, `test_baerenreiter_instrumentation.py` | ✓ | ✓ |
 | `berlinphil` | ✓ | — | ✓ |
 | `boosey` | ✓ | ✓ | ✓ |
+| `carnegiehall` | ✓ (nodes built by `carnegiehall_release.py`) | ✓ | ✓ |
 | `classicalmusiconline` | `test_classicalmusiconline.py` covers all three | | |
 | `classicapedia` | ✓ | ✓ | ✓ |
 | `classicfm` | ✓ | ✓ | ✓ |
