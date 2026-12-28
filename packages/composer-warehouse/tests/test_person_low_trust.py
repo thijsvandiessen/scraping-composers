@@ -5,7 +5,7 @@ outvote, contradict or corroborate another source's."""
 import pytest
 from composer_schema import EntityDocument, SourceClaim
 from composer_warehouse.persons.corpus import LOW_TRUST_SOURCES, PersonRecord, load_records
-from composer_warehouse.persons.evaluation import MATCH, label_pair
+from composer_warehouse.persons.research.evaluation import MATCH, label_pair
 from composer_warehouse.testing import FakeSource, ingest_source, person
 from sqlalchemy.orm import Session
 

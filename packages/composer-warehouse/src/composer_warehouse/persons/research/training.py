@@ -28,10 +28,9 @@ from dataclasses import dataclass
 
 from sqlalchemy.orm import Session
 
-from .compare import SURNAME_ONLY, GivenLevel
-from .corpus import PersonRecord, build_corpus, candidate_pairs, load_records
-from .evaluation import MATCH, LabelledPair, build_labels, profiles, split
-from .fellegi_sunter import (
+from ..compare import SURNAME_ONLY, GivenLevel
+from ..corpus import PersonRecord, build_corpus, candidate_pairs, load_records
+from ..fellegi_sunter import (
     LabelledVector,
     LinkageModel,
     Pattern,
@@ -40,7 +39,8 @@ from .fellegi_sunter import (
     fit_supervised,
     observed_distribution,
 )
-from .match import GIVEN, Corpus, PersonScorer, comparison_levels, deciding_names, person_comparisons
+from ..match import GIVEN, Corpus, PersonScorer, comparison_levels, deciding_names, person_comparisons
+from .evaluation import MATCH, LabelledPair, build_labels, profiles, split
 
 log = logging.getLogger(__name__)
 

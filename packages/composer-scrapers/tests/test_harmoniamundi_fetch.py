@@ -15,6 +15,7 @@ from composer_scrapers.harmoniamundi.fetch import (
     fetch_urlset,
 )
 from composer_scrapers.harmoniamundi.urls import SITEMAP_INDEX_URL
+from composer_scrapers.testing import TEST_OPTIONS
 
 ALBUM_URL = "https://www.harmoniamundi.com/en/albums/bach-js-chaconnes/"
 
@@ -109,10 +110,10 @@ def test_the_client_follows_redirects() -> None:
     """A slug without its trailing slash answers 301, and `get_text` only raises on
     4xx and 5xx — so with redirects off the sweep would read an empty body as
     "not an album page" rather than as an error."""
-    with HarmoniaMundiAdapter().open_session() as session:
+    with HarmoniaMundiAdapter(TEST_OPTIONS).open_session() as session:
         assert session.client.follow_redirects is True
 
 
 def test_the_client_advertises_a_contact_address() -> None:
-    with HarmoniaMundiAdapter().open_session() as session:
+    with HarmoniaMundiAdapter(TEST_OPTIONS).open_session() as session:
         assert "test-contact@example.com" in session.client.headers["User-Agent"]

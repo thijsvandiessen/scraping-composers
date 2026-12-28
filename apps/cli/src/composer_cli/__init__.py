@@ -5,10 +5,8 @@ import logging
 import sys
 from typing import TYPE_CHECKING
 
-from composer_bronze.bucket import DEFAULT_BUCKET_PATH
 from composer_config import settings
 from composer_gold import (
-    DEFAULT_MIN_REFERRERS,
     DEFAULT_PERFORMER_LIMIT,
     DEFAULT_RULE1_CONFIG_PATH,
 )
@@ -31,6 +29,7 @@ from .ingest_cmds import (
 )
 from .person_cmds import (
     cmd_dedupe_persons,
+    cmd_performer_names,
     cmd_person_eval,
     cmd_person_review,
     cmd_person_train,
@@ -125,7 +124,7 @@ def _add_work_parsers(sub: _SubParsers) -> None:
 
 
 def _add_bucket_path_arg(parser: argparse.ArgumentParser) -> None:
-    parser.add_argument("--bucket-path", default=DEFAULT_BUCKET_PATH, help="root directory of the bucket")
+    parser.add_argument("--bucket-path", default=settings.bucket_path, help="root directory of the bucket")
 
 
 def _add_pipeline_parsers(sub: _SubParsers) -> None:
@@ -179,7 +178,7 @@ def _add_pipeline_parsers(sub: _SubParsers) -> None:
     p_promote.add_argument(
         "--min-referrers",
         type=int,
-        default=DEFAULT_MIN_REFERRERS,
+        default=settings.gold_min_referrers,
         help="rule 3: keep entities referenced by at least N distinct persons "
         "(default: $GOLD_MIN_REFERRERS or 1)",
     )
@@ -308,6 +307,15 @@ def _add_person_parsers(sub: _SubParsers) -> None:
     )
     p_dedupe.set_defaults(func=cmd_dedupe_persons)
 
+    p_names = sub.add_parser(
+        "performer-names",
+        help="write the names of the credited performers, for `fetch wikidata_performers` to look up",
+    )
+    p_names.add_argument(
+        "--out", default=settings.performer_names_path, help="where to write them (default %(default)s)"
+    )
+    p_names.set_defaults(func=cmd_performer_names)
+
     p_train = sub.add_parser(
         "person-train", help="refit the person linkage model from the warehouse (writes model.json)"
     )
@@ -316,7 +324,7 @@ def _add_person_parsers(sub: _SubParsers) -> None:
     p_train.set_defaults(func=cmd_person_train)
 
     p_eval = sub.add_parser(
-        "person-eval", help="precision/recall for the linkage model and the pre-#173 baseline"
+        "person-eval", help="precision/recall for the linkage model, with and without the dates"
     )
     p_eval.add_argument("dataset", help="path to the labelled evaluation set (.jsonl.gz)")
     p_eval.add_argument(
@@ -396,6 +404,7 @@ def main() -> None:
     parser = argparse.ArgumentParser(prog="composer-ingest", description="Ingest classical composer data")
     parser.add_argument(
         "--database-url",
+        default=settings.database_url,
         help="SQLAlchemy URL, sqlite or postgres (default: $DATABASE_URL or sqlite:///composers.db)",
     )
     parser.add_argument(

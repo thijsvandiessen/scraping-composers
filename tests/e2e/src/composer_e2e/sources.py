@@ -15,6 +15,8 @@ The dataset is small and every name in it is there to exercise one rule:
   dedupe pass has a real pair to link and promote has a duplicate to collapse.
 - Mahler conducts two concerts; Mutter solos on two concerts and two recordings;
   the Synthetic Philharmonic plays on all of them (performer/ensemble credits).
+  The concerts are in 1904 and Mutter is born in 1863, since a credit from
+  outside someone's lifetime goes to a namesake.
 - Guest, One-Off conducts once — below ``min_concert_appearances`` — and is
   dropped, until edition 2 brings a second concert and promotes them.
 - Nobody, Obscure and the Listed-Only Consort are listed but credited nowhere.
@@ -92,7 +94,7 @@ _Concert = tuple[str, str, str, str | None, list[tuple[str, str]]]
 _CONCERTS: list[_Concert] = [
     (
         "c1",
-        "2024-01-10",
+        "1904-01-10",
         "Gustav Mahler",
         "Anne-Sophie Mutter",
         [
@@ -102,7 +104,7 @@ _CONCERTS: list[_Concert] = [
     ),
     (
         "c2",
-        "2024-02-14",
+        "1904-02-14",
         "Gustav Mahler",
         "Anne-Sophie Mutter",
         [
@@ -112,7 +114,7 @@ _CONCERTS: list[_Concert] = [
     ),
     (
         "c3",
-        "2024-03-20",
+        "1904-03-20",
         "Guest, One-Off",
         None,
         [("Ludwig van Beethoven", "Symphony No. 5 in C minor, Op. 67")],
@@ -122,7 +124,7 @@ _CONCERTS: list[_Concert] = [
 _EDITION_2_CONCERTS: list[_Concert] = [
     (
         "c0",  # sorts first on purpose: see the module docstring
-        "2024-09-05",
+        "1904-09-05",
         "Guest, One-Off",
         None,
         [("Gustav Mahler", "Symphony No. 1 in D major")],
@@ -269,7 +271,7 @@ class SyntheticDecca(SourceAdapter):
         # dedupe pass needs to link these to the wikidata QID twins.
         yield self._artist("beethoven", "Ludwig van Beethoven", "composer", "1770-12-17", "1827-03-26")
         yield self._artist("mahler", "Gustav Mahler", "composer", "1860-07-07", "1911-05-18")
-        yield self._artist("mutter", "Anne-Sophie Mutter", "soloist", "1963-06-29", None)
+        yield self._artist("mutter", "Anne-Sophie Mutter", "soloist", "1863-06-29", None)
 
     def _artist(self, slug: str, name: str, profession: str, born: str, died: str | None) -> EntityDocument:
         claims = [SourceClaim("has_profession", "profession", profession), SourceClaim("born_on", value=born)]

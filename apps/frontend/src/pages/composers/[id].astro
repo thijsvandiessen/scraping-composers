@@ -1,5 +1,6 @@
 ---
 import ConnectionGraph from "../../components/ConnectionGraph.astro";
+import DecadeHistogram from "../../components/DecadeHistogram.astro";
 import FactValues from "../../components/FactValues.astro";
 import WorkListItem from "../../components/WorkListItem.astro";
 import Base from "../../layouts/Base.astro";
@@ -7,6 +8,7 @@ import { getComposer, getConnections, listComposerWorks } from "../../lib/api";
 import { layout } from "../../lib/graph";
 import { HIDDEN_PREDICATES, METRIC_PREDICATES, predicateLabel } from "../../lib/predicates";
 import type { Claim, ComposerWorksPage, Connections } from "../../lib/schemas";
+import { parseWorkListQuery, periodLabel, WORK_SORTS, workListUrl } from "../../lib/works";
 
 const { id } = Astro.params;
 const composer = id ? await getComposer(id) : null;
@@ -14,8 +16,10 @@ if (!composer) {
   return new Response("Composer not found", { status: 404 });
 }
 
-const rawWorksPage = Number(Astro.url.searchParams.get("page") ?? "1");
-const worksPage = Number.isInteger(rawWorksPage) && rawWorksPage >= 1 ? rawWorksPage : 1;
+const composerId = composer.id;
+const worksQuery = parseWorkListQuery(Astro.url);
+const { sort: worksSort, page: worksPage, fromYear, toYear } = worksQuery;
+const period = periodLabel(worksQuery);
 
 // Fetched side by side: the graph comes from Neo4j, and a slow or missing
 // graph shouldn't hold up the works list, nor take the page down with it.
@@ -23,7 +27,7 @@ let works: ComposerWorksPage | null = null;
 let worksError: string | null = null;
 let connections: Connections | null = null;
 const [worksResult, connectionsResult] = await Promise.allSettled([
-  listComposerWorks(composer.id, { page: worksPage }),
+  listComposerWorks(composer.id, { page: worksPage, sort: worksSort, fromYear, toYear }),
   getConnections(composer.id),
 ]);
 if (worksResult.status === "fulfilled") {
@@ -40,10 +44,7 @@ const graph = connections && connections.items.length > 0 ? layout(connections.i
 const worksTotalPages = works ? Math.max(1, Math.ceil(works.total / works.limit)) : 1;
 
 function worksPageUrl(target: number): string {
-  const params = new URLSearchParams();
-  if (target > 1) params.set("page", String(target));
-  const query = params.toString();
-  return query ? `/composers/${id}?${query}` : `/composers/${id}`;
+  return workListUrl(composerId, { ...worksQuery, page: target });
 }
 
 // Biographical facts up front, source-popularity counters apart at the bottom.
@@ -122,19 +123,46 @@ const metricGroups = groupByPredicate(metrics);
     </div>
   )}
 
-  {works && works.items.length === 0 && <p class="empty">No works recorded for this composer yet.</p>}
+  {works && (works.items.length > 0 || period) && (
+    <form class="search-form" method="get" action={`/composers/${composer.id}`}>
+      <select name="sort" aria-label="Sort works">
+        {WORK_SORTS.map((s) => (
+          <option value={s.value} selected={worksSort === s.value}>{s.label}</option>
+        ))}
+      </select>
+      <input type="number" name="from" min="1000" max="2999" placeholder="From year" aria-label="From year" value={fromYear} />
+      <input type="number" name="to" min="1000" max="2999" placeholder="To year" aria-label="To year" value={toYear} />
+      <button type="submit">Show</button>
+      {period && <a class="reset" href={workListUrl(composer.id, { sort: worksSort, page: 1 })}>All years</a>}
+    </form>
+  )}
+
+  {works && works.decades.length > 0 && (
+    <DecadeHistogram
+      decades={works.decades}
+      href={(years) => workListUrl(composer.id, { sort: worksSort, page: 1, ...years })}
+      fromYear={fromYear}
+      toYear={toYear}
+    />
+  )}
+
+  {works && works.items.length === 0 && (
+    <p class="empty">
+      {period ? `No concerts or albums of this composer's works (${period}).` : "No works recorded for this composer yet."}
+    </p>
+  )}
 
   {works && works.items.length > 0 && (
     <>
       <ul class="work-list">
-        {works.items.map((work) => <WorkListItem work={work} />)}
+        {works.items.map((work) => <WorkListItem work={work} axis={works.decades} />)}
       </ul>
       <nav class="pagination" aria-label="Works pagination">
         {worksPage > 1 && <a rel="prev" href={worksPageUrl(worksPage - 1)}>← Previous</a>}
         {worksPage < worksTotalPages && <a rel="next" href={worksPageUrl(worksPage + 1)}>Next →</a>}
         <span class="spacer" />
         <span class="summary">
-          page {worksPage} of {worksTotalPages} — {works.total} work{works.total === 1 ? "" : "s"}
+          page {worksPage} of {worksTotalPages} — {works.total} work{works.total === 1 ? "" : "s"}{period && `, ${period}`}
         </span>
       </nav>
     </>

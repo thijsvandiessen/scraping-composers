@@ -342,3 +342,37 @@ def test_an_external_id_with_hyphens_is_no_range() -> None:
     found: dict[tuple[uuid.UUID, str, uuid.UUID], str] = {}
     assert _range_links([holder, piece], found) == 0
     assert found == {}
+
+
+def test_a_title_listing_several_concertos_does_not_join_them(session: Session) -> None:
+    mozart = "Wolfgang Amadeus Mozart"
+    titles = (
+        "Kadenzen zu den Klavierkonzerten: KV 449, KV 450, KV 453",
+        "Piano Concerto No. 14, K. 449",
+        "Piano Concerto No. 15, K. 450",
+        "Piano Concerto No. 17, K. 453",
+        "Klavierkonzert KV 450",
+    )
+    ingest_source(
+        session,
+        FakeSource(tuple(mention(title, mozart, external_id=str(i)) for i, title in enumerate(titles))),
+    )
+    works = {m.external_id: m.work_id for m in session.scalars(select(RawWorkMention))}
+    assert len(set(works.values())) == 4
+    assert works["4"] == works["2"]
+
+
+def test_work_identity_is_read_from_the_payload_whoever_sent_it(session: Session) -> None:
+    raw = {"item": "http://www.wikidata.org/entity/Q42", "iswc": ["T-034.524.680-1"]}
+    ingest(session, "brand_new", perf_mention("w1", "Symphony in G minor", MOZART, raw))
+
+    stored = {tuple(row) for row in session.execute(select(WorkIdentifier.scheme, WorkIdentifier.value))}
+    assert {("wikidata", "Q42"), ("iswc", "T0345246801")} <= stored
+
+
+def test_another_sources_item_is_not_a_wikidata_id(session: Session) -> None:
+    """Bärenreiter's anthologies use the same key for a list entry's text."""
+    raw = {"item": "Mozart: Menuett, Q12"}
+    ingest(session, "baerenreiter", perf_mention("w1", "Menuett", MOZART, raw))
+
+    assert "wikidata" not in set(session.scalars(select(WorkIdentifier.scheme)))

@@ -13,6 +13,7 @@ import pytest
 from composer_schema import EntityDocument, WorkMentionDocument
 from composer_scrapers import REGISTRY
 from composer_scrapers.baerenreiter import BaerenreiterAdapter, skipped_digital_twins
+from composer_scrapers.testing import TEST_OPTIONS
 from test_baerenreiter import HIRE_WORK
 from test_baerenreiter_instrumentation import ORCHESTRA
 
@@ -69,7 +70,7 @@ def documents(monkeypatch: pytest.MonkeyPatch) -> list[EntityDocument | WorkMent
     monkeypatch.setattr("composer_scrapers.baerenreiter.fetch_sitemap", lambda client: "")
     monkeypatch.setattr("composer_scrapers.baerenreiter.product_ids", lambda xml: list(by_id))
     monkeypatch.setattr("composer_scrapers.baerenreiter.iter_products", iter_products)
-    docs = list(BaerenreiterAdapter().fetch())
+    docs = list(BaerenreiterAdapter(TEST_OPTIONS).fetch())
     assert "BA09001D" not in requested, "a digital twin must not even be fetched"
     return docs
 

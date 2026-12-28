@@ -3,6 +3,7 @@
 from pathlib import Path
 from typing import Any
 
+from composer_build import build_target
 from composer_gold import promote
 from composer_graph.rows import (
     RelGroup,
@@ -140,7 +141,7 @@ def test_works_carry_identifiers_and_link_to_their_parent(session: Session, tmp_
         ),
     )
     link_works(session)
-    promote(session, f"sqlite:///{tmp_path / 'gold.db'}")
+    promote(session, build_target(f"sqlite:///{tmp_path / 'gold.db'}", "gold"))
     with init_db(create_engine(f"sqlite:///{tmp_path / 'gold.db'}"))() as gold:
         works = {row["title"]: row for row in work_nodes(gold)}
         edges = _named(gold, list(work_links(gold, Skipped())))
@@ -182,7 +183,7 @@ def test_an_ensemble_carries_its_type_qid_and_home_city(session: Session, tmp_pa
     ingest_source(session, wikidata)
     ingest_source(session, berlinphil)
     derive_concerts(session)
-    promote(session, f"sqlite:///{tmp_path / 'gold.db'}")
+    promote(session, build_target(f"sqlite:///{tmp_path / 'gold.db'}", "gold"))
     gold = init_db(create_engine(f"sqlite:///{tmp_path / 'gold.db'}"))()
 
     nodes = {row["label"]: (label, row) for label, row in entity_nodes(gold)}

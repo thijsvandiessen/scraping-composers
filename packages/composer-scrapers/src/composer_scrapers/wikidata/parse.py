@@ -3,8 +3,9 @@
 Birth/death dates are stored at the precision Wikidata records for them (see
 ``_format_time``): a year-only fact lands as ``1756``, not the padded
 ``1756-01-01``, so the stored string never overstates how precisely the date is
-known. Items (or claim objects) the label service cannot name come back as their
-bare QID ("Q12345") and are skipped, since a QID is not a name to dedup on.
+known, and a date known only to the decade or century is left out. Items (or
+claim objects) the label service cannot name come back as their bare QID
+("Q12345") and are skipped, since a QID is not a name to dedup on.
 See LABEL_LANGUAGES in ``query`` for which labels count as a name.
 """
 
@@ -91,14 +92,19 @@ _BARE_QID = BARE_QID
 # month and day. The time component is split off before this matches.
 _TIME = re.compile(r"(-?)(\d+)-(\d{2})-(\d{2})")
 
+# Wikidata's code for "known to the year"; lower codes are vaguer (8 decade, 7 century).
+_YEAR_PRECISION = 9
 
-def format_time(value: str, precision: str | None) -> str:
+
+def format_time(value: str, precision: str | None) -> str | None:
     """Truncate a Wikidata time literal to the granularity its ``precision``
-    warrants: day (11) keeps YYYY-MM-DD, month (10) keeps YYYY-MM, year (9) or
-    coarser keeps just the year. Wikidata pads unknown components to 01, so
-    without this a year-only date masquerades as 1 January. Precision below
-    year (decade/century/...) is still rendered as the year and remains a
-    coarse approximation; modeling those as ranges is left to downstream.
+    warrants: day (11) keeps YYYY-MM-DD, month (10) keeps YYYY-MM, year (9)
+    keeps just the year. Wikidata pads unknown components to 01, so without
+    this a year-only date masquerades as 1 January.
+
+    Anything vaguer than a year (decade, century, millennium) gives None:
+    Wikidata writes "20th century" as 2000, and a bare year cannot say that it
+    stands for a hundred of them, so it would be read as a birth in 2000.
 
     Non-time values (e.g. an "unknown value" node that slips through) and a
     missing/garbled precision are passed through / treated as full-precision
@@ -112,6 +118,8 @@ def format_time(value: str, precision: str | None) -> str:
         prec = int(precision) if precision is not None else 11
     except ValueError:
         prec = 11
+    if prec < _YEAR_PRECISION:
+        return None
     if prec >= 11:
         body = f"{year}-{month}-{day}"
     elif prec == 10:
@@ -165,6 +173,19 @@ def _relation(row: dict[str, Any]) -> tuple[str, str, str] | None:
     return predicate, other.rsplit("/", 1)[-1], other_label
 
 
+def _field_value(row: dict[str, Any], var: str, kind: str | None) -> str | None:
+    """The row's value for one of ``FIELDS``, or None if it has none to store:
+    unbound, a date vaguer than a year, or an object without a label."""
+    value = literal(row, var)
+    if value is None:
+        return None
+    if kind == _DATE:
+        return format_time(value, literal(row, f"{var}Precision"))
+    if kind is not None and BARE_QID.match(value):
+        return None
+    return value
+
+
 def _fold_rows(rows: list[dict[str, Any]]) -> dict[str, dict[str, Any]]:
     """Group result rows by QID, collecting each field's values into a set."""
     items: dict[str, dict[str, Any]] = {}
@@ -190,13 +211,9 @@ def _fold_rows(rows: list[dict[str, Any]]) -> dict[str, dict[str, Any]]:
                 continue  # unbound, or the object has no label
             item["items"].setdefault(var, set()).add((obj.rsplit("/", 1)[-1], item_label))
         for var, _, kind in FIELDS:
-            value = literal(row, var)
+            value = _field_value(row, var, kind)
             if value is None:
                 continue
-            if kind == _DATE:
-                value = format_time(value, literal(row, f"{var}Precision"))
-            elif kind is not None and BARE_QID.match(value):
-                continue  # claim object has no label
             item["values"].setdefault(var, set()).add(value)
             if kind in _PINNED_KINDS and (pin := literal(row, var.removesuffix("Label"))) is not None:
                 item["pins"].setdefault((var, value), set()).add(pin.rsplit("/", 1)[-1])

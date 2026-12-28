@@ -17,6 +17,9 @@ import httpx
 import pytest
 from composer_http import DeadlineTransport, SourceSession, get_text, new_client
 
+#: The contact email the tests advertise.
+CONTACT = "test-contact@example.com"
+
 #: Gap between trickled bytes; each read waits this long, never the timeout.
 GAP_S = 0.3
 #: The total deadline under test.
@@ -81,7 +84,7 @@ def _elapsed(call: Callable[[], object]) -> tuple[float, BaseException]:
 
 
 def test_a_trickled_body_fails_at_the_total_deadline(trickle: _Server) -> None:
-    with new_client(timeout=TOTAL_S) as client:
+    with new_client(CONTACT, timeout=TOTAL_S) as client:
         elapsed, exc = _elapsed(lambda: client.get(f"{trickle.url}/body"))
     assert isinstance(exc, httpx.ReadTimeout)
     assert "total deadline of 1s" in str(exc)
@@ -91,7 +94,7 @@ def test_a_trickled_body_fails_at_the_total_deadline(trickle: _Server) -> None:
 def test_trickled_headers_fail_at_the_total_deadline(trickle: _Server) -> None:
     """The status line and headers arrive inside one httpcore call, so a
     deadline checked between body chunks would never see this one."""
-    with new_client(timeout=TOTAL_S) as client:
+    with new_client(CONTACT, timeout=TOTAL_S) as client:
         elapsed, exc = _elapsed(lambda: client.get(f"{trickle.url}/headers"))
     assert isinstance(exc, httpx.ReadTimeout)
     assert TOTAL_S <= elapsed < TOTAL_S + SLACK_S
@@ -103,7 +106,10 @@ def test_a_streamed_body_fails_at_the_total_deadline(trickle: _Server) -> None:
     received: list[bytes] = []
 
     def stream() -> None:
-        with new_client(timeout=TOTAL_S) as client, client.stream("GET", f"{trickle.url}/body") as resp:
+        with (
+            new_client(CONTACT, timeout=TOTAL_S) as client,
+            client.stream("GET", f"{trickle.url}/body") as resp,
+        ):
             received.extend(resp.iter_raw())
 
     elapsed, _ = _elapsed(stream)
@@ -114,7 +120,7 @@ def test_a_streamed_body_fails_at_the_total_deadline(trickle: _Server) -> None:
 def test_each_request_gets_a_fresh_deadline(trickle: _Server) -> None:
     """The deadline is per request, not per client: a reused client that
     timed out once still answers the next request."""
-    with new_client(timeout=TOTAL_S) as client:
+    with new_client(CONTACT, timeout=TOTAL_S) as client:
         _elapsed(lambda: client.get(f"{trickle.url}/body"))
         assert client.get(f"{trickle.url}/fast").text == "ok"
 
@@ -122,14 +128,14 @@ def test_each_request_gets_a_fresh_deadline(trickle: _Server) -> None:
 def test_a_missed_deadline_is_retried(trickle: _Server, monkeypatch: pytest.MonkeyPatch) -> None:
     # skip the backoff without stubbing time.sleep itself, which the server sleeps on too
     monkeypatch.setattr("composer_http.time", SimpleNamespace(sleep=lambda _: None))
-    with new_client(timeout=TOTAL_S) as client:
+    with new_client(CONTACT, timeout=TOTAL_S) as client:
         elapsed, _ = _elapsed(lambda: get_text(client, f"{trickle.url}/body", label="trickle", retries=2))
     assert trickle.hits == ["/body", "/body"]
     assert 2 * TOTAL_S <= elapsed < 2 * (TOTAL_S + SLACK_S)
 
 
 def test_a_session_survives_a_missed_deadline(trickle: _Server) -> None:
-    with SourceSession("test", new_client(timeout=TOTAL_S), delay_s=0.0) as session:
+    with SourceSession("test", new_client(CONTACT, timeout=TOTAL_S), delay_s=0.0) as session:
         with pytest.raises(httpx.ReadTimeout):
             session.get_text(f"{trickle.url}/body", label="trickle", retries=1)
         assert session.requests == 1

@@ -19,7 +19,7 @@ export type ConnectionRank = "affinity" | "weight";
 /** Graph defaults. Kept here rather than in the page so the API and the
  * drawing agree on how many nodes a picture is allowed to carry. */
 export const GRAPH_LIMIT = 24;
-export type WorkSort = "label" | "mentions";
+export type WorkSort = "label" | "mentions" | "concerts" | "recordings";
 
 export class ApiError extends Error {
   constructor(
@@ -95,12 +95,14 @@ export async function getComposer(id: string): Promise<ComposerDetail | null> {
 
 export function listComposerWorks(
   composerId: string,
-  opts: { page?: number; sort?: WorkSort } = {},
+  opts: { page?: number; sort?: WorkSort; fromYear?: number; toYear?: number } = {},
 ): Promise<ComposerWorksPage> {
   const params = new URLSearchParams();
   params.set("page", String(opts.page ?? 1));
   params.set("limit", String(PAGE_SIZE));
   if (opts.sort) params.set("sort", opts.sort);
+  if (opts.fromYear) params.set("from_year", String(opts.fromYear));
+  if (opts.toYear) params.set("to_year", String(opts.toYear));
   return apiFetch(
     `/v1/composers/${encodeURIComponent(composerId)}/works?${params.toString()}`,
     ComposerWorksPageSchema,

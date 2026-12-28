@@ -6,7 +6,7 @@ Split out of test_ingest.py to keep each module to one concern.
 import json
 from datetime import UTC, datetime
 
-from composer_models import Claim, Entity, EntityRecord
+from composer_models import Claim, Entity, EntityRecord, RejectedClaim
 from composer_schema import EntityDocument, SourceClaim
 from composer_warehouse.testing import FakeSource, ingest_source, person
 from sqlalchemy import select
@@ -181,3 +181,42 @@ def test_last_edited_at_unchanged_on_reingest_with_same_claims(session: Session)
 
     # no new claims were added, so last_edited_at should not advance
     assert entity.last_edited_at == edited_after_first
+
+
+def test_a_record_repeated_within_one_batch_is_updated(session: Session) -> None:
+    """New rows are written a batch at a time, so a repeat can arrive before the
+    first sighting has a row id. Both runs' claims must point at the one record."""
+    first = _named_doc("Old Name", 1)
+    second = EntityDocument(
+        id=first.id,
+        url=first.url,
+        source_name=first.source_name,
+        ingested_at=_INGESTED_AT,
+        name="New Name",
+        raw={"version": 2},
+        claims=(SourceClaim("born_in", "place", "Salzburg"),),
+    )
+    run = ingest_source(session, FakeSource(records=(first, second)))
+
+    assert (run.records_seen, run.records_new) == (2, 1)
+    session.expire_all()
+    record = session.scalars(select(EntityRecord)).one()
+    assert record.name == "New Name"
+    assert json.loads(record.raw) == {"version": 2}
+    claims = session.scalars(select(Claim)).all()
+    assert {c.predicate for c in claims} == {"mentioned_in", "born_in"}
+    assert {c.record_id for c in claims} == {record.id}
+
+
+def test_a_new_records_claims_point_at_it(session: Session) -> None:
+    """Stored and refused claims alike get the id their record is given."""
+    refused = person("Haydn, Joseph", SourceClaim("born_on", value="9999-01-01"))
+    ingest_source(session, FakeSource(records=(MOZART, refused)))
+
+    names = {record.id: record.name for record in session.scalars(select(EntityRecord))}
+    by_record = {
+        c.value: names[c.record_id] for c in session.scalars(select(Claim)) if c.record_id and c.value
+    }
+    assert by_record["1756-01-27"] == "Mozart, Wolfgang Amadeus"
+    rejected = session.scalars(select(RejectedClaim)).one()
+    assert rejected.record_id is not None and names[rejected.record_id] == "Haydn, Joseph"

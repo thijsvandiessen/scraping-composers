@@ -36,7 +36,7 @@ from composer_models.db import get_engine
 from sqlalchemy import URL, Connection, Engine, text
 from sqlalchemy.exc import OperationalError
 
-from .build import BuildManifest
+from .manifest import BuildManifest
 
 log = logging.getLogger(__name__)
 
@@ -209,7 +209,7 @@ class PostgresSchemaTarget:
     # -- internals ---------------------------------------------------------
 
     def _admin_engine(self) -> Engine:
-        """An engine that is *not* pinned to the silver schema.
+        """An engine that is *not* pinned to the live schema.
 
         Its statements are all schema-qualified, so it never depends on a
         schema existing — which is what lets it create the first one.

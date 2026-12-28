@@ -14,12 +14,12 @@ from typing import Any
 import pytest
 from composer_api import create_app
 from composer_api.crud.common import deep_link
-from composer_gold import gold_engine, promote
+from composer_gold import promote
 from composer_graph import load_graph, snapshot_connections
 from composer_graph.testing import exclusive_neo4j
 from composer_models import ConnectionEdge, EntityConnections
 from composer_models.db import init_db
-from composer_models.testing import pg_url as pg_url
+from composer_models.testing import pg_database as pg_database
 from composer_models.testing import requires_postgres
 from composer_schema import EntityDocument, SourceAdapter, SourceClaim, WorkMentionDocument
 from composer_warehouse.concerts import derive_concerts
@@ -27,6 +27,7 @@ from composer_warehouse.recordings import derive_recordings
 from composer_warehouse.testing import FakeSource, ingest_source, mention, perf_mention
 from composer_warehouse.works.links import link_works
 from fastapi.testclient import TestClient
+from gold_database import GoldDatabase, postgres_gold, sqlite_gold  # pyright: ignore[reportImplicitRelativeImport]
 from neo4j import Driver, GraphDatabase
 from sqlalchemy import Engine, create_engine
 from sqlalchemy.orm import Session, sessionmaker
@@ -121,31 +122,30 @@ def client() -> Iterator[TestClient]:
 
 
 @pytest.fixture(params=["sqlite", pytest.param("postgres", marks=requires_postgres)])
-def gold_url(request: pytest.FixtureRequest, tmp_path: Path) -> str:
+def gold_database(request: pytest.FixtureRequest, tmp_path: Path) -> GoldDatabase:
     """Where the gold fixtures promote to: a SQLite file, or Postgres."""
     if request.param == "sqlite":
-        return f"sqlite:///{tmp_path / 'gold.db'}"
-    # pg_url gives this test its own gold schema on the test server.
-    return request.getfixturevalue("pg_url")
+        return sqlite_gold(tmp_path)
+    return postgres_gold(request)
 
 
 PromoteGold = Callable[[Session], sessionmaker[Session]]
 
 
 @pytest.fixture
-def promote_gold(gold_url: str) -> Iterator[PromoteGold]:
-    """Promote a silver session into ``gold_url``; a factory reading the result
+def promote_gold(gold_database: GoldDatabase) -> Iterator[PromoteGold]:
+    """Promote a silver session into ``gold_database``; a factory reading the result
     the way ``gold_app`` does."""
     engines: list[Engine] = []
 
     def _promote(silver: Session) -> sessionmaker[Session]:
-        promote(silver, gold_url)
-        engines.append(engine := gold_engine(gold_url))
+        promote(silver, gold_database.target())
+        engines.append(engine := gold_database.engine())
         return init_db(engine)
 
     yield _promote
     for engine in engines:
-        engine.dispose()  # before pg_url drops the schema under them
+        engine.dispose()  # before pg_database drops the schema under them
 
 
 @pytest.fixture
@@ -326,6 +326,7 @@ def composers_client() -> Iterator[TestClient]:
         ingest_source(s, concerts)
         ingest_source(s, catalogue)
         derive_concerts(s)
+        s.commit()
     yield TestClient(create_app("test-silver-composers", lambda: factory))
 
 
@@ -750,6 +751,7 @@ def test_gold_work_carries_identifiers_links_and_derived_works(promote_gold: Pro
             ),
         )
         link_works(s)
+        s.commit()
         gold_factory = promote_gold(s)
     gold = TestClient(create_app("test-gold", lambda: gold_factory))
 
@@ -850,6 +852,7 @@ def _concerts_gold(promote_gold: PromoteGold) -> sessionmaker[Session]:
     with factory() as s:
         ingest_source(s, berlinphil)
         derive_concerts(s)
+        s.commit()
         return promote_gold(s)
 
 
@@ -976,6 +979,7 @@ def composer_works_client(promote_gold: PromoteGold) -> Iterator[TestClient]:
         ingest_source(s, imslp)
         ingest_source(s, catalogue)
         derive_concerts(s)
+        s.commit()
         gold_factory = promote_gold(s)
     yield TestClient(create_app("test-gold-composer-works", lambda: gold_factory))
 
@@ -1008,6 +1012,130 @@ def test_composer_works_includes_concert_and_catalogue_proof(composer_works_clie
     assert don_juan["proof"][0]["source_url"] == "https://catalogue.example/work/1"
     work = composer_works_client.get(f"/v1/works/{don_juan['id']}").json()
     assert work["proof"][0]["source_url"] == "https://catalogue.example/work/1"
+
+
+@pytest.fixture
+def played_works_client(promote_gold: PromoteGold) -> Iterator[TestClient]:
+    """Gold client over one composer whose works are performed and recorded unevenly."""
+    engine = create_engine(
+        "sqlite://",
+        connect_args={"check_same_thread": False},
+        poolclass=StaticPool,
+    )
+    factory = init_db(engine)
+
+    def played(key: str, date: str, title: str) -> WorkMentionDocument:
+        raw: dict[str, object] = {
+            "concert_id": key,
+            "date": date,
+            "season": "1984/85",
+            "url": f"https://dch.example/{key}",
+            "conductors": ["Karajan, Herbert von"],
+        }
+        return perf_mention(f"perf:{key}-{title}", title, "Richard Strauss", raw)
+
+    berlinphil = FakeSource(
+        records=(
+            played("1", "1985-03-01", "Don Juan, Op. 20"),
+            played("2", "1986-03-01", "DON JUAN, OP. 20"),
+            played("3", "1987-03-01", "Tondichtung Don Juan op. 20"),
+            played("1", "1985-03-01", "Macbeth, Op. 23"),
+            _person("Richard Strauss", SourceClaim("has_profession", "profession", "composer")),
+        ),
+        name="berlinphil",
+        base_url="https://bp.example",
+    )
+    dg = FakeSource(
+        records=(
+            perf_mention("r:a1#w0", "Macbeth, Op. 23", "Richard Strauss", _recording_raw("a1", "Macbeth")),
+            perf_mention("r:a2#w0", "Macbeth, Op. 23", "Richard Strauss", _recording_raw("a2", "Macbeth")),
+            perf_mention("r:a2#w1", "Don Juan, Op. 20", "Richard Strauss", _recording_raw("a2", "Macbeth")),
+        ),
+        name="dg",
+        base_url="https://dg.example",
+    )
+    catalogue = FakeSource(
+        records=(mention("Aus Italien, Op. 16", "Richard Strauss", external_id="c:1"),),
+        name="catalogue",
+        base_url="https://catalogue.example",
+    )
+    with factory() as s:
+        for source in (berlinphil, dg, catalogue):
+            ingest_source(s, source)
+        derive_concerts(s)
+        derive_recordings(s)
+        s.commit()
+        gold_factory = promote_gold(s)
+    yield TestClient(create_app("test-gold-played-works", lambda: gold_factory))
+
+
+@pytest.mark.parametrize(
+    ("sort", "order"),
+    [
+        ("concerts", ["Don Juan, Op. 20", "Macbeth, Op. 23", "Aus Italien, Op. 16"]),
+        ("recordings", ["Macbeth, Op. 23", "Don Juan, Op. 20", "Aus Italien, Op. 16"]),
+        ("label", ["Aus Italien, Op. 16", "Don Juan, Op. 20", "Macbeth, Op. 23"]),
+    ],
+)
+def test_composer_works_sorted_by_popularity(
+    played_works_client: TestClient, sort: str, order: list[str]
+) -> None:
+    composer_id = _person_id(played_works_client, "Richard Strauss")
+    url = f"/v1/composers/{composer_id}/works?sort={sort}"
+    data = played_works_client.get(url).json()
+    assert [w["canonical_title"] for w in data["items"]] == order
+    paged = [played_works_client.get(f"{url}&limit=1&page={p}").json()["items"][0] for p in (1, 2, 3)]
+    assert paged == data["items"]
+
+
+def test_composer_works_combine_what_each_source_holds(played_works_client: TestClient) -> None:
+    composer_id = _person_id(played_works_client, "Richard Strauss")
+    items = played_works_client.get(f"/v1/composers/{composer_id}/works?sort=concerts").json()["items"]
+    don_juan, _macbeth, aus_italien = items
+    assert (don_juan["concert_count"], don_juan["recording_count"], don_juan["mention_count"]) == (3, 1, 4)
+    assert don_juan["last_performed"] == "1987-03-01"
+    assert don_juan["aliases"] == ["Tondichtung Don Juan op. 20"]  # capitals alone make no other title
+    assert don_juan["sources"] == [
+        {
+            "source": "berlinphil",
+            "source_url": "https://dch.example/3",
+            "mention_count": 3,
+            "concert_count": 3,
+            "recording_count": 0,
+        },
+        {
+            "source": "dg",
+            "source_url": "https://dg.example/a2",
+            "mention_count": 1,
+            "concert_count": 0,
+            "recording_count": 1,
+        },
+    ]
+    assert (aus_italien["concert_count"], aus_italien["last_performed"]) == (0, None)
+    assert [s["source"] for s in aus_italien["sources"]] == ["catalogue"]
+
+
+def test_composer_works_in_a_period(played_works_client: TestClient) -> None:
+    composer_id = _person_id(played_works_client, "Richard Strauss")
+    url = f"/v1/composers/{composer_id}/works?sort=concerts"
+
+    def counts(query: str) -> dict[str, tuple[int, int]]:
+        data = played_works_client.get(url + query).json()
+        assert data["total"] == len(data["items"])
+        assert data["decades"] == [{"start": 1980, "concert_count": 3}]  # the same in every period
+        return {w["canonical_title"]: (w["concert_count"], w["recording_count"]) for w in data["items"]}
+
+    don_juan, macbeth = "Don Juan, Op. 20", "Macbeth, Op. 23"
+    assert counts("&from_year=1986&to_year=1987") == {don_juan: (2, 0)}
+    assert counts("&to_year=1985") == {don_juan: (1, 0), macbeth: (1, 0)}  # both ends inclusive
+    assert counts("&from_year=2000") == {don_juan: (0, 1), macbeth: (0, 2)}  # by release date
+    assert counts("&from_year=1900&to_year=1950") == {}
+
+    first = played_works_client.get(url + "&to_year=1985").json()["items"][0]
+    assert first["last_performed"] == "1985-03-01"
+    assert first["decades"] == [{"start": 1980, "concert_count": 3}]  # all years, like the page's
+    assert [s["source"] for s in first["sources"]] == ["berlinphil"]
+    assert played_works_client.get(url + "&from_year=85").status_code == 422
 
 
 def test_composer_works_404_and_invalid_sort(composer_works_client: TestClient) -> None:
@@ -1057,6 +1185,7 @@ def recordings_client(promote_gold: PromoteGold) -> Iterator[TestClient]:
     with factory() as s:
         ingest_source(s, dg)
         derive_recordings(s)
+        s.commit()
         gold_factory = promote_gold(s)
     yield TestClient(create_app("test-gold-recordings", lambda: gold_factory))
 
@@ -1166,6 +1295,7 @@ def test_person_concerts_on_silver(tmp_path: Path) -> None:
     with factory() as s:
         ingest_source(s, berlinphil)
         derive_concerts(s)
+        s.commit()
     silver = TestClient(create_app("test-silver-concerts", lambda: factory))
 
     assert silver.get("/v1/concerts").json()["total"] == 1
@@ -1484,6 +1614,7 @@ def _promoted(promote_gold: PromoteGold, *records: Any) -> sessionmaker[Session]
     with factory() as s:
         ingest_source(s, FakeSource(records=records, name="berlinphil", base_url="https://bp.example"))
         derive_concerts(s)
+        s.commit()
         return promote_gold(s)
 
 

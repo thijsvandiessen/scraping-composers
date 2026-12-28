@@ -21,6 +21,7 @@ from contextlib import contextmanager
 from pathlib import Path
 from typing import Any
 
+from composer_build import build_target
 from composer_gold import promote
 from composer_models import (
     Claim,
@@ -274,9 +275,9 @@ def test_promoting_twice_gives_the_same_gold(spec: Spec) -> None:
     with tempfile.TemporaryDirectory() as tmp:
         root = Path(tmp)
         with _silver_session(spec, root) as silver:
-            promote(silver, f"sqlite:///{root / 'once.db'}")
-            promote(silver, f"sqlite:///{root / 'twice.db'}")
-            promote(silver, f"sqlite:///{root / 'twice.db'}")  # over an existing gold
+            promote(silver, build_target(f"sqlite:///{root / 'once.db'}", "gold"))
+            promote(silver, build_target(f"sqlite:///{root / 'twice.db'}", "gold"))
+            promote(silver, build_target(f"sqlite:///{root / 'twice.db'}", "gold"))  # over an existing gold
         with _gold(root / "once.db") as once, _gold(root / "twice.db") as twice:
             assert _snapshot(twice) == _snapshot(once)
             assert once.scalar(select(EntityConnections.entity_id)) is None  # promote empties the snapshot
@@ -290,7 +291,7 @@ def test_gold_holds_only_what_silver_holds(spec: Spec) -> None:
     with tempfile.TemporaryDirectory() as tmp:
         root = Path(tmp)
         with _silver_session(spec, root) as silver, _gold(root / "gold.db") as gold:
-            promote(silver, f"sqlite:///{root / 'gold.db'}")
+            promote(silver, build_target(f"sqlite:///{root / 'gold.db'}", "gold"))
             silver_entities = {e.id: e for e in silver.scalars(select(Entity))}
             canonical = {i: e.canonical_entity_id or i for i, e in silver_entities.items()}
 
@@ -314,7 +315,11 @@ def test_gold_holds_only_what_silver_holds(spec: Spec) -> None:
 
             # folded works are deleted from silver, so a gold work must still be there
             silver_works = {w.id: (w.composer_entity_id, w.title_key) for w in silver.scalars(select(Work))}
+            programmed: set[uuid.UUID] = set()  # works gold added for titles silver has in review
             for w in gold.scalars(select(Work)):
+                if w.id not in silver_works:
+                    programmed.add(w.id)
+                    continue
                 composer, title_key = silver_works[w.id]
                 assert w.title_key == title_key
                 assert w.composer_entity_id in (None, composer and canonical[composer])
@@ -332,7 +337,11 @@ def test_gold_holds_only_what_silver_holds(spec: Spec) -> None:
 
             silver_mentions = {m.id: m.work_id for m in silver.scalars(select(RawWorkMention))}
             for m in gold.scalars(select(RawWorkMention)):
-                assert silver_mentions[m.id] == m.work_id
+                if m.work_id in programmed:
+                    assert silver_mentions[m.id] is None
+                    assert m.match_status == "needs_review"
+                else:
+                    assert silver_mentions[m.id] == m.work_id
 
 
 @_settings
@@ -345,10 +354,10 @@ def test_concert_and_recording_ids_survive_derive_and_promote(spec: Spec) -> Non
         root = Path(tmp)
         with _silver_session(spec, root) as silver:
             derived = _event_ids(silver)
-            promote(silver, f"sqlite:///{root / 'first.db'}")
+            promote(silver, build_target(f"sqlite:///{root / 'first.db'}", "gold"))
             refresh_derived(silver)
             assert _event_ids(silver) == derived
-            promote(silver, f"sqlite:///{root / 'second.db'}")
+            promote(silver, build_target(f"sqlite:///{root / 'second.db'}", "gold"))
         with _gold(root / "first.db") as first, _gold(root / "second.db") as second:
             assert _event_ids(first) == derived
             assert _event_ids(second) == derived

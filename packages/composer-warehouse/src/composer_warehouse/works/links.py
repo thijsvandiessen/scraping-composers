@@ -35,7 +35,7 @@ import uuid
 from collections import Counter
 from dataclasses import dataclass
 
-from composer_models import RawWorkMention, Source, WorkIdentifier, WorkLink
+from composer_models import RawWorkMention, WorkIdentifier, WorkLink
 from composer_schema.catalogues import catalogue_members, is_catalogue_set
 from sqlalchemy import delete, select
 from sqlalchemy.orm import Session
@@ -43,8 +43,6 @@ from sqlalchemy.orm import Session
 from . import Candidate, load_candidates
 from .schemes import holds_sets
 from .sources import part_of
-
-WIKIDATA_PART_SOURCE = "wikidata_catalogue"
 
 
 @dataclass(frozen=True)
@@ -158,12 +156,12 @@ def _wikidata_links(session: Session) -> dict[tuple[uuid.UUID, str, uuid.UUID], 
     links: dict[tuple[uuid.UUID, str, uuid.UUID], str] = {}
     for work_id, raw in session.execute(
         select(RawWorkMention.work_id, RawWorkMention.raw)
-        .join(Source, Source.id == RawWorkMention.source_id)
-        .where(Source.name == WIKIDATA_PART_SOURCE, RawWorkMention.work_id.is_not(None))
+        # the text match only saves parsing payloads that cannot state a parent
+        .where(RawWorkMention.work_id.is_not(None), RawWorkMention.raw.contains('"part_of"'))
     ):
         if work_id is None:
             continue
-        for qid in part_of(WIKIDATA_PART_SOURCE, json.loads(raw)):
+        for qid in part_of(json.loads(raw)):
             targets = by_qid.get(qid, set()) - {work_id}
             if len(targets) == 1:
                 links[(work_id, "part_of", targets.pop())] = "wikidata"
@@ -171,7 +169,7 @@ def _wikidata_links(session: Session) -> dict[tuple[uuid.UUID, str, uuid.UUID], 
 
 
 def link_works(session: Session) -> LinkStats:
-    """Delete and rebuild ``work_links``; commits."""
+    """Delete and rebuild ``work_links``."""
     session.execute(delete(WorkLink))
     links, ambiguous = _catalogue_links(session)
     for key, method in _wikidata_links(session).items():
@@ -179,7 +177,7 @@ def link_works(session: Session) -> LinkStats:
 
     for (work_id, relation, target_id), method in sorted(links.items(), key=lambda item: str(item[0])):
         session.add(WorkLink(work_id=work_id, relation=relation, target_work_id=target_id, method=method))
-    session.commit()
+    session.flush()
 
     methods = Counter(links.values())
     return LinkStats(

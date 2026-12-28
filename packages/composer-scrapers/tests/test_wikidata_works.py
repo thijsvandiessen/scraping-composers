@@ -69,6 +69,14 @@ def test_the_premiere_date_keeps_its_recorded_precision() -> None:
     assert mention.raw["premiere"] == {"date": "1724", "place": None}
 
 
+def test_a_premiere_known_only_to_the_century_is_no_premiere_date() -> None:
+    vague = row("Q1", "Opera", NINTH, premiere="1800-01-01T00:00:00Z", premierePrecision="7")
+    assert _mentions_from_rows([vague], NOW) == []
+    exact = row("Q1", "Opera", NINTH, premiere="1850-03-01T00:00:00Z", premierePrecision="11")
+    (mention,) = _mentions_from_rows([vague, exact], NOW)
+    assert mention.raw["premiere_dates"] == ["1850-03-01"]
+
+
 def test_of_several_premiere_dates_the_earliest_wins() -> None:
     rows = [
         row("Q1", "Opera", NINTH, premiere="1850-03-01T00:00:00Z", premierePrecision="11"),

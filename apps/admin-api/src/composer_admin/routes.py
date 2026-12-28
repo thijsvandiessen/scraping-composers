@@ -2,12 +2,14 @@ import logging
 import threading
 from dataclasses import replace
 from datetime import datetime
+from pathlib import Path
 from typing import Annotated
 
 from composer_bronze.bucket import EXPLICITLY_LOADABLE_STATUSES, LocalBucket, Snapshot, SnapshotManifest
 from composer_bronze.scraper import Scraper, new_snapshot_id
+from composer_config import settings
 from composer_models import utcnow
-from composer_scrapers import REGISTRY, SourceAdapter, is_due
+from composer_scrapers import REGISTRY, FetchOptions, SourceAdapter, configured, is_due
 from composer_warehouse.ingestion import create_run
 from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Query, status
 
@@ -35,11 +37,19 @@ _PROCESS_LOCK = threading.Lock()
 admin = APIRouter(prefix="/admin/v1", dependencies=[Depends(require_admin_key)])
 
 
+def _fetch_options() -> FetchOptions:
+    return FetchOptions(
+        contact_email=settings.scraper_contact_email,
+        page_cache_path=Path(settings.page_cache_path) if settings.page_cache_enabled else None,
+        performer_names_path=Path(settings.performer_names_path),
+    )
+
+
 def _fetch_in_background(source_name: str, snapshot_id: str, max_pages: int | None) -> None:
     """Fetch a source to the bucket; status lives in the snapshot's manifest."""
     store = bucket()
     try:
-        adapter = REGISTRY[source_name]
+        adapter = configured(REGISTRY[source_name], _fetch_options())
         Scraper(adapter).fetch_to_bucket(store, max_pages=max_pages, run_id=snapshot_id)
     except Exception as exc:
         # Recorded as a failed manifest by fetch_to_bucket; log for the server console.

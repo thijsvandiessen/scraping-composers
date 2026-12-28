@@ -14,9 +14,15 @@ single hop to a cluster canonical and never a link in a chain.
 The pairwise pass is preceded by an anchor pass (:mod:`authority`, #205): a
 record whose names hit exactly one Wikidata item's label or alias is scored
 against that item first. One whose names hit several items is narrowed by its
-dates (an item from another lifetime is ruled out); if several still fit it is
+dates (an item from another lifetime is ruled out, and one whose birth and
+death years it shares is chosen) and by what it performed; if several still fit it is
 held back from every machine link, since picking one namesake would be a guess. The pairwise
 pass still runs over everything, for the records no item names.
+
+A record is linked to an item of exactly its name below the auto threshold too,
+when that item does what the record is credited with (conducts, or plays the same
+instrument) and was alive at every concert (:mod:`performing`). A link the model
+would make is queued for review instead when the credits rule the item out.
 
 Before clustering, :mod:`catalogues` adds the links the names alone cannot make: two
 compatible entities holding the same number in one composer's catalogue (the
@@ -53,11 +59,18 @@ from .cluster import Clustering, Edge, build_clusters
 from .constraints import Constraints, authorities_in_conflict, authority_constraints, corroborated
 from .corpus import PersonRecord, build_corpus, candidate_pairs, load_records
 from .extract import PersonName
-from .match import PersonScorer, classify, default_model
+from .match import REVIEW_THRESHOLD, PersonScorer, classify, default_model
+from .namesakes import namesake_pairs
+from .performing import CreditFit, Performing, load_performing
 
 log = logging.getLogger(__name__)
 
-COMMIT_BATCH = 1000
+FLUSH_BATCH = 1000
+
+CREDIT_SCORE = 0.99
+"""The score of a link made on what the record performed: a verdict, not a
+posterior. The weakest an auto-link can carry, so any the model is surer of is
+clustered first."""
 
 # Decisions a human made, which a re-run must never discard.
 HUMAN_STATUSES = ("accepted", "rejected")
@@ -89,6 +102,7 @@ class _DedupeState:
     session: Session
     scorer: PersonScorer
     decided: set[tuple[uuid.UUID, uuid.UUID]]
+    performing: Performing
     auto: int = 0
     review: int = 0
     catalogue: int = 0
@@ -103,19 +117,29 @@ class _DedupeState:
     anchored: set[tuple[uuid.UUID, uuid.UUID]] = field(default_factory=set[tuple[uuid.UUID, uuid.UUID]])
     anchor_linked: int = 0
     anchor_queued: int = 0
+    # links made on what the record performed (counted in auto too)
+    performed: int = 0
+    # pairs the model would link but the record's credits rule out (counted in review too)
+    ruled_out: int = 0
     # records whose names hit several Wikidata items: no machine link may stand
     held: frozenset[uuid.UUID] = frozenset()
+    # records whose dates or concerts confirm one of those items: no link to another may stand
+    chosen: dict[uuid.UUID, str] = field(default_factory=dict[uuid.UUID, str])
 
 
 def _record_decision(
-    state: _DedupeState, a: PersonRecord, b: PersonRecord, scored: tuple[float, str], *, anchor: bool = False
+    state: _DedupeState,
+    a: PersonRecord,
+    b: PersonRecord,
+    scored: tuple[float, str, str],
+    *,
+    anchor: bool = False,
 ) -> None:
-    value, method = scored
+    value, method, status = scored
     canonical, duplicate = _canonical_and_duplicate(a, b)
     key = (duplicate.entity_id, canonical.entity_id)
     if key in state.decided:
         return
-    status = classify(value, method)
     state.session.add(
         PersonMatch(
             entity_id=duplicate.entity_id,
@@ -141,18 +165,57 @@ def _record_decision(
         else:
             state.anchor_queued += 1
     state.pending += 1
-    if state.pending % COMMIT_BATCH == 0:
-        state.session.commit()
+    if state.pending % FLUSH_BATCH == 0:
+        state.session.flush()
 
 
-def _decide_pair(state: _DedupeState, a: PersonRecord, b: PersonRecord, *, anchor: bool = False) -> None:
-    """Score one pair and record the decision (link, queue for review, or skip)."""
+def _credit_link(fit: CreditFit, value: float, method: str) -> bool:
+    """Whether their credits settle a pair the model left below the auto threshold.
+
+    Only for exactly the same name and years that don't disagree. Concerts
+    within the item's lifetime are enough by themselves, however common the
+    name. Recordings alone are not, so there the model must at least think the
+    pair worth a review.
+    """
+    given, *years = method.split("+")
+    if given != "given:exact" or any(not year.endswith((":exact", ":close")) for year in years):
+        return False
+    return fit is CreditFit.DATED or (fit is CreditFit.PLAUSIBLE and value >= REVIEW_THRESHOLD)
+
+
+def _ruled_out(performing: Performing, a: PersonRecord, b: PersonRecord, method: str) -> bool:
+    """Whether one of the pair is a Wikidata item the other's credits rule out."""
+    if bool(a.wikidata_ids) == bool(b.wikidata_ids):
+        return False
+    record, item = (b, a) if a.wikidata_ids else (a, b)
+    return performing.rules_out(record, item, by_name="+" not in method)
+
+
+def _decide_pair(
+    state: _DedupeState,
+    a: PersonRecord,
+    b: PersonRecord,
+    *,
+    anchor: bool = False,
+) -> None:
+    """Score one pair and record the decision (link, queue for review, or skip).
+
+    What ``a`` performed counts towards the item ``b`` (anchor pairs only), and
+    what either performed against a link to an item it can't be (every pair).
+    """
     if (a.entity_id, b.entity_id) in state.decided or (b.entity_id, a.entity_id) in state.decided:
         return
     value, method = state.scorer.score(a.profile(), b.profile())
-    if classify(value, method) == "distinct":
+    status = classify(value, method)
+    if anchor and status != "auto_linked" and _credit_link(state.performing.fit(a, b), value, method):
+        value, method, status = CREDIT_SCORE, f"{state.performing.role(a)}+{method}", "auto_linked"
+        state.performed += 1
+    elif status == "auto_linked" and _ruled_out(state.performing, a, b, method):
+        status = "needs_review"
+        state.ruled_out += 1
+    if status == "distinct":
         return
-    _record_decision(state, a, b, (value, method), anchor=anchor)
+    _record_decision(state, a, b, (value, method, status), anchor=anchor)
 
 
 def _rows_affected(session: Session, statement: Delete | Update) -> int:
@@ -196,7 +259,7 @@ def reset_person_links(session: Session) -> tuple[int, int]:
         .where(Entity.kind == "person", Entity.canonical_entity_id.is_not(None), ~accepted.exists())
         .values(canonical_entity_id=None),
     )
-    session.commit()
+    session.flush()
     # The bulk statements bypassed the identity map; drop any stale Entity or
     # PersonMatch still loaded so a dedupe run in the same session sees the reset.
     session.expire_all()
@@ -232,13 +295,14 @@ def _cluster_canonical(members: frozenset[uuid.UUID], records: dict[uuid.UUID, P
 
 
 def _cluster_edges(session: Session) -> tuple[list[Edge], list[tuple[uuid.UUID, uuid.UUID]]]:
-    """The links to cluster, and the pairs a human said not to cluster together.
+    """The links to cluster, and the pairs that must not end up together.
 
     ``auto_linked`` is the model's verdict and ``accepted`` a human's; both are
     links. ``rejected`` is a human saying "not the same person", which becomes
     a cannot-link so the pair cannot be reunited by a transitive merge either.
-    The corpus carries no human rows at all today; the cannot-links that
-    actually bind come from :mod:`constraints`.
+    So does a performer split off from the person whose name they share
+    (:mod:`.namesakes`). The corpus carries no human rows at all today; the
+    other cannot-links that actually bind come from :mod:`constraints`.
     """
     links: list[Edge] = []
     barred: list[tuple[uuid.UUID, uuid.UUID]] = []
@@ -252,6 +316,7 @@ def _cluster_edges(session: Session) -> tuple[list[Edge], list[tuple[uuid.UUID, 
             barred.append((entity_id, canonical_id))
         else:
             links.append(Edge(a=entity_id, b=canonical_id, score=score))
+    barred.extend(namesake_pairs(session))
     return links, barred
 
 
@@ -300,7 +365,7 @@ def _link_shared_catalogues(state: _DedupeState, records: list[PersonRecord]) ->
             state.decided.add((duplicate.entity_id, canonical.entity_id))
             state.catalogued.add((duplicate.entity_id, canonical.entity_id))
         state.catalogue += 1
-    state.session.commit()
+    state.session.flush()
 
 
 def _rival_authorities(record: PersonRecord, partners: list[PersonRecord]) -> bool:
@@ -340,6 +405,21 @@ def _held_back(
     return _rival_authorities(record, others)
 
 
+def _namesake_links(
+    state: _DedupeState, entity_id: uuid.UUID, links: list[PersonMatch], by_id: dict[uuid.UUID, PersonRecord]
+) -> list[PersonMatch]:
+    """The links of ``entity_id`` to a Wikidata item other than the one confirmed for it."""
+    qid = state.chosen.get(entity_id)
+    if qid is None:
+        return []
+    found: list[PersonMatch] = []
+    for row in links:
+        other = by_id.get(row.canonical_entity_id if row.entity_id == entity_id else row.entity_id)
+        if other is not None and other.wikidata_ids and qid not in other.wikidata_ids:
+            found.append(row)
+    return found
+
+
 def _count_demotion(state: _DedupeState, key: tuple[uuid.UUID, uuid.UUID]) -> None:
     """Move a demoted link from this pass's link counts to its review count."""
     if key in state.anchored and key in state.linked:
@@ -368,6 +448,9 @@ def _demote_ambiguous_links(state: _DedupeState, records: list[PersonRecord]) ->
     The same goes for a record whose names alone hit several Wikidata items
     (``state.held``, #205), whatever its links happen to reach: a link to one
     of them, or to a spelling linked to one, is that same guess.
+
+    A record whose dates or concerts confirm one of those items (``state.chosen``) has only
+    its links to the *other* items queued; the rest are then judged as usual.
     """
     by_id = {record.entity_id: record for record in records}
     rows = list(state.session.scalars(select(PersonMatch).where(PersonMatch.status == "auto_linked")))
@@ -377,14 +460,17 @@ def _demote_ambiguous_links(state: _DedupeState, records: list[PersonRecord]) ->
         partners.setdefault(row.canonical_entity_id, []).append(row)
     demoted: set[int] = set()
     for entity_id, links in partners.items():
-        if _held_back(state, entity_id, links, by_id):
-            demoted.update(row.id for row in links)
+        namesakes = _namesake_links(state, entity_id, links, by_id)
+        demoted.update(row.id for row in namesakes)
+        rest = [row for row in links if row not in namesakes]
+        if _held_back(state, entity_id, rest, by_id):
+            demoted.update(row.id for row in rest)
     for row in rows:
         if row.id in demoted:
             row.status = "needs_review"
             _count_demotion(state, (row.entity_id, row.canonical_entity_id))
     state.ambiguous = len(demoted)
-    state.session.commit()
+    state.session.flush()
 
 
 @dataclass(frozen=True)
@@ -446,7 +532,7 @@ def apply_clusters(session: Session) -> Partition:
         target = wanted.get(entity_id)
         if entity.canonical_entity_id != target:
             entity.canonical_entity_id = target
-    session.commit()
+    session.flush()
     log.info(
         "%d cluster(s), %d member(s), largest %d; %d merge(s) refused, "
         "%d authority conflict(s) discharged as corroborated",
@@ -460,26 +546,39 @@ def apply_clusters(session: Session) -> Partition:
 
 
 def dedupe_persons(session: Session) -> DedupeResult:
-    """Run the dedupe pass over every person entity."""
+    """Run the dedupe pass over every person entity.
+
+    Writes the matches and links but leaves the commit to the caller, so a pass
+    that fails part-way can be rolled back whole.
+    """
     entities = list(session.scalars(select(Entity).where(Entity.kind == "person")))
     records = load_records(session, entities)
     scorer = PersonScorer(default_model(), build_corpus(records))
     log.info("deduping %d person record(s)", len(records))
 
+    performing = load_performing(session)
     state = _DedupeState(
         session=session,
         scorer=scorer,
-        decided=set(session.execute(select(PersonMatch.entity_id, PersonMatch.canonical_entity_id))),
+        # two people of one name, split apart by their dates, are no pair to score
+        decided={
+            *session.execute(select(PersonMatch.entity_id, PersonMatch.canonical_entity_id)),
+            *namesake_pairs(session),
+        },
+        performing=performing,
     )
 
-    candidates = authority_candidates(records)
+    candidates = authority_candidates(records, performing)
     state.held = frozenset(candidates.ambiguous)
+    state.chosen = candidates.chosen
     for record, anchor, _qid in candidates.pairs:
         _decide_pair(state, record, anchor, anchor=True)
     log.info(
-        "anchor pass: %d record(s) name one wikidata item (%d of them by dates), %d several, %d none",
+        "anchor pass: %d record(s) name one wikidata item (%d of them by dates, %d by what they performed), "
+        "%d several, %d none",
         candidates.resolved,
         candidates.dated,
+        candidates.performed,
         len(candidates.ambiguous),
         candidates.unmatched,
     )
@@ -487,7 +586,7 @@ def dedupe_persons(session: Session) -> DedupeResult:
     for a, b in candidate_pairs(records):
         _decide_pair(state, a, b)
 
-    session.commit()
+    session.flush()
     _link_shared_catalogues(state, records)
     _demote_ambiguous_links(state, records)
     partition = apply_clusters(session)
@@ -496,13 +595,15 @@ def dedupe_persons(session: Session) -> DedupeResult:
         queued=state.anchor_queued,
         ambiguous=len(candidates.ambiguous),
         dated=candidates.dated,
+        performed=state.performed,
         unmatched=candidates.unmatched,
         resolution=resolution(records, partition.clustering.clusters),
     )
     log.info(
-        "anchored %d link(s) on wikidata (%d queued, %d record(s) ambiguous); "
+        "anchored %d link(s) on wikidata (%d by what they performed; %d queued, %d record(s) ambiguous); "
         "without a QID: %d resolved to an item, %d pairwise only, %d unresolved",
         anchor.linked,
+        anchor.performed,
         anchor.queued,
         anchor.ambiguous,
         anchor.resolution.authority,
@@ -511,11 +612,12 @@ def dedupe_persons(session: Session) -> DedupeResult:
     )
     log.info(
         "auto-linked %d (%d on shared catalogue numbers), queued %d for review "
-        "(%d link(s) held back as ambiguous between namesakes)",
+        "(%d link(s) held back as ambiguous between namesakes, %d by what the person performed)",
         state.auto + state.catalogue,
         state.catalogue,
         state.review,
         state.ambiguous,
+        state.ruled_out,
     )
     return DedupeResult(
         auto=state.auto + state.catalogue,

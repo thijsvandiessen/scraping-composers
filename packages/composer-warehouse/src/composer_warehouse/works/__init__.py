@@ -5,14 +5,15 @@ number) out of a raw title; ``match`` scores those features against existing
 works by the same composer and decides whether to auto-match, flag for review,
 or create a new work. The ingest pipeline drives this for every
 ``RawWorkMention``. ``sources`` reads the catalogue numbers and external ids
-a source states outside the title; ``links`` points parts, arrangements and
+a source states outside the title; ``memory`` keeps a run from searching again
+for a title it already searched for; ``links`` points parts, arrangements and
 versions at the work they derive from.
 """
 
 from __future__ import annotations
 
 import uuid
-from collections.abc import Iterable, Iterator
+from collections.abc import Collection, Iterable, Iterator
 from dataclasses import dataclass, field, replace
 
 from composer_models import Entity, Work, WorkIdentifier, WorkTitle
@@ -33,6 +34,7 @@ from .match import (
     same_title,
     score,
 )
+from .memory import MatchMemory
 from .sources import external_ids, has_catalogue, mention_features, part_of, structured_catalogue
 
 
@@ -74,21 +76,31 @@ def with_identifiers(features: WorkFeatures, identifiers: Iterable[tuple[str, st
     return features if merged == features.identifiers else replace(features, identifiers=merged)
 
 
+def with_opus(features: WorkFeatures, opus: str) -> WorkFeatures:
+    """``features`` with the opus a work's column holds: a number, and the letter
+    after it when it has one ("66a")."""
+    number = opus.rstrip("abcdefghijklmnopqrstuvwxyz")
+    return replace(features, opus_number=number, opus_letter=opus[len(number) :] or None)
+
+
 def refresh_candidate(
     candidates: list[Candidate], work_id: uuid.UUID, identifiers: Iterable[tuple[str, str]]
-) -> None:
-    """Let ``work_id``'s candidate also carry ``identifiers``, in place."""
+) -> int | None:
+    """Let ``work_id``'s candidate also carry ``identifiers``, in place. Returns
+    the index of the candidate replaced, None when nothing changed."""
     for i, candidate in enumerate(candidates):
         if candidate.work_id == work_id:
             merged = with_identifiers(candidate.features, identifiers)
             if merged is not candidate.features:
                 candidates[i] = Candidate(work_id, merged)
-            return
+                return i
+            return None
+    return None
 
 
 def remember_opus(
-    session: Session, candidates: list[Candidate], work_id: uuid.UUID, opus_number: str | None
-) -> None:
+    session: Session, candidates: list[Candidate], work_id: uuid.UUID, mention: WorkFeatures
+) -> int | None:
     """Give ``work_id`` the opus a mention matched to it states, when it has none.
 
     A catalogue number a mention brings is stored as an identifier, so the
@@ -96,20 +108,25 @@ def remember_opus(
     such row, and a work matched by :func:`~.match.same_title` ("Six Romances
     (1893)" taking "6 Romances, Op. 57") would otherwise take "Op. 38" and
     "Op. 28" next. So the opus goes onto the work's ``opus_number`` column,
-    which :func:`candidate_rows` reads back, and onto its candidate now.
+    which :func:`candidate_rows` reads back, and onto its candidate now, with
+    its letter: a suite that takes "Op. 66a" is not the ballet, Op. 66. Returns
+    the index of the candidate replaced, None when nothing changed.
     """
-    if opus_number is None:
-        return
+    if mention.opus_number is None:
+        return None
+    opus_number = mention.opus_number + (mention.opus_letter or "")
     for i, candidate in enumerate(candidates):
         if candidate.work_id == work_id:
             if candidate.features.opus_number is None:
-                candidates[i] = Candidate(work_id, replace(candidate.features, opus_number=opus_number))
+                candidates[i] = Candidate(work_id, with_opus(candidate.features, opus_number))
                 session.execute(
                     update(Work)
                     .where(Work.id == work_id, Work.opus_number.is_(None))
                     .values(opus_number=opus_number)
                 )
-            return
+                return i
+            return None
+    return None
 
 
 def composer_canonicals(session: Session) -> dict[uuid.UUID, uuid.UUID]:
@@ -155,30 +172,63 @@ class WorkCandidates:
         return self.groups.setdefault(self.key(composer_id), [])
 
 
-def candidate_rows(session: Session) -> Iterator[tuple[uuid.UUID, uuid.UUID | None, WorkFeatures]]:
-    """Every work as ``(work id, composer id, features)``.
+# Ids per ``IN (...)`` list: well under SQLite's bound-parameter limit.
+_ID_CHUNK = 10_000
+
+
+def _chunks(ids: Collection[uuid.UUID]) -> Iterator[list[uuid.UUID]]:
+    ordered = sorted(ids)
+    for start in range(0, len(ordered), _ID_CHUNK):
+        yield ordered[start : start + _ID_CHUNK]
+
+
+def candidate_rows(
+    session: Session, work_ids: Collection[uuid.UUID] | None = None
+) -> Iterator[tuple[uuid.UUID, uuid.UUID | None, WorkFeatures]]:
+    """Every work as ``(work id, composer id, features)``, or only those in
+    ``work_ids``.
 
     The features are re-read from the canonical title *for its composer* (so a
     bare ``K. 550`` is Köchel again) and carry every identifier stored for the
     work -- the structured catalogue numbers and external ids its sources
     stated, which the title alone would lose on the next run.
     """
+    if work_ids is None:
+        yield from _candidate_rows(session, None)
+    else:
+        for chunk in _chunks(work_ids):
+            yield from _candidate_rows(session, chunk)
+
+
+def _candidate_rows(
+    session: Session, work_ids: list[uuid.UUID] | None
+) -> Iterator[tuple[uuid.UUID, uuid.UUID | None, WorkFeatures]]:
+    identifiers = select(WorkIdentifier.work_id, WorkIdentifier.scheme, WorkIdentifier.value)
+    works = select(
+        Work.id, Work.composer_entity_id, Work.canonical_title, Work.opus_number, Entity.label
+    ).outerjoin(Entity, Entity.id == Work.composer_entity_id)
+    if work_ids is not None:
+        identifiers = identifiers.where(WorkIdentifier.work_id.in_(work_ids))
+        works = works.where(Work.id.in_(work_ids))
+
     stored: dict[uuid.UUID, set[tuple[str, str]]] = {}
-    for work_id, scheme, value in session.execute(
-        select(WorkIdentifier.work_id, WorkIdentifier.scheme, WorkIdentifier.value)
-    ):
+    for work_id, scheme, value in session.execute(identifiers):
         stored.setdefault(work_id, set()).add((scheme, value))
 
-    for work_id, composer_id, title, opus_number, composer in session.execute(
-        select(
-            Work.id, Work.composer_entity_id, Work.canonical_title, Work.opus_number, Entity.label
-        ).outerjoin(Entity, Entity.id == Work.composer_entity_id)
-    ):
+    for work_id, composer_id, title, opus_number, composer in session.execute(works):
         features = with_identifiers(extract_features(title, composer=composer), stored.get(work_id, ()))
         if features.opus_number is None and opus_number is not None:
             # an opus a later mention brought (see remember_opus)
-            features = replace(features, opus_number=opus_number)
+            features = with_opus(features, opus_number)
         yield work_id, composer_id, features
+
+
+def works_by_composers(session: Session, composer_ids: Collection[uuid.UUID]) -> set[uuid.UUID]:
+    """The ids of the works filed under any of ``composer_ids``."""
+    found: set[uuid.UUID] = set()
+    for chunk in _chunks(composer_ids):
+        found.update(session.scalars(select(Work.id).where(Work.composer_entity_id.in_(chunk))))
+    return found
 
 
 def load_candidates(session: Session) -> WorkCandidates:
@@ -196,6 +246,7 @@ __all__ = [
     "EXTERNAL_SCHEMES",
     "REVIEW_THRESHOLD",
     "Candidate",
+    "MatchMemory",
     "MatchResult",
     "WorkCandidates",
     "WorkFeatures",
@@ -219,4 +270,5 @@ __all__ = [
     "score",
     "structured_catalogue",
     "with_identifiers",
+    "works_by_composers",
 ]

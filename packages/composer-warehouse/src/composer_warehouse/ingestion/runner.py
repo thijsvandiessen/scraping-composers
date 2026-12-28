@@ -8,6 +8,7 @@ from sqlalchemy.orm import Session
 from .confirm import confirm_run
 from .core import IngestError, run_ingest_records
 from .entities import get_or_create_source
+from .state import IngestCaches
 
 log = logging.getLogger(__name__)
 
@@ -33,11 +34,16 @@ def execute_run(
     session: Session,
     run: IngestRun,
     records: Iterator[EntityDocument | WorkMentionDocument],
+    caches: IngestCaches | None = None,
 ) -> IngestRun:
-    """Ingest ``records`` into the already-created ``run`` and finalize it."""
+    """Ingest ``records`` into the already-created ``run`` and finalize it.
+
+    ``caches``, from :func:`load_caches`, lets runs in a row on one session
+    share the lookups across sources instead of each loading them again.
+    """
     source = run.source
     try:
-        seen, new = run_ingest_records(session, source, run, records)
+        seen, new = run_ingest_records(session, source, run, records, caches)
         # Committed together with the status below, so last_run_id never
         # names a run that went on to fail (#195).
         confirm_run(session, run)
@@ -68,11 +74,13 @@ def ingest_documents(
     source_name: str,
     base_url: str,
     records: Iterator[EntityDocument | WorkMentionDocument],
+    caches: IngestCaches | None = None,
 ) -> IngestRun:
-    """Ingest pre-fetched documents (e.g. loaded from a bucket) without network access."""
+    """Ingest pre-fetched documents (e.g. loaded from a bucket) without network
+    access. ``caches`` as for :func:`execute_run`."""
     source = get_or_create_source(session, source_name, base_url)
     run = IngestRun(source_id=source.id)
     session.add(run)
     session.commit()
     log.info("run %d started for source '%s'", run.id, source.name)
-    return execute_run(session, run, records)
+    return execute_run(session, run, records, caches)

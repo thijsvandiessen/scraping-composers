@@ -9,6 +9,7 @@ which the existing work.
 from __future__ import annotations
 
 import uuid
+from difflib import SequenceMatcher
 
 from composer_warehouse.works.extract import WorkFeatures, extract_features
 from composer_warehouse.works.match import (
@@ -17,6 +18,7 @@ from composer_warehouse.works.match import (
     best_match,
     classify,
     resolve,
+    same_title,
     score,
     title_ratio,
 )
@@ -46,6 +48,15 @@ def features(draw: st.DrawFn) -> WorkFeatures:
 def test_title_ratio_is_symmetric(a: str, b: str) -> None:
     # difflib's own ratio gives 0.105 one way and 0.211 the other for the example.
     assert title_ratio(a, b) == title_ratio(b, a)
+
+
+@given(st.one_of(st.text(), titles), st.one_of(st.text(), titles))
+@example("symphony symphony", "no")
+@example("sonata " * 40, "sonate " * 40)  # past the 200 characters where difflib drops common ones
+def test_title_ratio_is_difflibs(a: str, b: str) -> None:
+    # The compiled matcher must not move a single score.
+    first, second = sorted((a, b))
+    assert title_ratio(a, b) == SequenceMatcher(None, first, second).ratio()
 
 
 @settings(deadline=None)
@@ -92,6 +103,12 @@ def test_resolve_follows_the_best_score(query: WorkFeatures, pool: list[WorkFeat
     candidates = [Candidate(uuid.uuid4(), f) for f in pool]
     best_score, _, best_id = best_match(query, candidates)
     result = resolve(query, candidates)
+    if result.method == "same_title":
+        # two wordings of the one title the composer has of those words
+        # override the fuzzy score (see match.same_title)
+        assert result.status == "auto_matched"
+        assert result.work_id == result.candidate_work_id == same_title(query, candidates)
+        return
     assert result.status == classify(best_score)
     if result.status == "auto_matched":
         assert result.work_id == result.candidate_work_id == best_id
