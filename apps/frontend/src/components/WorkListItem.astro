@@ -24,26 +24,31 @@ const details = workDetails(work);
     {activity && <span class="concert-count">{activity}</span>}
   </div>
   {details.length > 0 && <div class="work-meta">{details.join(" · ")}</div>}
-  {work.aliases.length > 0 && <div class="work-meta">Also listed as: {work.aliases.join("; ")}</div>}
+  {work.aliases.length > 0 && (
+    <div class="work-meta">Also listed as: {work.aliases.join("; ")}</div>
+  )}
   {bars.length > 1 && (
     <div
       class="sparkline"
       role="img"
-      aria-label={`Concerts per decade. ${bars.filter((b) => b.count > 0).map(barTitle).join(", ")}`}
+      aria-label={`Concerts per decade. ${bars
+        .filter((b) => b.count > 0)
+        .map(barTitle)
+        .join(", ")}`}
     >
       {bars.map((bar) => (
-        <span title={barTitle(bar)}><i style={`height: ${bar.height}%`} /></span>
+        <span title={barTitle(bar)}>
+          <i style={`height: ${bar.height}%`} />
+        </span>
       ))}
     </div>
   )}
   <div class="work-proof">
-    {
-      work.sources.map((s) => (
-        <span class="work-proof-entry">
-          <SourceChip source={s.source} sourceUrl={s.source_url} />
-          {sourceCounts(s) && <span class="work-proof-date">{sourceCounts(s)}</span>}
-        </span>
-      ))
-    }
+    {work.sources.map((s) => (
+      <span class="work-proof-entry">
+        <SourceChip source={s.source} sourceUrl={s.source_url} />
+        {sourceCounts(s) && <span class="work-proof-date">{sourceCounts(s)}</span>}
+      </span>
+    ))}
   </div>
 </li>

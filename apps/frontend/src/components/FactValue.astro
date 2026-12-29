@@ -32,32 +32,28 @@ const hidden = sources.slice(VISIBLE_SOURCES);
 
 <div class="fact-value">
   {isUrl ? <a href={text}>{text}</a> : <span>{text}</span>}
-  {
-    visible.map((claim) => (
-      <SourceChip
-        source={claim.source}
-        sourceUrl={claim.source_url}
-        sourceExternalId={claim.source_external_id}
-      />
-    ))
-  }
-  {
-    hidden.length > 0 && (
-      <details class="fold more-sources">
-        <summary>
-          <span class="when-closed">+{hidden.length} more</span>
-          <span class="when-open">show less</span>
-        </summary>
-        <span class="more-sources-chips">
-          {hidden.map((claim) => (
-            <SourceChip
-              source={claim.source}
-              sourceUrl={claim.source_url}
-              sourceExternalId={claim.source_external_id}
-            />
-          ))}
-        </span>
-      </details>
-    )
-  }
+  {visible.map((claim) => (
+    <SourceChip
+      source={claim.source}
+      sourceUrl={claim.source_url}
+      sourceExternalId={claim.source_external_id}
+    />
+  ))}
+  {hidden.length > 0 && (
+    <details class="fold more-sources">
+      <summary>
+        <span class="when-closed">+{hidden.length} more</span>
+        <span class="when-open">show less</span>
+      </summary>
+      <span class="more-sources-chips">
+        {hidden.map((claim) => (
+          <SourceChip
+            source={claim.source}
+            sourceUrl={claim.source_url}
+            sourceExternalId={claim.source_external_id}
+          />
+        ))}
+      </span>
+    </details>
+  )}
 </div>

@@ -18,7 +18,9 @@ const { title } = Astro.props;
   </head>
   <body>
     <header class="site-header">
-      <a class="brand" href="/composers">Composers</a>
+      <a class="brand" href="/composers">
+        Composers
+      </a>
       <span class="tagline">a curated dataset of composers and their concerts</span>
     </header>
     <main>
@@ -33,9 +35,14 @@ const { title } = Astro.props;
       // the user is typing in a form field.
       document.addEventListener("keydown", (event) => {
         if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
-        if (event.target instanceof HTMLElement && event.target.closest("input, select, textarea, [contenteditable]")) return;
+        if (
+          event.target instanceof HTMLElement &&
+          event.target.closest("input, select, textarea, [contenteditable]")
+        )
+          return;
         const rel = event.key === "ArrowLeft" ? "prev" : event.key === "ArrowRight" ? "next" : null;
-        const link = rel && document.querySelector<HTMLAnchorElement>(`.pagination a[rel="${rel}"]`);
+        const link =
+          rel && document.querySelector<HTMLAnchorElement>(`.pagination a[rel="${rel}"]`);
         if (link) {
           event.preventDefault();
           link.click();

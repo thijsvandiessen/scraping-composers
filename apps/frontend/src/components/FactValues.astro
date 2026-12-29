@@ -30,18 +30,18 @@ const hidden = values.slice(VISIBLE_VALUES);
 ---
 
 <dd>
-  {visible.map((same) => <FactValue claims={same} />)}
-  {
-    hidden.length > 0 && (
-      <details class="fold more-values">
-        <summary>
-          <span class="when-closed">+{hidden.length} more</span>
-          <span class="when-open">show less</span>
-        </summary>
-        {hidden.map((same) => (
-          <FactValue claims={same} />
-        ))}
-      </details>
-    )
-  }
+  {visible.map((same) => (
+    <FactValue claims={same} />
+  ))}
+  {hidden.length > 0 && (
+    <details class="fold more-values">
+      <summary>
+        <span class="when-closed">+{hidden.length} more</span>
+        <span class="when-open">show less</span>
+      </summary>
+      {hidden.map((same) => (
+        <FactValue claims={same} />
+      ))}
+    </details>
+  )}
 </dd>

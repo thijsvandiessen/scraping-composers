@@ -18,14 +18,12 @@ const label = qid ? `wikidata: ${qid}` : source;
 const title = sourceUrl ? `View this information at ${sourceUrl}` : `Reported by ${source}`;
 ---
 
-{
-  sourceUrl ? (
-    <a class="source-chip" href={sourceUrl} target="_blank" rel="noopener noreferrer" title={title}>
-      {label}
-    </a>
-  ) : (
-    <span class="source-chip" title={title}>
-      {label}
-    </span>
-  )
-}
+{sourceUrl ? (
+  <a class="source-chip" href={sourceUrl} target="_blank" rel="noopener noreferrer" title={title}>
+    {label}
+  </a>
+) : (
+  <span class="source-chip" title={title}>
+    {label}
+  </span>
+)}

@@ -22,11 +22,23 @@ const totalPages = data ? Math.max(1, Math.ceil(data.total / data.limit)) : 1;
   <h1>Composers</h1>
 
   <form class="search-form" method="get" action="/composers">
-    <input type="search" name="q" value={q} placeholder="Search composers…" aria-label="Search composers" />
+    <input
+      type="search"
+      name="q"
+      value={q}
+      placeholder="Search composers…"
+      aria-label="Search composers"
+    />
     <select name="sort" aria-label="Sort order">
-      <option value="label" selected={sort === "label"}>By name</option>
-      <option value="concerts" selected={sort === "concerts"}>By concerts</option>
-      <option value="recordings" selected={sort === "recordings"}>By albums</option>
+      <option value="label" selected={sort === "label"}>
+        By name
+      </option>
+      <option value="concerts" selected={sort === "concerts"}>
+        By concerts
+      </option>
+      <option value="recordings" selected={sort === "recordings"}>
+        By albums
+      </option>
     </select>
     <button type="submit">Search</button>
   </form>
@@ -46,13 +58,23 @@ const totalPages = data ? Math.max(1, Math.ceil(data.total / data.limit)) : 1;
         {data.items.map((composer) => (
           <li>
             <a href={`/composers/${composer.id}`}>{composer.label}</a>
-            <span class="concert-count">{activityCounts(composer.concert_count, composer.recording_count)}</span>
+            <span class="concert-count">
+              {activityCounts(composer.concert_count, composer.recording_count)}
+            </span>
           </li>
         ))}
       </ul>
       <nav class="pagination" aria-label="Pagination">
-        {page > 1 && <a rel="prev" href={composerListUrl({ ...query, page: page - 1 })}>← Previous</a>}
-        {page < totalPages && <a rel="next" href={composerListUrl({ ...query, page: page + 1 })}>Next →</a>}
+        {page > 1 && (
+          <a rel="prev" href={composerListUrl({ ...query, page: page - 1 })}>
+            ← Previous
+          </a>
+        )}
+        {page < totalPages && (
+          <a rel="next" href={composerListUrl({ ...query, page: page + 1 })}>
+            Next →
+          </a>
+        )}
         <span class="spacer" />
         <span class="summary">
           page {page} of {totalPages} — {data.total} composer{data.total === 1 ? "" : "s"}
@@ -61,4 +83,3 @@ const totalPages = data ? Math.max(1, Math.ceil(data.total / data.limit)) : 1;
     </>
   )}
 </Base>
-
