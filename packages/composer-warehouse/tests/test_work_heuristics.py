@@ -338,10 +338,16 @@ def test_a_work_that_is_a_suite_matches_with_and_without_the_word(a: str, b: str
     assert _decision(a, b) == _decision(b, a) == "auto_matched"
 
 
-def test_a_translated_title_goes_to_the_work_before_its_suite() -> None:
-    works = _candidates("[Der Bürger als Edelmann], suite, op. 60", "Der Bürger als Edelmann, op. 60")
-    title = "BOURGEOIS GENTILHOMME, LE: INCIDENTAL MUSIC, OP. 60"
-    assert resolve(extract_features(title), works).work_id == works[1].work_id
+def test_a_piece_of_a_work_is_not_that_work() -> None:
+    piece = "[The Love for Three Oranges]: March"
+    whole = "The Love for Three Oranges"
+    assert score(extract_features(piece), extract_features(whole)) == (0.15, "piece_conflict")
+    assert score(extract_features(whole), extract_features(piece)) == (0.15, "piece_conflict")
+    # the whole gets a work of its own, which its other wordings then find
+    works = _candidates(piece, whole)
+    for title in ("Opera `The Love for Three Oranges` (1919)", "The Love For Three Oranges. Op.33"):
+        assert resolve(extract_features(title), works).work_id == works[1].work_id
+    assert _decision("[Coriolan]: Overture", "Coriolan") == "needs_review"
 
 
 def test_a_shared_identifier_outweighs_the_word_suite() -> None:

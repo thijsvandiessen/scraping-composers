@@ -213,8 +213,7 @@ def _opus_score(a: WorkFeatures, b: WorkFeatures) -> tuple[float, str] | None:
         return (0.93 if _one_extract(a, b) else 0.94), "opus"
     if forms(a.words) & forms(b.words):
         return 0.93, "opus"
-    # another name, so perhaps a translation: rather of the work than of its suite
-    return (0.91 if _names_a_suite(a) != _names_a_suite(b) else 0.92), "opus"
+    return 0.92, "opus"
 
 
 #: Works that are a suite themselves, so that "Karelia" and "Karelia Suite" are
@@ -262,12 +261,22 @@ def _suite_conflict(a: WorkFeatures, b: WorkFeatures) -> tuple[float, str] | Non
     return 0.15, "suite_conflict"
 
 
+def _piece_conflict(a: WorkFeatures, b: WorkFeatures) -> tuple[float, str] | None:
+    """One piece of a work is not that work: "[Lady Macbeth of Mtsensk]:
+    Interlude" / "Lady Macbeth of Mtsensk". Not for an overture, since
+    "[Coriolan]: Overture" is "Coriolan"."""
+    for piece, whole in ((a, b), (b, a)):
+        if piece.piece_of and piece.piece_of == whole.words and "overture" not in forms(piece.words):
+            return 0.15, "piece_conflict"
+    return None
+
+
 def _identifier_score(a: WorkFeatures, b: WorkFeatures) -> tuple[float, str] | None:
-    """The score decided by hard identifiers, or by one title naming a suite
-    from the other's work; None when neither settles it."""
+    """The score decided by hard identifiers, or by one title naming a suite or
+    a piece from the other's work; None when nothing settles it."""
     if a.derivation is not None or b.derivation is not None:
         return _derivation_score(a, b)
-    return _strong_id_score(a, b) or _suite_conflict(a, b) or _opus_score(a, b)
+    return _strong_id_score(a, b) or _suite_conflict(a, b) or _opus_score(a, b) or _piece_conflict(a, b)
 
 
 def _conflict_factor(a: WorkFeatures, b: WorkFeatures) -> float:
