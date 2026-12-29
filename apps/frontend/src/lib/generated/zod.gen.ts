@@ -250,6 +250,15 @@ export const zEntityPage = z.object({
 });
 
 /**
+ * ErrorOut
+ *
+ * Why a request got no answer: nothing by that id, or no data to answer from.
+ */
+export const zErrorOut = z.object({
+    detail: z.string()
+});
+
+/**
  * GenrePeoplePage
  */
 export const zGenrePeoplePage = z.object({
@@ -674,7 +683,7 @@ export const zListComposersV1ComposersGetQuery = z.object({
         'concerts',
         'recordings'
     ]).optional().default('label'),
-    page: z.int().gte(1).optional().default(1),
+    page: z.int().gte(1).lte(1000000).optional().default(1),
     limit: z.int().gte(1).lte(100).optional().default(20),
     q: z.string().nullish(),
     source: z.string().nullish(),
@@ -707,7 +716,7 @@ export const zGetComposerWorksV1ComposersComposerIdWorksGetQuery = z.object({
         'concerts',
         'recordings'
     ]).optional().default('label'),
-    page: z.int().gte(1).optional().default(1),
+    page: z.int().gte(1).lte(1000000).optional().default(1),
     limit: z.int().gte(1).lte(100).optional().default(20),
     from_year: z.int().gte(1000).lte(2999).nullish(),
     to_year: z.int().gte(1000).lte(2999).nullish()
@@ -721,7 +730,7 @@ export const zGetComposerWorksV1ComposersComposerIdWorksGetResponse = zComposerW
 export const zConcertsV1ConcertsGetQuery = z.object({
     q: z.string().nullish(),
     source: z.string().nullish(),
-    page: z.int().gte(1).optional().default(1),
+    page: z.int().gte(1).lte(1000000).optional().default(1),
     limit: z.int().gte(1).lte(100).optional().default(20)
 });
 
@@ -745,7 +754,7 @@ export const zListConductorsV1ConductorsGetQuery = z.object({
         'concerts',
         'recordings'
     ]).optional().default('label'),
-    page: z.int().gte(1).optional().default(1),
+    page: z.int().gte(1).lte(1000000).optional().default(1),
     limit: z.int().gte(1).lte(100).optional().default(20),
     q: z.string().nullish(),
     source: z.string().nullish(),
@@ -768,7 +777,7 @@ export const zGetConductorV1ConductorsConductorIdGetPath = z.object({
 export const zGetConductorV1ConductorsConductorIdGetResponse = zComposerDetail;
 
 export const zEnsemblesV1EnsemblesGetQuery = z.object({
-    page: z.int().gte(1).optional().default(1),
+    page: z.int().gte(1).lte(1000000).optional().default(1),
     limit: z.int().gte(1).lte(100).optional().default(20),
     q: z.string().nullish(),
     source: z.string().nullish(),
@@ -795,7 +804,7 @@ export const zEntitiesV1EntitiesGetQuery = z.object({
     q: z.string().nullish(),
     kind: z.string().nullish(),
     order: z.enum(['label', 'random']).optional().default('label'),
-    page: z.int().gte(1).optional().default(1),
+    page: z.int().gte(1).lte(1000000).optional().default(1),
     limit: z.int().gte(1).lte(100).optional().default(20)
 });
 
@@ -820,7 +829,7 @@ export const zEntityConnectionsRouteV1EntitiesEntityIdConnectionsGetPath = z.obj
 export const zEntityConnectionsRouteV1EntitiesEntityIdConnectionsGetQuery = z.object({
     limit: z.int().gte(1).lte(100).optional().default(24),
     per_relation: z.int().gte(1).lte(50).nullish(),
-    min_weight: z.int().gte(1).optional().default(1),
+    min_weight: z.int().gte(1).lte(1000000).optional().default(1),
     rank: z.enum(['affinity', 'weight']).optional().default('affinity'),
     relation: z.string().nullish()
 });
@@ -855,7 +864,7 @@ export const zGetGenrePeopleV1GenresGenreIdPeopleGetPath = z.object({
 });
 
 export const zGetGenrePeopleV1GenresGenreIdPeopleGetQuery = z.object({
-    page: z.int().gte(1).optional().default(1),
+    page: z.int().gte(1).lte(1000000).optional().default(1),
     limit: z.int().gte(1).lte(100).optional().default(20)
 });
 
@@ -866,7 +875,7 @@ export const zGetGenrePeopleV1GenresGenreIdPeopleGetResponse = zGenrePeoplePage;
 
 export const zMentionsV1MentionsGetQuery = z.object({
     status: z.string().nullish(),
-    page: z.int().gte(1).optional().default(1),
+    page: z.int().gte(1).lte(1000000).optional().default(1),
     limit: z.int().gte(1).lte(100).optional().default(20)
 });
 
@@ -880,7 +889,7 @@ export const zGetPersonConcertsV1PeoplePersonIdConcertsGetPath = z.object({
 });
 
 export const zGetPersonConcertsV1PeoplePersonIdConcertsGetQuery = z.object({
-    page: z.int().gte(1).optional().default(1),
+    page: z.int().gte(1).lte(1000000).optional().default(1),
     limit: z.int().gte(1).lte(100).optional().default(20)
 });
 
@@ -894,7 +903,7 @@ export const zGetPersonRecordingsV1PeoplePersonIdRecordingsGetPath = z.object({
 });
 
 export const zGetPersonRecordingsV1PeoplePersonIdRecordingsGetQuery = z.object({
-    page: z.int().gte(1).optional().default(1),
+    page: z.int().gte(1).lte(1000000).optional().default(1),
     limit: z.int().gte(1).lte(100).optional().default(20)
 });
 
@@ -906,7 +915,7 @@ export const zGetPersonRecordingsV1PeoplePersonIdRecordingsGetResponse = zRecord
 export const zRecordingsV1RecordingsGetQuery = z.object({
     q: z.string().nullish(),
     source: z.string().nullish(),
-    page: z.int().gte(1).optional().default(1),
+    page: z.int().gte(1).lte(1000000).optional().default(1),
     limit: z.int().gte(1).lte(100).optional().default(20)
 });
 
@@ -930,7 +939,7 @@ export const zListSoloistsV1SoloistsGetQuery = z.object({
         'concerts',
         'recordings'
     ]).optional().default('label'),
-    page: z.int().gte(1).optional().default(1),
+    page: z.int().gte(1).lte(1000000).optional().default(1),
     limit: z.int().gte(1).lte(100).optional().default(20),
     q: z.string().nullish(),
     source: z.string().nullish(),
@@ -960,7 +969,7 @@ export const zStatsV1StatsGetResponse = zStatsOut;
 export const zWorksV1WorksGetQuery = z.object({
     performed: z.boolean().optional().default(false),
     sort: z.enum(['label', 'mentions']).optional().default('label'),
-    page: z.int().gte(1).optional().default(1),
+    page: z.int().gte(1).lte(1000000).optional().default(1),
     limit: z.int().gte(1).lte(100).optional().default(20),
     q: z.string().nullish(),
     source: z.string().nullish()

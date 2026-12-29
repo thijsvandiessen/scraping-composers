@@ -1,7 +1,7 @@
 import uuid
-from typing import Annotated, Literal
+from typing import Any, Literal
 
-from fastapi import APIRouter, Query
+from fastapi import APIRouter, Depends
 
 from .crud import (
     composer_works,
@@ -34,6 +34,7 @@ from .deps import (
     PageQuery,
     PeopleFilterQuery,
     PeriodQuery,
+    refuse_nul,
 )
 from .schemas import (
     ComposerDetail,
@@ -47,6 +48,7 @@ from .schemas import (
     EnsemblePage,
     EntityDetail,
     EntityPage,
+    ErrorOut,
     GenreDetail,
     GenrePeoplePage,
     GenreSummary,
@@ -59,7 +61,13 @@ from .schemas import (
     WorkPage,
 )
 
-v1 = APIRouter(prefix="/v1")
+#: The error answers of :mod:`composer_api.errors`, for the OpenAPI schema.
+NOT_FOUND: dict[int | str, dict[str, Any]] = {404: {"model": ErrorOut, "description": "Not found"}}
+NO_GRAPH: dict[int | str, dict[str, Any]] = {
+    503: {"model": ErrorOut, "description": "No connections snapshot has been taken"}
+}
+
+v1 = APIRouter(prefix="/v1", dependencies=[Depends(refuse_nul)])
 
 
 @v1.get("/stats", tags=["stats"])
@@ -78,12 +86,12 @@ def entities(
     return list_entities(db, q, kind, pager, order)
 
 
-@v1.get("/entities/{entity_id}", tags=["entities"])
+@v1.get("/entities/{entity_id}", tags=["entities"], responses=NOT_FOUND)
 def entity_detail(entity_id: uuid.UUID, db: DbSession) -> EntityDetail:
     return get_entity(db, entity_id)
 
 
-@v1.get("/entities/{entity_id}/connections", tags=["entities"])
+@v1.get("/entities/{entity_id}/connections", tags=["entities"], responses=NOT_FOUND | NO_GRAPH)
 def entity_connections_route(entity_id: uuid.UUID, db: DbSession, budget: GraphQuery) -> ConnectionsOut:
     """The strongest neighbours of one entity, budgeted so a graph can draw them.
 
@@ -111,7 +119,7 @@ def ensembles(
     return list_ensembles(db, filters, pager, ensemble_filters)
 
 
-@v1.get("/ensembles/{ensemble_id}", tags=["ensembles"])
+@v1.get("/ensembles/{ensemble_id}", tags=["ensembles"], responses=NOT_FOUND)
 def ensemble_detail(ensemble_id: uuid.UUID, db: DbSession) -> EnsembleDetail:
     """One ensemble: its other names, the groups it is part of, and its claims."""
     return get_ensemble(db, ensemble_id)
@@ -124,13 +132,13 @@ def genres(db: DbSession, kind: Literal["genre", "movement"] = "genre") -> list[
     return list_genre_facets(db, kind)
 
 
-@v1.get("/genres/{genre_id}", tags=["genres"])
+@v1.get("/genres/{genre_id}", tags=["genres"], responses=NOT_FOUND)
 def genre_detail(genre_id: uuid.UUID, db: DbSession) -> GenreDetail:
     """One genre or movement with its direct parents and children."""
     return get_genre(db, genre_id)
 
 
-@v1.get("/genres/{genre_id}/people", tags=["genres"])
+@v1.get("/genres/{genre_id}/people", tags=["genres"], responses=NOT_FOUND)
 def get_genre_people(genre_id: uuid.UUID, db: DbSession, pager: PageQuery) -> GenrePeoplePage:
     """Persons tagged with the genre or any genre below it."""
     return genre_people(db, genre_id, pager)
@@ -147,7 +155,7 @@ def works(
     return list_works(db, filters, pager, performed_only=performed, sort=sort)
 
 
-@v1.get("/works/{work_id}", tags=["works"])
+@v1.get("/works/{work_id}", tags=["works"], responses=NOT_FOUND)
 def work_detail(work_id: uuid.UUID, db: DbSession) -> WorkDetail:
     """One work with its aliases and the proof behind it."""
     return get_work(db, work_id)
@@ -156,69 +164,64 @@ def work_detail(work_id: uuid.UUID, db: DbSession) -> WorkDetail:
 @v1.get("/mentions", tags=["mentions"])
 def mentions(
     db: DbSession,
+    pager: PageQuery,
     status: str | None = None,
-    page: Annotated[int, Query(ge=1)] = 1,
-    limit: Annotated[int, Query(ge=1, le=100)] = 20,
 ) -> MentionPage:
-    return list_mentions(db, status, page, limit)
+    return list_mentions(db, status, pager.page, pager.limit)
 
 
 @v1.get("/concerts", tags=["concerts"])
 def concerts(
     db: DbSession,
+    pager: PageQuery,
     q: str | None = None,
     source: str | None = None,
-    page: Annotated[int, Query(ge=1)] = 1,
-    limit: Annotated[int, Query(ge=1, le=100)] = 20,
 ) -> ConcertListPage:
     """Browse concerts (derived into gold by promote), newest first."""
-    return list_concerts(db, q, source, page, limit)
+    return list_concerts(db, q, source, pager.page, pager.limit)
 
 
-@v1.get("/concerts/{concert_id}", tags=["concerts"])
+@v1.get("/concerts/{concert_id}", tags=["concerts"], responses=NOT_FOUND)
 def concert_detail(concert_id: uuid.UUID, db: DbSession) -> ConcertDetail:
     """One concert: participants (with roles and disciplines) and its programme."""
     return get_concert(db, concert_id)
 
 
-@v1.get("/people/{person_id}/concerts", tags=["concerts"])
+@v1.get("/people/{person_id}/concerts", tags=["concerts"], responses=NOT_FOUND)
 def get_person_concerts(
     person_id: uuid.UUID,
     db: DbSession,
-    page: Annotated[int, Query(ge=1)] = 1,
-    limit: Annotated[int, Query(ge=1, le=100)] = 20,
+    pager: PageQuery,
 ) -> ConcertPage:
     """Concerts the person took part in (derived into gold by promote)."""
-    return person_concerts(db, person_id, page, limit)
+    return person_concerts(db, person_id, pager.page, pager.limit)
 
 
 @v1.get("/recordings", tags=["recordings"])
 def recordings(
     db: DbSession,
+    pager: PageQuery,
     q: str | None = None,
     source: str | None = None,
-    page: Annotated[int, Query(ge=1)] = 1,
-    limit: Annotated[int, Query(ge=1, le=100)] = 20,
 ) -> RecordingListPage:
     """Browse recordings (derived into gold by promote), newest first."""
-    return list_recordings(db, q, source, page, limit)
+    return list_recordings(db, q, source, pager.page, pager.limit)
 
 
-@v1.get("/recordings/{recording_id}", tags=["recordings"])
+@v1.get("/recordings/{recording_id}", tags=["recordings"], responses=NOT_FOUND)
 def recording_detail(recording_id: uuid.UUID, db: DbSession) -> RecordingDetail:
     """One recording: its credited artists and the works on it."""
     return get_recording(db, recording_id)
 
 
-@v1.get("/people/{person_id}/recordings", tags=["recordings"])
+@v1.get("/people/{person_id}/recordings", tags=["recordings"], responses=NOT_FOUND)
 def get_person_recordings(
     person_id: uuid.UUID,
     db: DbSession,
-    page: Annotated[int, Query(ge=1)] = 1,
-    limit: Annotated[int, Query(ge=1, le=100)] = 20,
+    pager: PageQuery,
 ) -> RecordingPage:
     """Recordings the person is credited on (derived into gold by promote)."""
-    return person_recordings(db, person_id, page, limit)
+    return person_recordings(db, person_id, pager.page, pager.limit)
 
 
 @v1.get("/composers", tags=["people"])
@@ -233,12 +236,12 @@ def list_composers(
     return list_people(db, filters, pager, "composer", sort=sort)
 
 
-@v1.get("/composers/{composer_id}", tags=["people"])
+@v1.get("/composers/{composer_id}", tags=["people"], responses=NOT_FOUND)
 def get_composer(composer_id: uuid.UUID, db: DbSession) -> ComposerDetail:
     return get_person(db, composer_id, "composer", "composer not found")
 
 
-@v1.get("/composers/{composer_id}/works", tags=["people"])
+@v1.get("/composers/{composer_id}/works", tags=["people"], responses=NOT_FOUND)
 def get_composer_works(
     composer_id: uuid.UUID,
     db: DbSession,
@@ -264,7 +267,7 @@ def list_soloists(
     return list_people(db, filters, pager, "soloist", sort=sort)
 
 
-@v1.get("/soloists/{soloist_id}", tags=["people"])
+@v1.get("/soloists/{soloist_id}", tags=["people"], responses=NOT_FOUND)
 def get_soloist(soloist_id: uuid.UUID, db: DbSession) -> ComposerDetail:
     return get_person(db, soloist_id, "soloist", "soloist not found")
 
@@ -279,6 +282,6 @@ def list_conductors(
     return list_people(db, filters, pager, "conductor", sort=sort)
 
 
-@v1.get("/conductors/{conductor_id}", tags=["people"])
+@v1.get("/conductors/{conductor_id}", tags=["people"], responses=NOT_FOUND)
 def get_conductor(conductor_id: uuid.UUID, db: DbSession) -> ComposerDetail:
     return get_person(db, conductor_id, "conductor", "conductor not found")

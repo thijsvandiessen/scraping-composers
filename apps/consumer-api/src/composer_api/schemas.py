@@ -4,6 +4,12 @@ from datetime import datetime
 from pydantic import BaseModel
 
 
+class ErrorOut(BaseModel):
+    """Why a request got no answer: nothing by that id, or no data to answer from."""
+
+    detail: str
+
+
 class ComposerSummary(BaseModel):
     id: uuid.UUID
     label: str

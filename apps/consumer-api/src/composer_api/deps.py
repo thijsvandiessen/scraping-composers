@@ -4,6 +4,7 @@ from dataclasses import dataclass
 from typing import Annotated, Literal
 
 from fastapi import Depends, Query, Request
+from fastapi.exceptions import RequestValidationError
 from sqlalchemy.orm import Session, sessionmaker
 
 
@@ -25,11 +26,27 @@ def get_db(request: Request) -> Generator[Session, None, None]:
 DbSession = Annotated[Session, Depends(get_db)]
 
 
+def refuse_nul(request: Request) -> None:
+    """Answer 422 to a NUL character in the query string: Postgres text cannot
+    hold one, so the query would fail there."""
+    if errors := [
+        {"type": "string_nul", "loc": ("query", name), "msg": "String should not contain NUL", "input": value}
+        for name, value in request.query_params.multi_items()
+        if "\x00" in value
+    ]:
+        raise RequestValidationError(errors)
+
+
+#: Far past any list's last page or any edge's weight, and small enough for a
+#: database integer: beyond 64 bits the query itself fails.
+MAX_COUNT = 1_000_000
+
+
 @dataclass(frozen=True)
 class Pagination:
     """The shared ``page``/``limit`` query parameters of the list endpoints."""
 
-    page: Annotated[int, Query(ge=1)] = 1
+    page: Annotated[int, Query(ge=1, le=MAX_COUNT)] = 1
     limit: Annotated[int, Query(ge=1, le=100)] = 20
 
     @property
@@ -102,7 +119,7 @@ class GraphBudget:
     # Unset, each relation is guaranteed six and the rest of ``limit`` is
     # shared out by rank; set, it is a hard cap per relation.
     per_relation: Annotated[int | None, Query(ge=1, le=50)] = None
-    min_weight: Annotated[int, Query(ge=1)] = 1
+    min_weight: Annotated[int, Query(ge=1, le=MAX_COUNT)] = 1
     rank: Literal["affinity", "weight"] = "affinity"
     relation: str | None = None
 
