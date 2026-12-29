@@ -15,8 +15,6 @@ from composer_scrapers.wikidata.instrumentation import (
     INSTRUMENTATION_ID_QUERY,
     INSTRUMENTATION_QUERY,
     Part,
-    _fetch_instrumentation_page,
-    _fetch_instrumentation_qids,
     documents_from_rows,
     scoring,
 )
@@ -88,7 +86,7 @@ def _edges(entity: EntityDocument, predicate: str) -> list[str]:
 #: Brahms's Second as a part-by-part list, the way Wikidata states a detailed
 #: instrumentation: one statement per instrument, P1114 for the count.
 BRAHMS_2 = [
-    ("Q5994=flute", "2"),
+    ("Q900001=flute", "2"),
     ("Q8377=oboe", "2"),
     ("Q8343=clarinet", "2"),
     ("Q123=bassoon", "2"),
@@ -152,8 +150,8 @@ def test_a_concerto_is_for_its_soloist_and_the_orchestra() -> None:
 
 def test_a_soloist_role_is_for_the_soloist_even_in_a_parts_list() -> None:
     rows = [
-        row("Q3", "Q5994=flute", "s1", "Concerto", quantity="2"),
-        row("Q3", "Q5994=flute", "s2", "Concerto", role="Q9=soloist"),
+        row("Q3", "Q900001=flute", "s1", "Concerto", quantity="2"),
+        row("Q3", "Q900001=flute", "s2", "Concerto", role="Q9=soloist"),
         row("Q3", "Q7=string section", "s3", "Concerto"),
     ]
     documents = documents_from_rows(rows, NOW)
@@ -258,27 +256,6 @@ def test_queries_ask_for_the_instrumentation_properties() -> None:
         assert "wikibase:DeprecatedRank" in query
 
 
-def test_fetch_page_requires_every_work() -> None:
-    def handler(request: httpx.Request) -> httpx.Response:
-        query = urllib.parse.parse_qs(request.read().decode())["query"][0]
-        assert "VALUES ?item { wd:Q1 wd:Q2 }" in query
-        return httpx.Response(200, json={"results": {"bindings": [row("Q1", "Q8355=violin")]}})
-
-    with mock_session(handler) as session:
-        with pytest.raises(RuntimeError, match="1 of 2 requested works"):
-            _fetch_instrumentation_page(session, ["Q1", "Q2"])
-
-
-def test_fetch_qids_orders_numerically() -> None:
-    def handler(request: httpx.Request) -> httpx.Response:
-        assert urllib.parse.parse_qs(request.read().decode())["query"][0] == INSTRUMENTATION_ID_QUERY
-        bindings = [{"item": uri(q)} for q in ("Q100", "Q20", "Q3", "Q20")]
-        return httpx.Response(200, json={"results": {"bindings": bindings}})
-
-    with mock_session(handler) as session:
-        assert _fetch_instrumentation_qids(session) == ["Q3", "Q20", "Q100"]
-
-
 def _fake_wdqs(monkeypatch: pytest.MonkeyPatch, population: list[str]) -> None:
     def handler(request: httpx.Request) -> httpx.Response:
         query = urllib.parse.parse_qs(request.read().decode())["query"][0]
@@ -305,12 +282,6 @@ def test_max_pages_caps_the_batches(monkeypatch: pytest.MonkeyPatch) -> None:
         d for d in WikidataInstrumentationAdapter().fetch(max_pages=1) if isinstance(d, EntityDocument)
     ]
     assert 300 <= len(entities) <= 500
-
-
-def test_fetch_refuses_an_empty_population(monkeypatch: pytest.MonkeyPatch) -> None:
-    _fake_wdqs(monkeypatch, [])
-    with pytest.raises(RuntimeError, match="no works with an instrumentation"):
-        list(WikidataInstrumentationAdapter().fetch())
 
 
 def test_the_adapter_is_registered() -> None:

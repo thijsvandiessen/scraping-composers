@@ -25,16 +25,11 @@ from composer_schema.premiere import PREMIERE_KEY, supersedes
 from .. import HttpSourceAdapter, RefreshCadence, WorkMentionDocument
 from .parse import BARE_QID, BASE_URL, ENTITY, format_time, label, language, literal
 from .query import (
-    LABEL_LANGUAGES,
     REQUEST_DELAY_S,
     TIMEOUT_S,
-    capped,
-    numeric_qids,
-    pages,
+    WorkSet,
     qid,
-    run_covered_query,
-    run_query,
-    values,
+    work_pages,
 )
 
 log = logging.getLogger(__name__)
@@ -61,20 +56,7 @@ WHERE {{
 }}
 """
 
-
-def _fetch_work_qids(session: SourceSession) -> list[str]:
-    """Every QID with a premiere date and a composer, numerically ordered."""
-    qids = {qid(row) for row in run_query(session, WORK_ID_QUERY, "work id list")}
-    return numeric_qids(qids)
-
-
-def _fetch_work_page(session: SourceSession, qids: list[str]) -> list[dict[str, Any]]:
-    """The detail rows for one batch of works. Every bound id matched the id
-    query's required patterns, so each must come back; a short answer means
-    rows went missing in transit (issue #181) and fails the run -- and is
-    never mirrored."""
-    query = WORK_QUERY.format(values=values(qids), languages=LABEL_LANGUAGES)
-    return run_covered_query(session, query, qids, f"page of {len(qids)} works", item_label="works")
+PREMIERED_WORKS = WorkSet("wikidata_works", "works with a premiere date", WORK_ID_QUERY, WORK_QUERY)
 
 
 def _fold_work_rows(rows: list[dict[str, Any]]) -> dict[str, dict[str, Any]]:
@@ -163,13 +145,5 @@ class WikidataWorksAdapter(HttpSourceAdapter[WorkMentionDocument]):
         """Yield a mention for every work Wikidata records a premiere for.
         ``max_pages`` caps the number of batches, for test runs; ids are
         numerically ordered, so a capped run sees the longest-known works."""
-        qids = _fetch_work_qids(session)
-        if not qids:
-            raise RuntimeError("wikidata returned no works with a premiere date")
-        batches = capped(pages(qids), max_pages)
-        log.info("wikidata_works: %d works in %d pages", len(qids), len(batches))
-
-        for page, batch in enumerate(batches, start=1):
-            mentions = _mentions_from_rows(_fetch_work_page(session, batch), datetime.now(UTC))
-            log.info("wikidata_works page %d/%d: %d mentions", page, len(batches), len(mentions))
-            yield from mentions
+        for rows in work_pages(session, PREMIERED_WORKS, max_pages):
+            yield from _mentions_from_rows(rows, datetime.now(UTC))

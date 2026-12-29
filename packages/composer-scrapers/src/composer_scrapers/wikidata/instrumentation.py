@@ -33,11 +33,11 @@ it is read from the shape of the list:
 - the other instruments are what the work is for only when the list is a short
   list of forces ("violin, piano"; "violin, orchestra"). A list with a count on
   it, an orchestral section ("string section") or more than
-  :data:`MAX_FORCES` instruments is the parts an orchestra plays, so those
-  instruments are only included: Brahms's Second is not a work for flute.
+  :data:`~composer_schema.scoring.MAX_FORCES` instruments is the parts an
+  orchestra plays, so those instruments are only included: Brahms's Second is
+  not a work for flute.
 
-Paging is the other work adapters': one id-list query, then VALUES batches of
-detail rows, each checked for coverage before it is mirrored.
+Paging is :func:`~.query.work_pages`, as for the other work adapters.
 """
 
 from __future__ import annotations
@@ -58,28 +58,19 @@ from composer_schema.instrumentation import (
     members_of,
     parse_instrumentation,
 )
+from composer_schema.scoring import MAX_FORCES
 
 from .. import EntityDocument, HttpSourceAdapter, RefreshCadence, SourceClaim, WorkMentionDocument
 from .parse import BASE_URL, ENTITY, entity_qid, label, language, literal
 from .query import (
-    LABEL_LANGUAGES,
     REQUEST_DELAY_S,
     TIMEOUT_S,
-    capped,
-    numeric_qids,
-    pages,
+    WorkSet,
     qid,
-    run_covered_query,
-    run_query,
-    values,
+    work_pages,
 )
 
 log = logging.getLogger(__name__)
-
-#: The most instruments a list may name, ensembles and soloists aside, and
-#: still be read as what the work is for. A piano quartet's four forces pass; a
-#: symphony's dozen parts do not.
-MAX_FORCES = 4
 
 # Deprecated statements are left out of both queries alike, so a work whose only
 # P870 is deprecated is in neither and the detail page's coverage check holds.
@@ -108,6 +99,13 @@ WHERE {{
   SERVICE wikibase:label {{ bd:serviceParam wikibase:language "{languages}" . }}
 }}
 """
+
+INSTRUMENTATION_WORKS = WorkSet(
+    "wikidata_instrumentation",
+    "works with an instrumentation",
+    INSTRUMENTATION_ID_QUERY,
+    INSTRUMENTATION_QUERY,
+)
 
 
 @dataclass
@@ -293,21 +291,6 @@ def documents_from_rows(
     ]
 
 
-def _fetch_instrumentation_qids(session: SourceSession) -> list[str]:
-    """Every QID with a composer and a P870 statement, numerically ordered."""
-    rows = run_query(session, INSTRUMENTATION_ID_QUERY, "instrumentation work id list")
-    return numeric_qids({qid(row) for row in rows})
-
-
-def _fetch_instrumentation_page(session: SourceSession, qids: list[str]) -> list[dict[str, Any]]:
-    """The detail rows for one batch of works; a batch missing a bound id
-    fails the run and is never mirrored (issue #181)."""
-    query = INSTRUMENTATION_QUERY.format(values=values(qids), languages=LABEL_LANGUAGES)
-    return run_covered_query(
-        session, query, qids, f"page of {len(qids)} instrumented works", item_label="works"
-    )
-
-
 class WikidataInstrumentationAdapter(HttpSourceAdapter[WorkMentionDocument | EntityDocument]):
     name = "wikidata_instrumentation"
     base_url = BASE_URL
@@ -320,22 +303,13 @@ class WikidataInstrumentationAdapter(HttpSourceAdapter[WorkMentionDocument | Ent
     ) -> Iterator[WorkMentionDocument | EntityDocument]:
         """Yield the documents of every work Wikidata states an instrumentation
         for. ``max_pages`` caps the number of batches, for test runs."""
-        qids = _fetch_instrumentation_qids(session)
-        if not qids:
-            raise RuntimeError("wikidata returned no works with an instrumentation")
-        batches = capped(pages(qids), max_pages)
-        log.info("wikidata_instrumentation: %d works in %d pages", len(qids), len(batches))
-
         tally: Counter[str] = Counter()
         unmatched: Counter[str] = Counter()
-        for page, batch in enumerate(batches, start=1):
-            documents = documents_from_rows(
-                _fetch_instrumentation_page(session, batch), datetime.now(UTC), tally
-            )
+        for rows in work_pages(session, INSTRUMENTATION_WORKS, max_pages):
+            documents = documents_from_rows(rows, datetime.now(UTC), tally)
             for document in documents:
                 if isinstance(document, EntityDocument):
                     unmatched.update(document.raw["instrumentation"]["unmatched"])
-            log.info("wikidata_instrumentation page %d/%d: %d documents", page, len(batches), len(documents))
             yield from documents
         log.info("wikidata_instrumentation: %s", ", ".join(f"{n} {what}" for what, n in tally.items()))
         if unmatched:

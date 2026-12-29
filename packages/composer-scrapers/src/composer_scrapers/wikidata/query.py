@@ -40,7 +40,8 @@ from __future__ import annotations
 
 import json
 import logging
-from collections.abc import Callable, Iterable, Sequence
+from collections.abc import Callable, Iterable, Iterator, Sequence
+from dataclasses import dataclass
 from hashlib import blake2b
 from itertools import groupby
 from typing import Any
@@ -331,6 +332,40 @@ def run_covered_query(
             f"missing e.g. {sorted(missing)[:5]}"
         )
     return rows
+
+
+@dataclass(frozen=True)
+class WorkSet:
+    """The works one source reads from Wikidata, and the two queries it takes."""
+
+    source: str
+    #: What they are, for the log and the errors: "works with a premiere date".
+    what: str
+    #: Selects ``?item`` for every one of them.
+    id_query: str
+    #: Their detail, bound with ``{values}``, labelled in ``{languages}``. Every
+    #: item bound must come back: its required patterns are the id query's.
+    detail_query: str
+
+
+def work_pages(
+    session: SourceSession, works: WorkSet, max_pages: int | None = None
+) -> Iterator[list[dict[str, Any]]]:
+    """The detail rows of every work in ``works``, a page at a time.
+
+    ``max_pages`` caps the pages, for test runs: ids are ordered numerically, so
+    a capped run sees the longest-known works. No works at all, or a page missing
+    one that was asked for, fails the run (issue #181)."""
+    found = {qid(row) for row in run_query(session, works.id_query, f"id list of {works.what}")}
+    if not found:
+        raise RuntimeError(f"wikidata returned no {works.what}")
+    batches = capped(pages(numeric_qids(found)), max_pages)
+    log.info("%s: %d %s in %d pages", works.source, len(found), works.what, len(batches))
+    for page, batch in enumerate(batches, start=1):
+        query = works.detail_query.format(values=values(batch), languages=LABEL_LANGUAGES)
+        desc = f"{works.source} page {page}/{len(batches)}"
+        yield run_covered_query(session, query, batch, desc, item_label="works")
+        log.info("%s: page %d/%d done", works.source, page, len(batches))
 
 
 def fetch_population(session: SourceSession) -> dict[str, frozenset[str]]:

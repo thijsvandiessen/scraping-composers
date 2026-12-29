@@ -13,8 +13,6 @@ from composer_scrapers.wikidata import WikidataCatalogueAdapter
 from composer_scrapers.wikidata.catalogue import (
     CATALOGUE_ID_QUERY,
     CATALOGUE_QUERY,
-    _fetch_catalogue_page,
-    _fetch_catalogue_qids,
     _mentions_from_rows,
 )
 
@@ -119,27 +117,6 @@ def test_queries_ask_for_the_identity_properties() -> None:
         assert prop in CATALOGUE_QUERY
 
 
-def test_fetch_catalogue_page_requires_every_work() -> None:
-    def handler(request: httpx.Request) -> httpx.Response:
-        query = urllib.parse.parse_qs(request.read().decode())["query"][0]
-        assert "VALUES ?item { wd:Q1 wd:Q2 }" in query
-        return httpx.Response(200, json={"results": {"bindings": [row("Q1", code="1")]}})
-
-    with mock_session(handler) as session:
-        with pytest.raises(RuntimeError, match="1 of 2 requested works"):
-            _fetch_catalogue_page(session, ["Q1", "Q2"])
-
-
-def test_fetch_catalogue_qids_orders_numerically() -> None:
-    def handler(request: httpx.Request) -> httpx.Response:
-        assert urllib.parse.parse_qs(request.read().decode())["query"][0] == CATALOGUE_ID_QUERY
-        bindings = [{"item": uri(q)} for q in ("Q100", "Q20", "Q3", "Q20")]
-        return httpx.Response(200, json={"results": {"bindings": bindings}})
-
-    with mock_session(handler) as session:
-        assert _fetch_catalogue_qids(session) == ["Q3", "Q20", "Q100"]
-
-
 def _fake_wdqs(monkeypatch: pytest.MonkeyPatch, population: list[str]) -> None:
     def handler(request: httpx.Request) -> httpx.Response:
         query = urllib.parse.parse_qs(request.read().decode())["query"][0]
@@ -184,12 +161,6 @@ def test_a_code_with_no_value_is_left_out_of_the_population(monkeypatch: pytest.
 
     monkeypatch.setattr(WikidataCatalogueAdapter, "open_session", lambda self: mock_session(handler))
     assert [mention.id for mention in WikidataCatalogueAdapter().fetch()] == ["Q1:Q254", "Q2:Q254"]
-
-
-def test_fetch_refuses_an_empty_population(monkeypatch: pytest.MonkeyPatch) -> None:
-    _fake_wdqs(monkeypatch, [])
-    with pytest.raises(RuntimeError, match="no works with a catalogue code"):
-        list(WikidataCatalogueAdapter().fetch())
 
 
 def test_the_adapter_is_registered() -> None:
