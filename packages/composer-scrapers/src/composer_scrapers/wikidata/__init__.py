@@ -26,7 +26,8 @@ from datetime import UTC, datetime
 
 from composer_http import SourceSession
 
-from .. import EntityDocument, HttpSourceAdapter, RefreshCadence
+from .. import EntityDocument
+from .adapter import WikidataSource
 from .catalogue import WikidataCatalogueAdapter
 from .ensembles import WikidataEnsemblesAdapter
 from .genres import WikidataGenresAdapter
@@ -35,8 +36,6 @@ from .parse import BASE_URL, records_from_rows
 from .performers import WikidataPerformersAdapter
 from .places import WikidataPlacesAdapter
 from .query import (
-    REQUEST_DELAY_S,
-    TIMEOUT_S,
     capped,
     fetch_metrics,
     fetch_names,
@@ -61,12 +60,8 @@ __all__ = [
 ]
 
 
-class WikidataAdapter(HttpSourceAdapter[EntityDocument]):
+class WikidataAdapter(WikidataSource[EntityDocument]):
     name = "wikidata"
-    base_url = BASE_URL
-    cadence = RefreshCadence.YEARLY
-    request_delay_s = REQUEST_DELAY_S
-    timeout_s = TIMEOUT_S
 
     def scrape(self, session: SourceSession, max_pages: int | None = None) -> Iterator[EntityDocument]:
         """Yield every composer and conductor on Wikidata (``query.OCCUPATIONS``).

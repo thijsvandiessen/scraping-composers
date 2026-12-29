@@ -60,11 +60,10 @@ from composer_schema.instrumentation import (
 )
 from composer_schema.scoring import MAX_FORCES
 
-from .. import EntityDocument, HttpSourceAdapter, RefreshCadence, SourceClaim, WorkMentionDocument
+from .. import EntityDocument, SourceClaim, WorkMentionDocument
+from .adapter import WikidataSource
 from .parse import BASE_URL, ENTITY, entity_qid, label, language, literal
 from .query import (
-    REQUEST_DELAY_S,
-    TIMEOUT_S,
     WorkSet,
     qid,
     work_pages,
@@ -291,12 +290,8 @@ def documents_from_rows(
     ]
 
 
-class WikidataInstrumentationAdapter(HttpSourceAdapter[WorkMentionDocument | EntityDocument]):
+class WikidataInstrumentationAdapter(WikidataSource[WorkMentionDocument | EntityDocument]):
     name = "wikidata_instrumentation"
-    base_url = BASE_URL
-    cadence = RefreshCadence.YEARLY
-    request_delay_s = REQUEST_DELAY_S
-    timeout_s = TIMEOUT_S
 
     def scrape(
         self, session: SourceSession, max_pages: int | None = None

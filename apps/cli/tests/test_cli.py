@@ -1290,7 +1290,9 @@ def test_fetch_options_come_from_the_settings(tmp_path: Path, monkeypatch: pytes
     monkeypatch.setattr(settings, "scraper_contact_email", "someone@example.org")
     monkeypatch.setattr(settings, "page_cache_path", str(tmp_path / "pages.db"))
     monkeypatch.setattr(settings, "performer_names_path", str(tmp_path / "names.txt"))
+    monkeypatch.setattr(settings, "wikidata_sparql_url", "https://query-next.example/sparql")
     options = fetch_options()
+    assert options.wikidata_sparql_url == "https://query-next.example/sparql"
     assert options.contact_email == "someone@example.org"
     assert options.page_cache_path == tmp_path / "pages.db"
     assert options.performer_names_path == tmp_path / "names.txt"

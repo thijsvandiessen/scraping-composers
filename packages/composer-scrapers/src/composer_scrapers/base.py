@@ -51,6 +51,8 @@ class FetchOptions:
     page_cache_path: Path | None = None
     #: The names the ``wikidata_performers`` source looks up, one per line.
     performer_names_path: Path | None = None
+    #: The Wikidata query endpoint; None is the one the queries were written for.
+    wikidata_sparql_url: str | None = None
 
 
 class HttpSourceAdapter[Doc: EntityDocument | WorkMentionDocument](SourceAdapter):

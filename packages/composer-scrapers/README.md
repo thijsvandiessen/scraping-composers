@@ -118,6 +118,29 @@ orchestra"), and only `includes_instrument` once the list carries a count, an
 orchestral section ("string section") or more than four instruments, which is
 an orchestra's parts: Brahms's Second is not a work for flute.
 
+### The Wikidata query service
+
+Every `wikidata*` source posts SPARQL to v1 of the Wikidata Query Service
+(`https://query.wikidata.org/sparql`, Blazegraph). Wikimedia replaces it with v2
+(QLever, `https://query-next.wikidata.org/sparql`): v1 may get slower from
+February 2027 and stops after June 2027 (#520). `WIKIDATA_SPARQL_URL` points the
+sources at another endpoint, to try v2 before the default changes:
+
+```bash
+WIKIDATA_SPARQL_URL=https://query-next.wikidata.org/sparql \
+  uv run composer-ingest fetch wikidata_works --max-pages 1
+```
+
+None of the queries has been run on v2 yet. What to expect:
+
+- `wikidata_ensembles` cannot run there: v2 has no `SERVICE wikibase:mwapi`,
+  which `NAME_GROUP_ID_QUERY` uses to search names. It needs the search API
+  itself (`www.wikidata.org/w/api.php`) instead.
+- `hint:Query` does nothing on v2, and the queries that carry it are ordered by
+  hand for Blazegraph's planner.
+- The mirror is keyed by endpoint, so the first fetch from another one asks
+  everything again.
+
 ## Adding a source
 
 Every source has the same shape. Create a package
@@ -295,7 +318,8 @@ language of the label it kept, and an ensemble named from another language
 
 `test_wikidata_work_pages.py` covers the paging `wikidata_works`, `wikidata_catalogue`
 and `wikidata_instrumentation` share: ids in numeric order, every work of a batch
-required back, and no works at all failing the run.
+required back, and no works at all failing the run. It also checks that every
+Wikidata source queries the endpoint `WIKIDATA_SPARQL_URL` names.
 
 `test_wikidata_query_shapes.py` guards the SPARQL text of every Wikidata
 adapter, which the fake WDQS above never runs: no id query walks

@@ -88,6 +88,8 @@ class SourceSession:
         self.delay_s = self.pacer.delay_s if self.pacer is not None else 0.0
         self.max_age = max_age
         self.cache = cache
+        #: Where the source's API is, when the caller chose another than its usual one.
+        self.api_url: str | None = None
         self.requests = 0
         self._last_request: float | None = None
 

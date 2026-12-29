@@ -22,11 +22,10 @@ from typing import Any
 from composer_http import SourceSession
 from composer_schema.premiere import PREMIERE_KEY, supersedes
 
-from .. import HttpSourceAdapter, RefreshCadence, WorkMentionDocument
+from .. import WorkMentionDocument
+from .adapter import WikidataSource
 from .parse import BARE_QID, BASE_URL, ENTITY, format_time, label, language, literal
 from .query import (
-    REQUEST_DELAY_S,
-    TIMEOUT_S,
     WorkSet,
     qid,
     work_pages,
@@ -134,12 +133,8 @@ def _mentions_from_rows(rows: list[dict[str, Any]], ingested_at: datetime) -> li
     return mentions
 
 
-class WikidataWorksAdapter(HttpSourceAdapter[WorkMentionDocument]):
+class WikidataWorksAdapter(WikidataSource[WorkMentionDocument]):
     name = "wikidata_works"
-    base_url = BASE_URL
-    cadence = RefreshCadence.YEARLY
-    request_delay_s = REQUEST_DELAY_S
-    timeout_s = TIMEOUT_S
 
     def scrape(self, session: SourceSession, max_pages: int | None = None) -> Iterator[WorkMentionDocument]:
         """Yield a mention for every work Wikidata records a premiere for.

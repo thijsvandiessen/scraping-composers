@@ -32,12 +32,11 @@ from typing import Any
 from composer_http import SourceSession
 from composer_schema import CLASSICAL_NAME_CUES, ensemble_type_from_name
 
-from .. import EntityDocument, HttpSourceAdapter, RefreshCadence, SourceClaim
+from .. import EntityDocument, SourceClaim
+from .adapter import WikidataSource
 from .parse import BARE_QID, BASE_URL, ENTITY, label, language, literal
 from .query import (
     LABEL_LANGUAGES,
-    REQUEST_DELAY_S,
-    TIMEOUT_S,
     capped,
     numeric_qids,
     pages,
@@ -432,12 +431,8 @@ def _documents_from_rows(
     return documents
 
 
-class WikidataEnsemblesAdapter(HttpSourceAdapter[EntityDocument]):
+class WikidataEnsemblesAdapter(WikidataSource[EntityDocument]):
     name = "wikidata_ensembles"
-    base_url = BASE_URL
-    cadence = RefreshCadence.YEARLY
-    request_delay_s = REQUEST_DELAY_S
-    timeout_s = TIMEOUT_S
 
     def scrape(self, session: SourceSession, max_pages: int | None = None) -> Iterator[EntityDocument]:
         """Yield every orchestra, choir, string quartet and opera company on

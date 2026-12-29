@@ -30,13 +30,12 @@ from pathlib import Path
 from composer_http import SourceSession
 from composer_schema.instruments import instruments_in
 
-from .. import EntityDocument, HttpSourceAdapter, RefreshCadence, SourceClaim
-from .parse import BASE_URL, entity_qid, label, records_from_rows
+from .. import EntityDocument, SourceClaim
+from .adapter import WikidataSource
+from .parse import entity_qid, label, records_from_rows
 from .query import (
     LABEL_LANGUAGES,
     OCCUPATIONS,
-    REQUEST_DELAY_S,
-    TIMEOUT_S,
     capped,
     fetch_metrics,
     fetch_names,
@@ -202,12 +201,8 @@ def fetch_playing(session: SourceSession, qids: list[str]) -> dict[str, Playing]
     return found
 
 
-class WikidataPerformersAdapter(HttpSourceAdapter[EntityDocument]):
+class WikidataPerformersAdapter(WikidataSource[EntityDocument]):
     name = "wikidata_performers"
-    base_url = BASE_URL
-    cadence = RefreshCadence.YEARLY
-    request_delay_s = REQUEST_DELAY_S
-    timeout_s = TIMEOUT_S
 
     def scrape(self, session: SourceSession, max_pages: int | None = None) -> Iterator[EntityDocument]:
         """Yield every musician who carries one of the listed names.

@@ -56,12 +56,11 @@ from typing import Any
 import httpx
 from composer_http import SourceSession
 
-from .. import EntityDocument, HttpSourceAdapter, RefreshCadence, SourceClaim
+from .. import EntityDocument, SourceClaim
+from .adapter import WikidataSource
 from .parse import BARE_QID, BASE_URL, language, literal
 from .query import (
     LABEL_LANGUAGES,
-    REQUEST_DELAY_S,
-    TIMEOUT_S,
     fetch_qids,
     numeric_qids,
     pages,
@@ -408,12 +407,8 @@ class _Walk:
         return nodes
 
 
-class WikidataGenresAdapter(HttpSourceAdapter[EntityDocument]):
+class WikidataGenresAdapter(WikidataSource[EntityDocument]):
     name = "wikidata_genres"
-    base_url = BASE_URL
-    cadence = RefreshCadence.YEARLY
-    request_delay_s = REQUEST_DELAY_S
-    timeout_s = TIMEOUT_S
 
     def scrape(self, session: SourceSession, max_pages: int | None = None) -> Iterator[EntityDocument]:
         """Yield every genre and movement the composers use, and their

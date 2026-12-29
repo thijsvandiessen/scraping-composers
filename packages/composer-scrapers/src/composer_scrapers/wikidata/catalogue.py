@@ -35,11 +35,10 @@ from typing import Any
 
 from composer_http import SourceSession
 
-from .. import HttpSourceAdapter, RefreshCadence, WorkMentionDocument
+from .. import WorkMentionDocument
+from .adapter import WikidataSource
 from .parse import BASE_URL, ENTITY, entity_qid, label, language, literal
 from .query import (
-    REQUEST_DELAY_S,
-    TIMEOUT_S,
     WorkSet,
     numeric_qids,
     qid,
@@ -159,12 +158,8 @@ def _mentions_from_rows(rows: list[dict[str, Any]], ingested_at: datetime) -> li
     return mentions
 
 
-class WikidataCatalogueAdapter(HttpSourceAdapter[WorkMentionDocument]):
+class WikidataCatalogueAdapter(WikidataSource[WorkMentionDocument]):
     name = "wikidata_catalogue"
-    base_url = BASE_URL
-    cadence = RefreshCadence.YEARLY
-    request_delay_s = REQUEST_DELAY_S
-    timeout_s = TIMEOUT_S
 
     def scrape(self, session: SourceSession, max_pages: int | None = None) -> Iterator[WorkMentionDocument]:
         """Yield a mention for every work Wikidata gives a catalogue number.

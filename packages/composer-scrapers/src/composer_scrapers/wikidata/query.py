@@ -53,6 +53,9 @@ from .parse import METRICS, RELATIONS, entity_qid, label, literal
 
 log = logging.getLogger(__name__)
 
+#: Where queries go unless ``WIKIDATA_SPARQL_URL`` names another endpoint. This is
+#: v1 of the service (Blazegraph), which Wikimedia retires in June 2027; see the
+#: README on moving to v2 (#520).
 SPARQL_URL = "https://query.wikidata.org/sparql"
 #: The most items one page asks for (see :func:`pages`).
 PAGE_SIZE = 500
@@ -232,11 +235,11 @@ def run_query(
     With ``mirror``, the answer is stored under a digest of the query, and only
     when ``complete`` (if given) accepts its rows."""
 
+    endpoint = session.api_url or SPARQL_URL
+
     def produce() -> str:
         def do() -> str:
-            text = session.post_text(
-                SPARQL_URL, label=desc, data={"query": query, "format": "json"}, retries=1
-            )
+            text = session.post_text(endpoint, label=desc, data={"query": query, "format": "json"}, retries=1)
             _bindings(text)  # a truncated body fails here, inside the retry loop
             return text
 
@@ -251,7 +254,7 @@ def run_query(
     def valid(text: str) -> bool:
         return complete is None or complete(_bindings(text))
 
-    key = "sparql://wikidata/" + request_fingerprint("POST", SPARQL_URL, query)
+    key = "sparql://wikidata/" + request_fingerprint("POST", endpoint, query)
     return _bindings(session.mirrored(key, produce, valid=valid))
 
 
