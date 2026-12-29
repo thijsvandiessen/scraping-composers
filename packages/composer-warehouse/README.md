@@ -43,8 +43,9 @@ source's protocol.
    - A new `WorkMentionDocument` lands in `raw_work_mentions` and immediately
      runs through the work-matching pipeline (see [Works](#works)).
    - A **placeholder name** is never minted as a person: "Anonymous",
-     "Traditional", "Various (Artists)", "Unknown", "N.N.", "Audience" and their
-     spellings (`PLACEHOLDER_PERSON_KEYS` in `ingestion/entities.py`). Sources
+     "Traditional", "Various (Artists)", "Unknown", "N.N.", "null", "Audience" and
+     their spellings (`PLACEHOLDER_PERSON_KEYS` in `ingestion/entities.py`), nor
+     is a piece of a page: a Markdown heading, or a label over 200 characters. Sources
      keep them verbatim, so the warehouse decides. A mention by one gets no
      composer (its `raw_composer` keeps the attribution), a claim pointing at
      one is dropped, and a source's own record for one is stored with no entity.
@@ -61,7 +62,8 @@ source's protocol.
      model note is dropped ("Chopin (arr. Liszt)", "Bach (Arr: Gounod)",
      "Crüger, Johann (nach Loys Bourgeois)"), and a publisher's credit line
      keeps only its composer (`Britten - Tircuit, Heuwell (Arranger)` →
-     "Britten"). A bare URL, like the Wikidata "unknown value"
+     "Britten"), and IMSLP's note telling namesakes apart
+     (`Aleksandrov, Anatoly @author^`) and a trailing comma go. A bare URL, like the Wikidata "unknown value"
      (`…/.well-known/genid/…`), counts as a placeholder and is never a person.
      The scrapers clean these themselves now, but bronze keeps their older
      snapshots and a rebuild replays them. Kept, each was a person of its own
@@ -588,7 +590,8 @@ the source's name: the archive's own concert id (berlinphil, carnegiehall, felix
 stockholm, wienerphil),
 program + date (nyphil), or date + city (concertgebouw_archive). A new source
 that writes one of these needs no change in `concerts/payloads.py`. The Concertgebouw
-archive loaded under its old name, `concertgebouw`, is skipped. Conductors, soloists (with their instrument/voice) _and the
+archive loaded under its old name, `concertgebouw`, is skipped (`renamed.py`), as it is by
+`rebuild-silver` when the bucket holds the archive under its new name too. Conductors, soloists (with their instrument/voice) _and the
 orchestra_ are resolved to entities by normalized name — against the person
 **and** ensemble entities whatever the credit's role, because a credit's slot
 says how the source filed the name, not what the name is (choirs turn up among
@@ -813,7 +816,7 @@ factories) come from `composer_warehouse.testing`.
 | `test_recording_cluster_properties.py` | Property-based (Hypothesis) over generated pages: every row in exactly one cluster, never two catalogue numbers in one release, clusters unchanged when page keys are respelled (and so re-sorted), a page with another title changing nothing, and plain connected components of the performer links wherever no block has two catalogue numbers. |
 | `test_freshness.py` | Promote's refresh skipped while silver is unchanged, and run after a load (one of the same records too), a person match or link, a review decision, a changed work match, a code change, during a running load, and after a refresh that failed part-way. |
 | `test_transactions.py` | No pass over silver commits: each one, and all of them in a row, undone by a rollback; a caller's pending changes surviving the passes that expire the session; and a failing `refresh_derived` keeping the passes that finished. |
-| `test_rebuild.py` | `rebuild-silver`: replaying every bucket source and run (each load, the dedupe, the derive passes and the swap timed in the manifest), preserving human decisions (one on a performer split from a namesake too), skipping raw-page snapshots, failure keeping the old database, refusing a missing or pages-only bucket with the database and manifest untouched while one loadable source still rebuilds (#192), work links recreated on every rebuild, works split across a composer's duplicate entities folded after the dedupe (#362), the same genre entities and links as a live ingest when old label-only runs are replayed, and the cross-source caches loaded once per rebuild, not once per source (#136). Two cases also run on Postgres, one checking the rebuilt concert keeps its derived id. |
+| `test_rebuild.py` | `rebuild-silver`: replaying every bucket source and run (each load, the dedupe, the derive passes and the swap timed in the manifest), preserving human decisions (one on a performer split from a namesake too), skipping raw-page snapshots and the copy a renamed source left under its old name, failure keeping the old database, refusing a missing or pages-only bucket with the database and manifest untouched while one loadable source still rebuilds (#192), work links recreated on every rebuild, works split across a composer's duplicate entities folded after the dedupe (#362), the same genre entities and links as a live ingest when old label-only runs are replayed, and the cross-source caches loaded once per rebuild, not once per source (#136). Two cases also run on Postgres, one checking the rebuilt concert keeps its derived id. |
 | `test_pipeline_properties.py` | Property-based (Hypothesis) over generated sources (persons, plain, concert and recording mentions from a small shared vocabulary), comparing every silver table by content rather than by id: re-ingesting the same documents changing nothing, before and after the dedupe and derivation passes; the same silver for any source order, apart from what is first-come by design (entity labels, a work's canonical title, each mention's match status, a waiting mention's title and catalogue number counted with the work it waits on); and two `rebuild-silver` runs from one bucket building identical silver. A guard fails when a new table isn't in the comparison. |
 | `test_genres.py` | Genres and movements keyed on their QID across label changes, the record and claim paths meeting on one entity, label keys without a QID, linking label-only genres by label or alias (and not when ambiguous), relinking from scratch, the same genre set for any ingest order, and the orphan report's counts and ranking, musical forms counted apart from the orphans, and the share of person tags reached. |
 | `test_quality.py` | The quality report: each check's count on a small silver (dates conflicting only once two sources are pooled, label markup, too short and too long, refused claims by reason, the mention share per source), an empty silver measuring zero, and `regressions` naming only gated checks that got worse beyond their tolerance and passing checks the baseline lacks. |

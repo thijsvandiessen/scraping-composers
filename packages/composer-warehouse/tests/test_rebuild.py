@@ -621,6 +621,17 @@ def test_replayable_sources_lists_the_bucket_not_a_registry(tmp_path: Path) -> N
     assert all(len(run_ids) == 1 for _, run_ids in replayable)
 
 
+def test_replayable_sources_skips_a_renamed_sources_old_copy(tmp_path: Path) -> None:
+    """Replayed, it would be a second source for the facts of the first (#585)."""
+    bucket = LocalBucket(tmp_path / "bucket")
+    Scraper(FakeSource(records=(person("Anon"),), name="concertgebouw")).fetch_to_bucket(bucket)
+    # the only copy there is: better under its old name than not at all
+    assert [name for name, _ in replayable_sources(bucket)] == ["concertgebouw"]
+
+    Scraper(FakeSource(records=(person("Anon"),), name="concertgebouw_archive")).fetch_to_bucket(bucket)
+    assert [name for name, _ in replayable_sources(bucket)] == ["concertgebouw_archive"]
+
+
 # --------------------------------------------------------------------------
 # The same rebuild, against Postgres. These prove the whole ingest → dedupe →
 # derive stack is dialect-clean, and that the schema swap carries a real

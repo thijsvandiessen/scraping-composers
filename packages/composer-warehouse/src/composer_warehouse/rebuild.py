@@ -53,6 +53,7 @@ from .credits import derive_credits
 from .derived import refresh_derived
 from .ingestion import ingest_documents, load_caches, new_work
 from .persons import dedupe_persons
+from .renamed import RENAMED_SOURCES
 from .works import add_alias, extract_features
 
 log = logging.getLogger(__name__)
@@ -221,10 +222,16 @@ def replayable_sources(bucket: Bucket) -> list[tuple[str, list[str]]]:
     snapshot is often raw ``pages``, which ``deserialize_document`` refuses.
 
     Sources whose only snapshots are raw pages (crawled but not yet extracted)
-    have nothing loadable and are left out.
+    have nothing loadable and are left out. So is the copy a renamed source left
+    under its old name (:data:`~.renamed.RENAMED_SOURCES`), once the new name
+    has something to replay.
     """
     with_runs = ((name, all_document_run_ids(bucket, name)) for name in bucket.list_sources())
-    return [(name, run_ids) for name, run_ids in with_runs if run_ids]
+    replayable = {name: run_ids for name, run_ids in with_runs if run_ids}
+    for old, new in RENAMED_SOURCES.items():
+        if new in replayable and replayable.pop(old, None):
+            log.info("not replaying %s: the source is now %s, which the bucket has too", old, new)
+    return list(replayable.items())
 
 
 class NothingToReplayError(ValueError):

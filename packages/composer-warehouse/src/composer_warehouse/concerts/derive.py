@@ -36,15 +36,10 @@ from sqlalchemy.orm import Session
 from ..derived import ParticipantResolver
 from ..ensembles import alias_index
 from ..persons.namesakes import separate_namesakes
+from ..renamed import RENAMED_SOURCES
 from .payloads import concert_fields
 
 INSERT_BATCH = 1000
-
-
-#: Names a source no longer goes by. A bucket fetched under the old name still
-#: loads, beside the same archive under its new one, so its concerts would all
-#: be there twice.
-RENAMED_SOURCES = frozenset({"concertgebouw"})  # now concertgebouw_archive
 
 
 @dataclass(frozen=True)
