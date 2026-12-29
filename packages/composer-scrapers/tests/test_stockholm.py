@@ -155,6 +155,7 @@ def test_a_name_without_the_editors_asides(listed: str, cleaned: str) -> None:
         (f"{WIKIPEDIA}/Brysselkvartetten", "Daucher, Hans", None),
         (f"{WIKIPEDIA}/Florentiner_Streichquartett", "Masi, Enrico", None),
         ("https://levandemusikarv.se/composers/aulin-tor/", "Aulin, Tor", None),
+        ("https://notwikipedia.org/wiki/Tor_Aulin", "Aulin, Tor", None),
         (None, "Aulin, Tor", None),
     ],
 )

@@ -116,7 +116,7 @@ def linked_name(link: str | None, listed: str) -> str | None:
     Rossini", "Anton Rubenstein". None where the article has another surname: it
     is about the person's quartet, or gives a name the programmes didn't."""
     parts = urlsplit(link or "")
-    if not parts.netloc.endswith("wikipedia.org") or not parts.path.startswith("/wiki/"):
+    if not parts.netloc.endswith(".wikipedia.org") or not parts.path.startswith("/wiki/"):
         return None
     name = _ASIDE.sub("", unquote(parts.path.removeprefix("/wiki/")).replace("_", " ")).strip()
     surname, words = listed.partition(",")[0].casefold(), name.casefold().split()
