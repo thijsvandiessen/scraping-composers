@@ -207,6 +207,15 @@ done
 if [ -n "$failed" ]; then echo "failed:$failed"; exit 1; fi
 '''
 
+[tasks."test:wikidata"]
+description = "Each Wikidata source's first page, live from $COMPOSER_TEST_WIKIDATA_URL or else the default query service"
+depends = ["install:python"]
+# One at a time: the service allows few queries at once from one address.
+run = """
+COMPOSER_TEST_WIKIDATA_URL="${COMPOSER_TEST_WIKIDATA_URL:-https://query.wikidata.org/sparql}" \\
+  uv run --directory packages/composer-scrapers pytest --rootdir . -n 0 -v --log-cli-level=INFO tests/test_wikidata_live.py
+"""
+
 [tasks.audit]
 description = "pip-audit over the pinned lock export (no re-resolve)"
 run = '''

@@ -127,11 +127,11 @@ February 2027 and stops after June 2027 (#520). `WIKIDATA_SPARQL_URL` points the
 sources at another endpoint, to try v2 before the default changes:
 
 ```bash
-WIKIDATA_SPARQL_URL=https://query-next.wikidata.org/sparql \
-  uv run composer-ingest fetch wikidata_works --max-pages 1
+COMPOSER_TEST_WIKIDATA_URL=https://query-next.wikidata.org/sparql mise run test:wikidata
 ```
 
-None of the queries has been run on v2 yet. What to expect:
+That fetches the first page of every source. None has been run on v2 yet. What
+to expect:
 
 - `wikidata_ensembles` cannot run there: v2 has no `SERVICE wikibase:mwapi`,
   which `NAME_GROUP_ID_QUERY` uses to search names. It needs the search API
@@ -320,6 +320,12 @@ language of the label it kept, and an ensemble named from another language
 and `wikidata_instrumentation` share: ids in numeric order, every work of a batch
 required back, and no works at all failing the run. It also checks that every
 Wikidata source queries the endpoint `WIKIDATA_SPARQL_URL` names.
+
+`test_wikidata_live.py` fetches each Wikidata source's first page from the real
+query service, which is the only way to see a query it refuses. It skips unless
+`COMPOSER_TEST_WIKIDATA_URL` is set: run `mise run test:wikidata`, with
+`SCRAPER_CONTACT_EMAIL` set. `.github/workflows/wikidata-live.yml` runs it weekly,
+and by hand against another endpoint.
 
 `test_wikidata_query_shapes.py` guards the SPARQL text of every Wikidata
 adapter, which the fake WDQS above never runs: no id query walks
