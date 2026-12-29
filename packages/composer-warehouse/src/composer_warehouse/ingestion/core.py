@@ -61,6 +61,8 @@ class IngestError(Exception):
 
 
 def _ingest_work_mention(state: IngestState, item: WorkMentionDocument, now: datetime) -> None:
+    if item.id in state.unflushed_mentions:
+        state.settle()
     existing = state.existing_mentions.get(item.id)
     if existing is not None:
         existing_mid, existing_hash = existing
@@ -100,12 +102,12 @@ def _ingest_work_mention(state: IngestState, item: WorkMentionDocument, now: dat
             update(RawWorkMention).where(RawWorkMention.id == existing_mid).values(**values)
         )
     else:
-        state.existing_mentions[item.id] = ingest_mention(state, item)
+        ingest_mention(state, item)
         state.new += 1
 
 
 def _add_record_claims(
-    state: IngestState, record: EntityDocument, record_id: int, entity_id: uuid.UUID
+    state: IngestState, record: EntityDocument, stored: EntityRecord | int, entity_id: uuid.UUID
 ) -> None:
     """Store the record's claims (plus a ``mentioned_in`` provenance claim),
     skipping any already present for this source. Called for brand-new records
@@ -113,9 +115,13 @@ def _add_record_claims(
     it a no-op (no write) for any claim already stored, so it's safe to call
     unconditionally on re-sighted records.
 
+    ``stored`` is the record's row, or its id when it was written before this
+    batch: a new row has no id yet, so its claims get theirs when both are flushed.
+
     A claim :func:`~.validate.check_claims` refuses (a death before the
     record's own birth date, a date in the future) is stored in
     ``rejected_claims`` with its reason instead, once per source."""
+    provenance = {"record_id": stored} if isinstance(stored, int) else {"record": stored}
     mention_url = record.url or state.source.base_url
     mention_key = (entity_id, "mentioned_in", None, mention_url, None)
     if mention_key not in state.existing_claims:
@@ -125,7 +131,7 @@ def _add_record_claims(
                 predicate="mentioned_in",
                 value=mention_url,
                 source_id=state.source.id,
-                record_id=record_id,
+                **provenance,
             )
         )
         state.existing_claims.add(mention_key)
@@ -158,7 +164,7 @@ def _add_record_claims(
                         qualifiers=qualifiers,
                         reason=reason,
                         source_id=state.source.id,
-                        record_id=record_id,
+                        **provenance,
                     )
                 )
                 state.existing_rejections.add(claim_key)
@@ -172,7 +178,7 @@ def _add_record_claims(
                     value=claim.value,
                     qualifiers=qualifiers,
                     source_id=state.source.id,
-                    record_id=record_id,
+                    **provenance,
                 )
             )
             state.existing_claims.add(claim_key)
@@ -203,16 +209,16 @@ def _create_entity_record(state: IngestState, record: EntityDocument) -> None:
         last_run_id=state.run.id,
     )
     state.session.add(db_record)
-    state.session.flush()
-    record_hash = content_hash(record.name, record.url, raw_json)
-    state.existing_records[record.id] = (db_record.id, entity_id, record_hash)
+    state.unflushed_records[record.id] = (db_record, content_hash(record.name, record.url, raw_json))
     state.new += 1
     if entity_id is not None:
         state.seen_entity_ids.add(entity_id)
-        _add_record_claims(state, record, db_record.id, entity_id)
+        _add_record_claims(state, record, db_record, entity_id)
 
 
 def _ingest_entity_record(state: IngestState, record: EntityDocument, now: datetime) -> None:
+    if record.id in state.unflushed_records:
+        state.settle()
     existing_entry = state.existing_records.get(record.id)
     if existing_entry is None:
         _create_entity_record(state, record)
@@ -253,6 +259,7 @@ def _ingest_entity_record(state: IngestState, record: EntityDocument, now: datet
 
 
 def _flush_batch(state: IngestState, now: datetime) -> None:
+    state.settle()
     flush_entity_timestamps(state.session, state.seen_entity_ids, state.edited_entity_ids, now)
     state.seen_entity_ids.clear()
     state.edited_entity_ids.clear()

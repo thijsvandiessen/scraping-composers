@@ -9,6 +9,7 @@ which the existing work.
 from __future__ import annotations
 
 import uuid
+from difflib import SequenceMatcher
 
 from composer_warehouse.works.extract import WorkFeatures, extract_features
 from composer_warehouse.works.match import (
@@ -47,6 +48,15 @@ def features(draw: st.DrawFn) -> WorkFeatures:
 def test_title_ratio_is_symmetric(a: str, b: str) -> None:
     # difflib's own ratio gives 0.105 one way and 0.211 the other for the example.
     assert title_ratio(a, b) == title_ratio(b, a)
+
+
+@given(st.one_of(st.text(), titles), st.one_of(st.text(), titles))
+@example("symphony symphony", "no")
+@example("sonata " * 40, "sonate " * 40)  # past the 200 characters where difflib drops common ones
+def test_title_ratio_is_difflibs(a: str, b: str) -> None:
+    # The compiled matcher must not move a single score.
+    first, second = sorted((a, b))
+    assert title_ratio(a, b) == SequenceMatcher(None, first, second).ratio()
 
 
 @settings(deadline=None)

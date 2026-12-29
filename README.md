@@ -1,6 +1,6 @@
 # composer-ingest
 
-Ingests classical composer, work, concert and recording data from 22 sources into
+Ingests classical composer, work, concert and recording data from 31 sources into
 a database, with full provenance: every record knows which source it came from,
 when it was first and last seen, and which ingest run produced it.
 
@@ -43,11 +43,48 @@ Data lives in three tiers:
 - **Gold** (`gold.db`) — the curated copy rebuilt from silver by `promote`,
   which the product API and the frontend serve.
 
+```mermaid
+flowchart TB
+    subgraph control["Start the pipeline steps"]
+        cli["<b>cli</b><br/>composer-ingest"]
+        admin["<b>admin-api</b><br/>FastAPI"]
+    end
+
+    sources(["Source sites and APIs"])
+    fetch["<b>fetch</b><br/>composer-scrapers<br/>composer-http"]
+    bronze[("<b>Bronze</b><br/>raw NDJSON bucket<br/>composer-bronze")]
+    load["<b>load</b> / <b>rebuild-silver</b><br/>composer-warehouse"]
+    silver[("<b>Silver</b><br/>staging database<br/>SQLite or Postgres")]
+    promote["<b>promote</b><br/>composer-gold"]
+    gold[("<b>Gold</b><br/>curated database<br/>SQLite or Postgres")]
+
+    subgraph api["consumer-api (FastAPI, read-only)"]
+        silverapi["staging API"]
+        goldapi["product API"]
+    end
+
+    subgraph ui["Web interfaces"]
+        dashboard["<b>dashboard</b><br/>Django"]
+        frontend["<b>frontend</b><br/>Astro"]
+    end
+
+    neo4j[("<b>Neo4j</b><br/>composer-graph")]
+    kumu["<b>Kumu export</b><br/>composer-gold"]
+
+    sources --> fetch --> bronze --> load --> silver --> promote --> gold
+    control -.-> fetch & load & promote
+    silver --> silverapi --> dashboard
+    gold --> goldapi --> dashboard & frontend
+    gold --> neo4j -->|connections snapshot| gold
+    gold --> kumu
+    dashboard -.-> admin
 ```
-sources ──fetch──▶ bronze ───load────▶ silver ──promote──▶ gold ──▶ consumer API ──▶ frontend
-                                         ▲                    └──▶ Kumu, Neo4j exports
-                       rebuild-silver ───┘ (replays bronze)
-```
+
+Solid arrows are data moving, dotted arrows are one part starting another. Each
+step names the package that owns it. The Neo4j and Kumu exports are started from
+the CLI only. Left out are the packages the steps share, `composer-schema`,
+`composer-models` and `composer-build`, and the apps' settings,
+`composer-config`, all described under [Layout](#layout).
 
 Entities are connected by claims, the Wikidata pattern: two sources asserting
 conflicting facts coexist as two claims, each carrying its source and the raw
@@ -102,11 +139,12 @@ how silver's schema is migrated is in [`composer-models`](packages/composer-mode
 ## Sources
 
 `imslp`, `imslp_works`, `imslp_recordings`, `wikidata`, `wikidata_works`, `wikidata_places`,
-`wikidata_genres`, `wikidata_ensembles`, `wikidata_catalogue`, `wikidata_instrumentation`, `openopus`,
+`wikidata_genres`, `wikidata_ensembles`, `wikidata_catalogue`, `wikidata_instrumentation`,
+`wikidata_performers`, `openopus`,
 `classicalmusiconline`, `classicapedia`, `musiclineage`, `harant`, `pianist_genealogy`, `classicfm`,
-`concertgebouw_archive`, `rco`, `nyphil`, `berlinphil`, `wienerphil`, `laphil`, `roh`, `decca`, `harmoniamundi`, `boosey`,
-`baerenreiter` and `henle`. What each one reads, its refresh cadence, per-source
-notes, and how to add a source are in
+`concertgebouw_archive`, `rco`, `nyphil`, `carnegiehall`, `berlinphil`, `wienerphil`, `laphil`, `felixmeritis`,
+`stockholm`, `roh`, `decca`, `dg`, `harmoniamundi`, `boosey`, `baerenreiter` and `henle`. What each one
+reads, its refresh cadence, per-source notes, and how to add a source are in
 [`composer-scrapers`](packages/composer-scrapers/README.md).
 
 ## Layout
@@ -117,12 +155,13 @@ the tiers below them.
 
 | Member | What it is |
 | --- | --- |
-| [`composer-config`](packages/composer-config/README.md) | the settings object every member reads |
+| [`composer-config`](packages/composer-config/README.md) | the settings, read by the apps and passed on to the packages |
 | [`composer-schema`](packages/composer-schema/README.md) | source contracts: document types, the `SourceAdapter` interface, the ensemble guard, instrumentation parsing |
 | [`composer-models`](packages/composer-models/README.md) | the silver/gold ORM schema, entity identity, and Postgres migrations |
 | [`composer-http`](packages/composer-http/README.md) | polite, retrying HTTP, the `SourceSession`, and the page mirror |
 | [`composer-bronze`](packages/composer-bronze/README.md) | the raw NDJSON bucket and the fetch workflow |
 | [`composer-scrapers`](packages/composer-scrapers/README.md) | the per-source adapters and `REGISTRY` |
+| [`composer-build`](packages/composer-build/README.md) | atomic database builds: staging, swap, manifest and phase timings, for silver and gold |
 | [`composer-warehouse`](packages/composer-warehouse/README.md) | silver: ingest, work matching, person dedupe, concerts and recordings, `rebuild-silver` |
 | [`composer-gold`](packages/composer-gold/README.md) | promotion into gold, and the Kumu export |
 | [`composer-graph`](packages/composer-graph/README.md) | loading gold into Neo4j |

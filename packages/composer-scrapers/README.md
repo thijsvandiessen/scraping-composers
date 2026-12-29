@@ -13,6 +13,7 @@ everything after that (bucket, ingest, matching) is shared.
 | `imslp_works` | IMSLP work catalogue — all of it | yearly | [imslp](docs/imslp.md) |
 | `imslp_recordings` | IMSLP's commercial recordings of the catalogue | yearly | [imslp](docs/imslp.md) |
 | `wikidata` | every Wikidata item with occupation composer or conductor (Wikidata SPARQL; `query.OCCUPATIONS`, #453) | yearly | genres (P136) and movements (P135) are claimed with their QID, which their entities are keyed on; each record lists the person's family and given names (P734/P735, best rank, numbered by P1545 where Wikidata numbers them) in `raw["family_names"]`/`raw["given_names"]`, which the warehouse splits the surname with ([People names](../composer-warehouse/README.md#people-names)), fetched by two queries of their own per page so the other mirrored answers stay valid; each record claims the professions it was enumerated by; composers are paged first, so adding an occupation appends batches and keeps the composer batches' mirrored answers |
+| `wikidata_performers` | every Wikidata musician who carries a name in `PERFORMER_NAMES_PATH`, the people our concerts and recordings credit | yearly | run `composer-ingest performer-names` first; the `wikidata` record plus `performs_as` claims; see below |
 | `wikidata_places` | every place a Wikidata composer was born, died or held citizenship in, then the places containing those | yearly | place records with `place_type`, `located_in`, `in_country`, coordinates, GeoNames id and ISO 3166 code; see [`composer-warehouse`](../composer-warehouse/README.md#places) |
 | `wikidata_works` | every Wikidata work with a date of first performance (P1191) and a composer, with its premiere place (P4647) | yearly | work mentions carrying `raw["premiere"]`, which fills `Work.premiere_date` |
 | `wikidata_genres` | every genre and movement the composers are tagged with, and their `subclass of` (P279) ancestors | yearly | `subclass_of` claims make the hierarchy; parents outside music genre / art or cultural movement are dropped, and the walk stops after 15 levels; a seed left with no parent climbs through its same-named `different from` (P1889) music item instead (the dance "waltz" → the genre "waltz"), and a musical form (P31 musical form / type of composition) gets a `genre_type` claim |
@@ -31,6 +32,9 @@ everything after that (bucket, ingest, matching) is shared.
 | `nyphil` | New York Philharmonic performance history (Kaggle dataset) | static | |
 | `berlinphil` | Berliner Philharmoniker Digital Concert Hall archive | static | |
 | `wienerphil` | Vienna Philharmonic concert archive | static | |
+| `carnegiehall` | Carnegie Hall performance history: concerts and recitals since 1891 | yearly | one CC0 download (about 30 seconds); without the concerts `nyphil`, `wienerphil` and `concertgebouw_archive` already hold; [carnegiehall](docs/carnegiehall.md) |
+| `felixmeritis` | Felix Meritis, Amsterdam: the society's concert programmes, 1832–1889 | static | one CC0 download (a few seconds); [felixmeritis](docs/felixmeritis.md) |
+| `stockholm` | Stockholm Concert Database: the city's concerts in every tenth year, 1848–1908 | static | one CC BY 4.0 download (a few seconds), so publishing its concerts asks for attribution; [stockholm](docs/stockholm.md) |
 | `laphil` | Los Angeles Philharmonic concert programmes | yearly | a walk over the event and person pages, seeded from the home page: robots.txt disallows the files `sitemap.xml` indexes |
 | `roh` | Royal Opera House Collections performance database | static | [roh](docs/roh.md) |
 | `decca` | Decca Classics recorded catalogue | yearly | reads Universal Music's GraphQL API (shared with `dg`, in `universal/`); [dg](docs/dg.md) |
@@ -43,6 +47,14 @@ everything after that (bucket, ingest, matching) is shared.
 The cadence decides when a source is *due* again in the admin API and how long
 its page mirror serves a page (see below). `static` is for archives of things
 already given: scraped once, re-run on demand.
+
+A Wikidata date is stored at the precision Wikidata gives it: `1756-01-27`,
+`1810-03` or `1756`. A birth, death or premiere known only to the decade or
+century is left out, because Wikidata writes "20th century" as 2000 and a bare
+`2000` would read as a birth in that year (#565). The bronze records don't hold
+the precision, so records fetched before this rule keep the wrong year until
+`fetch wikidata` runs again; `composer-ingest compact wikidata` then drops the
+old version, whose claims `rebuild-silver` would otherwise replay too (#531).
 
 `wikidata_ensembles` is paged like `wikidata`: three live id queries, then a
 mirrored detail query and a mirrored multi-valued query per 500 items, the
@@ -72,6 +84,20 @@ Swedish, Danish, Polish and Hungarian, and `part_of` only towards another
 ensemble in the population. An item with no English or `mul` label is named by
 its label in the first of those languages it has one in; only an item with no
 label in any of them is skipped.
+
+`wikidata_performers` is driven by names, not by an occupation: Wikidata has
+hundreds of thousands of pianists and singers, and most are credited by no
+source here. `composer-ingest performer-names` writes the names of everyone
+silver credits with a concert or recording under a name alone, and the adapter
+asks for the people carrying each as a label or alias (100 names per query, in
+English, `mul`, German, French and Dutch). It keeps every one whose occupation
+is a kind of musician (Q639669), so two namesakes both arrive and the warehouse
+can tell that the name is shared. Their records are fetched with `wikidata`'s own
+page queries, plus one for what they play or sing: occupation (P106, read as
+an instrument through `performers.PLAYS`), instrument (P1303) and voice type
+(P412). A birth or death date known only to the decade or century is left out.
+About 43,000 names took 20 minutes and found 21,644 musicians (2026-12). Fetch it again after loading a new
+concert or recording source, with a fresh name list.
 
 `wikidata_instrumentation` is paged like `wikidata_catalogue`. Each P870 value
 is read by its item's label through the shared category table
@@ -182,6 +208,11 @@ Then add an instance to `REGISTRY` in `composer_scrapers/__init__.py`, and give
 the source the three test files described below. Test against
 `composer_http.testing.mock_session(handler)` rather than the network.
 
+A registered adapter describes its source; to fetch, an app passes it through
+`configured(adapter, FetchOptions(...))`, which hands over the contact email,
+the page mirror's path and the performer names file. Adapters never read the
+settings. Tests use `composer_scrapers.testing.TEST_OPTIONS`.
+
 ## Tests
 
 ```sh
@@ -211,12 +242,14 @@ Most sources are tested in three layers, one file each:
 | `baerenreiter` | `test_baerenreiter.py`, `test_baerenreiter_instrumentation.py` | ✓ | ✓ |
 | `berlinphil` | ✓ | — | ✓ |
 | `boosey` | ✓ | ✓ | ✓ |
+| `carnegiehall` | ✓ (nodes built by `carnegiehall_release.py`) | ✓ | ✓ |
 | `classicalmusiconline` | `test_classicalmusiconline.py` covers all three | | |
 | `classicapedia` | ✓ | ✓ | ✓ |
 | `classicfm` | ✓ | ✓ | ✓ |
 | `concertgebouw_archive` | `test_concertgebouw.py` | — | `test_concertgebouw_fetch.py` |
 | `decca` | ✓ (the shared `universal/` reading) | ✓ | ✓ (the shared GraphQL layer) |
 | `dg` | `test_dg.py` (the DG host's URLs and sitemap) | ✓ (Decca's families left out) | ✓ (its own sitemap and mirror keys) |
+| `felixmeritis` | ✓ (a dump built by `felixmeritis_dump.py`: its rows, the Dutch titles, works and people) | ✓ | ✓ |
 | `harant` | ✓ (pages built by `harant_pages.py`, dates also as properties) | ✓ | ✓ |
 | `harmoniamundi` | ✓ | ✓ | ✓ |
 | `henle` | ✓ | ✓ | ✓ |
@@ -230,17 +263,22 @@ Most sources are tested in three layers, one file each:
 | `pianist_genealogy` | ✓ (pages built by `pianist_genealogy_pages.py`) | ✓ | ✓ |
 | `rco` | ✓ | — | `test_rco_fetch.py` (calendar slugs only) |
 | `roh` | ✓ | ✓ | ✓ |
+| `stockholm` | ✓ (tables in `stockholm_tables.py`: the Swedish titles, works and people), `test_stockholm_access.py` (reading an Access file, over files `access_file.py` writes) | ✓ | ✓ |
 | `wienerphil` | `test_wienerphil.py`, `test_wienerphil_details.py` | ✓ | ✓ |
-| `wikidata` | `test_wikidata.py` covers all three, including the SPARQL mirror, QID-pinned place claims, the family and given names (ordered, unlabelled and unknown-value names left out, no label query for a page without names, in the raw record and not as claims, carried through a fetch), and the composer + conductor population (composers paged first, one id query per occupation, an empty occupation failing the run, professions claimed per record) | | |
+| `wikidata` | `test_wikidata.py` covers all three, including the SPARQL mirror, dates at their recorded precision (vaguer than a year left out), QID-pinned place claims, the family and given names (ordered, unlabelled and unknown-value names left out, no label query for a page without names, in the raw record and not as claims, carried through a fetch), and the composer + conductor population (composers paged first, one id query per occupation, an empty occupation failing the run, professions claimed per record) | | |
 | `wikidata_places` | `test_wikidata_places.py` covers all three: type precedence, parent rounds, coordinates | | |
-| `wikidata_works` | `test_wikidata_works.py` covers all three | | |
+| `wikidata_performers` | `test_wikidata_performers.py` covers all three: every musical namesake kept and others dropped, instruments and voices from the three properties, professions, name batches and `max_pages`, the mirror, reading the name file and what a missing file or setting says, escaping, empty answers failing the run | | |
+| `wikidata_works` | `test_wikidata_works.py` covers all three, including premiere dates at their recorded precision | | |
 | `wikidata_genres` | `test_wikidata_genres.py` covers all three: seeds, paging, cycles, the class filter, the depth cap, `max_pages`, the mirror, counterparts for stranded seeds (same name or name + "music", of the kind, already kept or fetched, a classless kept parent still stranding a seed, asked only for stranded seeds), the musical-form claim, the label's language | | |
 | `wikidata_ensembles` | `test_wikidata_ensembles.py` covers all three, including the mirror, the union of the three id queries and their floors, the name query's short-search retry, the musical-group signals, typing from every name and the label fallback for items with no English label | | |
 | `wikidata_catalogue` | `test_wikidata_catalogue.py` covers all three, including a P528 statement with no value | | |
 | `wikidata_instrumentation` | `test_wikidata_instrumentation.py` covers all three: a symphony's parts with counts only included, a concerto's soloist and orchestra, a soloist role, a short list of forces, an ensemble and its members, combination categories, the three parts-list signals, unknown labels kept, quantities, collaborations, unnameable works | | |
 
+`test_titles.py` covers the title helpers `felixmeritis` and `stockholm` share, and
+`test_operas.py` the opera names they both put into one form.
 `test_base.py` covers what every source shares: the session carries the
-adapter's manners (including its pacing floor), the mirror's lifetime follows the cadence, every
+adapter's manners (including its pacing floor), the mirror's lifetime follows the cadence and its place
+the options, no session opens without a contact email, `configured` leaves the registry alone, every
 `REGISTRY` entry has the same shape, and the User-Agent: every `wikidata*` source identifies as a
 bot to Wikimedia, Classicapedia does so only on its Wikipedia and Wikidata requests, and a
 non-Wikimedia source (IMSLP) keeps the shared one.

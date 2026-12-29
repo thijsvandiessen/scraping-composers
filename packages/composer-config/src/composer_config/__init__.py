@@ -34,6 +34,10 @@ class Settings(BaseSettings):
     page_cache_path: str = "./page-cache.db"
     page_cache_enabled: bool = True
 
+    # The names the wikidata_performers source looks up, one per line. Written
+    # from silver by `composer-ingest performer-names`.
+    performer_names_path: str = "./performer-names.txt"
+
     # The pipeline history: one NDJSON line per pipeline command, with its
     # timings, appended and never rewritten (see composer_cli.history). Empty
     # switches it off.

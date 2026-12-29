@@ -7,7 +7,7 @@ names maps onto their levels, and where the trained parameters come from.
 Scores are posterior probabilities of being the same person, so the thresholds
 below are calibrated cut-points rather than the bare constants they replaced
 (#173): each is the operating point measured against the labelled evaluation
-set built by :mod:`evaluation`. Re-derive them with ``composer person-eval``
+set built by :mod:`research.evaluation`. Re-derive them with ``composer person-eval``
 after retraining.
 """
 

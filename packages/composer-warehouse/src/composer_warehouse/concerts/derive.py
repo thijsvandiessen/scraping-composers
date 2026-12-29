@@ -35,9 +35,16 @@ from sqlalchemy.orm import Session
 
 from ..derived import ParticipantResolver
 from ..ensembles import alias_index
+from ..persons.namesakes import separate_namesakes
 from .payloads import concert_fields
 
 INSERT_BATCH = 1000
+
+
+#: Names a source no longer goes by. A bucket fetched under the old name still
+#: loads, beside the same archive under its new one, so its concerts would all
+#: be there twice.
+RENAMED_SOURCES = frozenset({"concertgebouw"})  # now concertgebouw_archive
 
 
 @dataclass(frozen=True)
@@ -49,14 +56,13 @@ class DeriveConcertsStats:
 
 def _group_concerts(session: Session) -> dict[tuple[int, str], dict[str, Any]]:
     """Fold all work mentions into concerts keyed by (source, external key)."""
-    source_names: dict[int, str] = {
-        source_id: name for source_id, name in session.execute(select(Source.id, Source.name))
-    }
     concerts: dict[tuple[int, str], dict[str, Any]] = {}
     for mention_id, source_id, raw in session.execute(
         select(RawWorkMention.id, RawWorkMention.source_id, RawWorkMention.raw)
+        .join(Source, Source.id == RawWorkMention.source_id)
+        .where(Source.name.not_in(RENAMED_SOURCES))
     ):
-        fields = concert_fields(source_names.get(source_id, ""), json.loads(raw))
+        fields = concert_fields(json.loads(raw))
         if fields is None:
             continue
         concert = concerts.setdefault(
@@ -166,7 +172,7 @@ def derive_concerts(session: Session) -> DeriveConcertsStats:
     for i in range(0, len(rows.works), INSERT_BATCH):
         session.execute(insert(ConcertWork), rows.works[i : i + INSERT_BATCH])
     refresh_composer_programmes(session)
-    session.commit()
+    separate_namesakes(session)
 
     return DeriveConcertsStats(
         concerts=len(rows.concerts),

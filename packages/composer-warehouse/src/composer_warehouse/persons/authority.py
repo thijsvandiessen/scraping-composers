@@ -32,6 +32,11 @@ no other, it is that item (:func:`dates_confirm`). Otherwise an empty item that
 happens to share the name ("Johann Sebastian Bach", Q638391, no dates) would
 hold back the Bach born in 1685 and dead in 1750 that every source agrees on.
 
+What a record performed settles a shared name too (:mod:`.performing`): of two
+items named "Colin Davis", the only one Wikidata calls a conductor, alive at
+every concert the record conducted, is the one. A trumpeter's credits pick the
+only trumpeter in the same way.
+
 The lookup is exact equality on the parsed surname and given names, which keeps
 it conservative: word order and particles don't matter ("Beethoven, Ludwig van"
 is "Ludwig van Beethoven"), but initials, nicknames and misspellings are left
@@ -47,9 +52,10 @@ from collections import defaultdict
 from collections.abc import Sequence
 from dataclasses import dataclass, field
 
-from .compare import YearLevel, year_level
+from .compare import YearLevel, respelled, year_level
 from .corpus import PersonRecord
 from .match import profile_readings
+from .performing import CreditFit, Performing
 
 METHOD = "authority"
 """Prefix of a :class:`~composer_models.PersonMatch` method the anchor pass decided."""
@@ -73,12 +79,19 @@ def name_keys(record: PersonRecord) -> frozenset[NameKey]:
     )
 
 
+def _respelled_key(key: NameKey) -> NameKey:
+    surname, given = key
+    return surname, tuple(respelled(name) for name in given)
+
+
 @dataclass(frozen=True)
 class AuthorityIndex:
     """The QID entities, findable by any of their names."""
 
     qids: dict[NameKey, frozenset[str]]
     """The QIDs filed under each name key."""
+    respelled: dict[NameKey, frozenset[str]]
+    """The QIDs filed under each name key, with the given names :func:`~.compare.respelled`."""
     entities: dict[str, tuple[PersonRecord, ...]]
     """The entities carrying each QID: usually one, more when Wikidata's label
     changed between runs and the item was keyed under both."""
@@ -86,14 +99,17 @@ class AuthorityIndex:
     @classmethod
     def build(cls, records: Sequence[PersonRecord]) -> AuthorityIndex:
         qids: dict[NameKey, set[str]] = defaultdict(set)
+        spellings: dict[NameKey, set[str]] = defaultdict(set)
         entities: dict[str, list[PersonRecord]] = defaultdict(list)
         for record in records:
             for qid in record.wikidata_ids:
                 entities[qid].append(record)
                 for key in name_keys(record):
                     qids[key].add(qid)
+                    spellings[_respelled_key(key)].add(qid)
         return cls(
             qids={key: frozenset(found) for key, found in qids.items()},
+            respelled={key: frozenset(found) for key, found in spellings.items()},
             entities={qid: tuple(found) for qid, found in entities.items()},
         )
 
@@ -102,6 +118,13 @@ class AuthorityIndex:
         found: set[str] = set()
         for key in name_keys(record):
             found.update(self.qids.get(key, ()))
+        return frozenset(found)
+
+    def lookup_respelled(self, record: PersonRecord) -> frozenset[str]:
+        """Every QID filed under another spelling of ``record``'s given names."""
+        found: set[str] = set()
+        for key in name_keys(record):
+            found.update(self.respelled.get(_respelled_key(key), ()))
         return frozenset(found)
 
 
@@ -131,6 +154,16 @@ def dates_confirm(record: PersonRecord, item: PersonRecord) -> bool:
     )
 
 
+def birth_confirms(record: PersonRecord, item: PersonRecord) -> bool:
+    """Whether every source that dates ``record`` gives ``item``'s birth year,
+    and nothing is known of a different year of death."""
+    return (
+        bool(record.birth_sources)
+        and record.birth_years == frozenset({item.birth_year})
+        and year_level(record.death_year, item.death_year) in (YearLevel.ABSENT, YearLevel.EXACT)
+    )
+
+
 def _fitting(
     record: PersonRecord, named: frozenset[str], index: AuthorityIndex
 ) -> tuple[frozenset[str], bool]:
@@ -144,6 +177,93 @@ def _fitting(
         qid for qid in left if any(dates_confirm(record, item) for item in index.entities[qid])
     )
     return (confirmed, True) if len(confirmed) == 1 else (left, False)
+
+
+def _born_the_same_year(
+    record: PersonRecord, named: frozenset[str], index: AuthorityIndex, performing: Performing
+) -> frozenset[str]:
+    """The one item of ``named`` born in ``record``'s birth year, if it also
+    does what ``record`` is known for; else nothing."""
+    born = {qid: item for qid in named for item in index.entities[qid] if birth_confirms(record, item)}
+    if len(born) != 1:
+        return frozenset()
+    ((qid, item),) = born.items()
+    same = performing.composes_too(record, item) or performing.fit(record, item) is not CreditFit.NONE
+    return frozenset({qid}) if same else frozenset()
+
+
+def _without_blanks(
+    record: PersonRecord, named: frozenset[str], index: AuthorityIndex, performing: Performing
+) -> frozenset[str]:
+    """``named`` less the items that say nothing (no dates, not a composer,
+    conductor or player), for a composer whose name is also a composer's item.
+
+    An empty item called "Felix Mendelssohn Bartholdy" is no namesake to
+    mistake him for."""
+
+    def blank(item: PersonRecord) -> bool:
+        return not (
+            item.birth_years
+            or item.death_years
+            or item.entity_id in performing.composers
+            or item.entity_id in performing.conductors
+            or item.entity_id in performing.players
+        )
+
+    if not any(performing.composes_too(record, item) for qid in named for item in index.entities[qid]):
+        return named
+    return frozenset(qid for qid in named if not all(blank(item) for item in index.entities[qid]))
+
+
+def _relevant(
+    record: PersonRecord, named: frozenset[str], index: AuthorityIndex, performing: Performing
+) -> frozenset[str]:
+    """``named`` less the items that only perform, for a record that doesn't.
+
+    ``wikidata_performers`` brings in every musician who shares a name with a
+    credited one. A record known only for the works it wrote is not made
+    ambiguous by a drummer of its name."""
+    if performing.role(record) is not None:
+        return named
+    return frozenset(
+        qid
+        for qid in named
+        if any(item.entity_id not in performing.only_perform for item in index.entities[qid])
+    )
+
+
+def _performer(
+    record: PersonRecord, named: frozenset[str], index: AuthorityIndex, performing: Performing
+) -> frozenset[str]:
+    """The one item of ``named`` that does what ``record`` is credited with, if
+    it could have performed all of it; else nothing. Two items that both do it
+    stay a guess, whichever the dates favour."""
+    same = [
+        (qid, item) for qid in named for item in index.entities[qid] if performing.does_the_same(record, item)
+    ]
+    if len({qid for qid, _ in same}) != 1:
+        return frozenset()
+    return frozenset(qid for qid, item in same if performing.fit(record, item) is not CreditFit.NONE)
+
+
+def _named(
+    record: PersonRecord, index: AuthorityIndex, performing: Performing
+) -> tuple[frozenset[str], bool]:
+    """The QIDs to choose from for ``record``, and whether the only one left is
+    confirmed because its namesakes say nothing (:func:`_without_blanks`).
+
+    When none of them is a musician who does what ``record`` is credited with,
+    another spelling of the given name may be: "Wladimir Jurowski", who conducts,
+    is not the composer of that spelling but the conductor Vladimir Jurowski."""
+    everyone = _relevant(record, index.lookup(record), index, performing)
+    named = _without_blanks(record, everyone, index, performing)
+    if performing.role(record) is not None and not any(
+        performing.fit(record, item) is not CreditFit.NONE for qid in named for item in index.entities[qid]
+    ):
+        other = index.lookup_respelled(record) - named
+        if found := _performer(record, other, index, performing):
+            return found, True
+    return named, len(named) == 1 < len(everyone)
 
 
 @dataclass(frozen=True)
@@ -162,23 +282,36 @@ class AuthorityCandidates:
     """Of ``resolved``, how many named several QIDs until their dates singled
     one out."""
     chosen: dict[uuid.UUID, str] = field(default_factory=dict[uuid.UUID, str])
-    """Of the ``dated`` records, those whose dates confirmed the QID
-    (:func:`dates_confirm`) rather than only ruling the others out: an item left
-    over that way may be undated itself, so it is no reason to refuse another."""
+    """The records that named several QIDs and whose dates (:func:`dates_confirm`)
+    or concerts (:func:`_performer`) confirmed one, rather than only ruling the
+    others out: an item left over that way may be undated itself, so it is no
+    reason to refuse another."""
+    performed: int = 0
+    """Of ``resolved``, how many named several QIDs until what they performed
+    singled one out."""
 
 
-def authority_candidates(records: Sequence[PersonRecord]) -> AuthorityCandidates:
+def authority_candidates(
+    records: Sequence[PersonRecord], performing: Performing | None = None
+) -> AuthorityCandidates:
     """Look every record without a QID up in the index of those with one."""
+    performing = performing or Performing()
     index = AuthorityIndex.build(records)
     pairs: list[tuple[PersonRecord, PersonRecord, str]] = []
     ambiguous: dict[uuid.UUID, frozenset[str]] = {}
     chosen: dict[uuid.UUID, str] = {}
-    resolved = unmatched = dated = 0
+    resolved = unmatched = dated = performed = 0
     for record in records:
         if record.wikidata_ids:
             continue
-        named = index.lookup(record)
-        qids, confirmed = _fitting(record, named, index) if len(named) > 1 else (named, False)
+        named, confirmed = _named(record, index, performing)
+        qids = named
+        if len(named) > 1:
+            qids, confirmed = _fitting(record, named, index)
+        if len(qids) > 1 and (born := _born_the_same_year(record, qids, index, performing)):
+            qids, confirmed = born, True
+        by_role = _performer(record, qids, index, performing) if len(qids) > 1 else frozenset[str]()
+        qids = by_role or qids
         if not qids:
             unmatched += 1
         elif len(qids) > 1:
@@ -186,8 +319,9 @@ def authority_candidates(records: Sequence[PersonRecord]) -> AuthorityCandidates
         else:
             resolved += 1
             (qid,) = qids
-            dated += len(named) > 1
-            if confirmed:
+            performed += bool(by_role)
+            dated += len(named) > 1 and not by_role
+            if confirmed or by_role:
                 chosen[record.entity_id] = qid
             pairs.extend((record, anchor, qid) for anchor in index.entities[qid])
     return AuthorityCandidates(
@@ -197,6 +331,7 @@ def authority_candidates(records: Sequence[PersonRecord]) -> AuthorityCandidates
         unmatched=unmatched,
         dated=dated,
         chosen=chosen,
+        performed=performed,
     )
 
 
@@ -242,7 +377,9 @@ class AnchorReport:
     ambiguous: int
     """Records whose names hit several QIDs, held back from every machine link."""
     dated: int
-    """Records whose names hit several QIDs but whose dates ruled out all but one."""
+    """Records whose names hit several QIDs but whose dates singled one out."""
+    performed: int
+    """Links made on what the record performed (counted in ``linked`` too)."""
     unmatched: int
     """Records whose names hit no QID, left to the pairwise pass."""
     resolution: Resolution

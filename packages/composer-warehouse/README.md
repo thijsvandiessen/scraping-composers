@@ -82,7 +82,9 @@ source's protocol.
      entity's other records (see [People names](#people-names)).
 
    Existing keys are preloaded up front and commits happen in 1000-record
-   batches, so the per-record loop needs no queries. A mid-run failure commits
+   batches, so the per-record loop needs no queries. New rows are written with
+   their batch rather than one by one (`IngestState.settle`); a record repeated
+   within a batch writes it early, since an update needs the row's id. A mid-run failure commits
    what was ingested so far and marks the run `failed` with partial counts.
    The lookups that span every source (entity keys, work match candidates,
    premieres; `IngestCaches` in `ingestion/state.py`) cost a scan of every
@@ -118,9 +120,13 @@ number, then a matching opus; a scheme numbered differently on both sides is a
 conflict. Otherwise a `difflib` title comparison sharpened by the extracted
 features decides (always made in the same order, since `difflib`'s ratio
 depends on which string comes first and a match must not depend on which work
-was ingested first). High scores auto-match, middling scores are flagged for
+was ingested first; `cydifflib`, a compiled `difflib` with the same ratios,
+does the comparing). High scores auto-match, middling scores are flagged for
 `composer-ingest review`, low scores create a new work. Work ids are assigned at
-creation, not derived from the title. The tables are described in
+creation, not derived from the title. A source writes a title the same way each
+time, so a run remembers its searches (`works/memory.py`): a repeated title is
+scored only against the works added or changed since, and then decided afresh,
+because a work created in between can change the answer. The tables are described in
 [`composer-models`](../composer-models/README.md#data-model).
 
 **Title details** settle what an identifier cannot (#184). Besides the number
@@ -144,6 +150,65 @@ best, unless the same-title rule below finds the composer has only the one. Each
 cases one catalogue lists as two works, and title pairs an identifier ties
 together.
 
+**A number of an opera is not the opera.** A title that names a number of a larger
+work after a colon ("Norma: Aria", "Lodoïska: Overture") halves its ratio against
+the work itself, against another number of it ("Norma: Duet") and against a title
+that names no opera ("Overture in G major"), so the first concert that gave the
+aria makes it a work and the next ones find it. Two titles of the same kind of
+number, or the same dance, halve it too when no name of one resembles any of the
+other: "Overture Jessonda" and "Overture Alruna" are alike only in what they are.
+When each has one name of its own beside a shared one ("Iphigenie in Aulis:
+Overture" / "Iphigénie en Tauride: Overture") the score is capped at 0.89. The
+other way round, a new title in another language may become a second work where it
+used to wait for review.
+
+**One opus, several pieces.** An equal opus matches, except where the titles say
+they are different pieces of it. These never match (`opus_number_conflict`,
+`opus_conflict`):
+
+- two numbers, or two letters ("Op. 72a" / "Op. 72b");
+- a lettered suite or overture against the plain opus ("Nutcracker Suite, Op.
+  71a" / "The Nutcracker, Op. 71");
+- a numbered overture against an opera or overture of another name ("Leonore
+  Overture No. 3, Op. 72b" / "[Fidelio]: Overture, Op. 72b");
+- one numbered piece against the whole set ("At the Ball, Op. 38 No. 3" / "6
+  Romances, Op. 38"), or against a piece in another key.
+
+These go to review (`opus_doubt`):
+
+- two different forms ("Capriccio brillante" / "Serenade", both Op. 22);
+- a letter on one side with other words, or with words that name no work ("Suite
+  for Piano, Op. 98" / "Suite for Orchestra, Op. 98b");
+- a numbered overture or piece against an unnumbered title of another name or
+  form ("Valse triste, Op. 44 No. 1" / "Kuolema, Op. 44").
+
+A numbered overture is one work whatever letter a source gives it ("Leonore
+Overture No. 3" is Op. 72, 72a or 72b). A second opus in brackets counts as the
+work's too: "Op. 99 (Op. 77)" matches either. "Op. 46/3" is the third piece of
+Op. 46. Another name alone is no doubt: "Die Hebriden" is "The Hebrides". Where
+several works share the opus, the one of the same name wins, then the one of the
+same form, then the one that is an overture when the title is. An overture under
+the larger work's own name still matches it, because a title does not tell
+"Coriolan" and "Coriolan Overture" (one work) from "Egmont" and its overture
+(two).
+
+**A suite is not the work it is drawn from.** When only one of two titles that
+share a name says "suite", they are two works (`suite_conflict`), with or
+without an opus: "Der Rosenkavalier, Op. 59" / "Der Rosenkavalier: Suite, Op.
+59", "Peer Gynt" / "Peer Gynt Suite No. 1". In the New York Philharmonic's
+archive nearly every such pair is two works. Exceptions: a "symphonic suite", and
+the works in `match._OWN_SUITES` that are a suite themselves ("Karelia" /
+"Karelia Suite", "The Planets"). "Valse triste aus der Suite Kuolema" is a piece
+from a suite, not a suite. Titles with no name in common are left to their
+opus ("Holberg Suite" / "Aus Holbergs Zeit", both Op. 40), and a shared
+catalogue number or external id still matches.
+
+**A piece is not the work it is from.** "[The Love for Three Oranges]: March" never
+matches "The Love for Three Oranges" (`piece_conflict`), so the whole work gets a
+work of its own instead of waiting in review next to one of its pieces. A
+work that is an overture itself (`_OWN_OVERTURES`) is left to review: "[Coriolan]:
+Overture" is "Coriolan", but "Norma: Overture" is not "Norma".
+
 **Same title, other wording.** "PLANETS, THE, OP. 32" and "[The Planets]",
 "TRISTAN UND ISOLDE" and "Opera \`Tristan und Isolde\` (1854-59)",
 "Mondnacht" and "Song \`Mondnacht\`": the wording differs (an article moved
@@ -158,10 +223,33 @@ with no number on either side must name a work by more than its kind
 ("Impromptu for piano" does not). "Overture", "Suite" and "Aria" are words,
 not labels: "[Candide]: Overture" is a part of "CANDIDE". A generic title
 ("String Quartet") is shared by several works of a prolific composer and
-never qualifies. The matched work then keeps the mention's opus
-(`remember_opus`: its `opus_number` column, read back by `candidate_rows`),
+never qualifies, unless both titles give the same number among the composer's
+symphonies or concertos and only one work has it: "Symphony No. 5 in C sharp
+minor" is "Symphony No. 5", though one leaves out the key. A number within an
+opus ("Op. 3 No. 8") does not count as such, and may be missing when the titles
+name the piece ("Legend, Op. 54 No. 5" / "Legend"). A form counts as the same word
+in every language ("Ouverture" / "Overture"), and "for orchestra" is dropped
+except from "Concerto for Orchestra". Among several works of those words, one
+with the title's own number goes first, then one that writes them the same. The matched work then keeps the mention's opus
+(`remember_opus`: its `opus_number` column, letter included, read back by `candidate_rows`),
 so "6 Romances, Op. 57" taking "Six Romances (1893)" leaves "6 Romances, Op.
 38" to conflict with it.
+
+**A catalogue lists each work once.** `classicalmusiconline`, `classicapedia`,
+`imslp_works`, `openopus`, `wikidata_catalogue` and `wikidata_works`
+(`CATALOGUE_SOURCES` in `works/sources.py`) average 1.0–1.1 mentions per work;
+concert archives and labels name one work many times. So a record of one of
+these never takes, by title alone, a work another record of the same source
+already holds: `WorkCandidates.resolve` tries again against the works still
+free, and the mention finds the right one or becomes a work of its own (#184).
+Two pages whose titles no detail tells apart are two works however close
+they read: "Laudate Dominum omnes gentes" and "Laudate Dominum de caelis"
+(0.75, review elsewhere), or "Ricercar del quinto tono" and "…tuono" (0.98,
+an auto-match elsewhere). A shared identifier still matches a held work, since it
+is evidence the catalogue lists one work twice. Before this, 120,753 of the
+172,248 review cases from these sources pointed at a work their own source
+already listed (measured before the title details above), and sampled pairs
+were nearly all different works.
 
 **Catalogue numbers** are normalised per composer by
 [`composer_schema.catalogues`](../composer-schema/README.md): `K. 550`, `KV 550`
@@ -170,10 +258,14 @@ are `KV6`), `K` is Kirkpatrick for Domenico Scarlatti, Hoboken separators are
 unified (`Hob XVI:52`), and a bare `D`/`S`/`B`/`L`/`H` only counts for the
 composer who uses that catalogue. A range or list (`BWV 772-786`) is one
 identifier naming the set, so a collection and its first piece conflict instead
-of merging; a title giving both a piece's number and its set's keeps the piece's. Besides the title, `works/sources.py` reads
-what a source states elsewhere in the payload: IMSLP's "Opus/Catalogue Number"
-(not its internal `ILB` number), the item QID of every Wikidata work source
-(`wikidata_works`, `wikidata_catalogue`, `wikidata_instrumentation`), and `wikidata_catalogue`'s catalogue codes, MusicBrainz ids and ISWCs. A Wikidata catalogue code
+of merging; a title giving both a piece's number and its set's keeps the piece's.
+Several numbers in one title are a set too, however they are written: "Kadenzen
+zu den Klavierkonzerten: KV 175, KV 238" is `KV 175,238`, because as two
+numbers it would match both concertos and join them into one work. Besides the title, `works/sources.py` reads
+what a payload states elsewhere, by its keys and not by which source sent it:
+an opus/catalogue number as text (IMSLP's field, not its internal `ILB`
+number), the work's Wikidata item, and Wikidata's catalogue codes, MusicBrainz
+ids and ISWCs. A Wikidata catalogue code
 is read by its catalogue item (`stated_catalogue`), so Terry's bare `238/3` is
 `Ty 238/3`, and a code in a catalogue with no known scheme is stored under the
 item itself (`wd:Q16749680`, `c 48`), which two Wikidata items still match on.
@@ -209,8 +301,8 @@ with that QID (method `wikidata`). A work with a single number points
 (`part_of`, method `catalogue_range`) at the smallest work whose range or list
 holds it, so *Invention No. 1, BWV 772* is part of *15 Inventions, BWV 772-786*
 rather than of *Inventions and Sinfonias, BWV 772-801*; only sets that overlap
-without nesting leave it unlinked. It runs in `rebuild-silver` and before every
-promote. `composer-ingest work-identity` reports, per source, the share of
+without nesting leave it unlinked. It runs in `rebuild-silver` and, when silver
+changed, before a promote. `composer-ingest work-identity` reports, per source, the share of
 works with a catalogue number or external id and how many are linked to a
 parent.
 
@@ -307,9 +399,61 @@ the gap **non-destructively**:
   to review. One that still names several (two
   John Williamses, born 1932 and 1941) is held back: every machine link it has,
   anchored or pairwise, goes to review. The pairwise pass below still runs over every record, for
-  the names no item carries. `dedupe-persons` reports the anchored links, the
-  names told apart by dates, the held-back names, and how the persons without a QID came out: resolved to an
+  the names no item carries. A birth year every source agrees on picks the one
+  item born that year that does what the record is known for, and an item that
+  says nothing (no dates, no profession) is no namesake of a composer.
+  `dedupe-persons` reports the anchored links, the
+  names told apart by dates, the links made on what someone performed, the held-back names, and how the persons without a QID came out: resolved to an
   item (by either route), resolved pairwise only, or not at all;
+- a composer is linked to the one Wikidata item of exactly their name below the
+  auto threshold too, when that item is a composer and the model finds the pair
+  worth a review (method `authority+composer+<levels>`, score 0.99). Most
+  publishers print a name and no dates, so the name is all there is; of the
+  records that do have dates, 98% agree with the item they would be linked to
+  ([`MODEL.md`](src/composer_warehouse/persons/MODEL.md));
+- a given name written in another language or transliteration ("Josef" and
+  "Joseph", "Vasiliy" and "Vasily": `compare.respelled`) is scored as the same
+  name, with method `respelled+<levels>`. Such a link never costs a record its
+  link to the item that spells the name as the record does. Two people of one
+  surname, born and dead in the same years, with nearly the same given names
+  ("Jasques" and "Jacques" Aubert) are linked as `same_life+given:conflict`;
+- a name with "Jr." or "Sr." that the other lacks is never linked on the name
+  alone;
+- `performing` adds what a record performed, for the many conductors, singers
+  and players a concert or recording source credits by name alone. A record is
+  linked to the Wikidata item it is anchored to below the auto threshold too
+  (method `authority+conductor+<levels>` or `authority+player+<levels>`, score
+  0.99), if the names are exactly equal, the item does the same, and the item
+  was alive, and at least ten, at **every** concert the record performed in. "The
+  same" is conducting for a record that mostly conducts; for any other it is an
+  instrument family (`composer_schema.instruments`) with at least a quarter of
+  its credits, so an English horn credit fits an oboist, and every voice counts
+  as one family. With recordings but no dated concerts, or an item without a birth
+  year, the model must also find the pair worth a review; and someone with only
+  recordings must have lived into the recording era.
+  A birth year up to ten years off does not outweigh concerts within the
+  item's lifetime. When no item of the name does the same, one spelled another
+  way may: "Wladimir Jurowski", a conductor, is Vladimir and not the composer
+  Wladimir.
+  Of several items with one name, the only one that does the same, and could
+  have performed all of it, is chosen; two of them stay a guess. What an item plays comes from
+  `wikidata_performers`, which looks up the names `performer_names` lists
+  (`composer-ingest performer-names`); a record with no performance credits is
+  never held back by an item only that source brought in. The credits come from
+  the concert and recording tables, so `credits.py` (`derive_credits`) derives
+  those first, in `dedupe-persons` and `rebuild-silver`. Credits count against
+  a link too: when most of the record's concerts lie outside the item's
+  lifetime, or it plays an instrument and an item that shares nothing but the
+  name only sings, a link the model would make goes to review;
+- `namesakes` splits a performer from a composer of the same name. Without a QID
+  a person is keyed on their name, so the cellist Joseph Schuster (1903–1969)
+  and the composer Joseph Schuster (1748–1812) start as one record. When most of
+  its concerts lie outside the lifetime its own dates give, or it has only
+  recordings and died before 1900, its performance credits move to a person of
+  their own (dedup key `<name>|performer`), who is then linked by what they
+  performed, and never to the person they were split from. A minority of
+  impossible concerts is read as misdated and stays. Both derivations end with
+  this pass, because each starts over from the printed names;
 - `corpus` blocks every record under the surname of each reading. A
   surname-first reading (only for a two-word primary label, never an alias) is
   blocked on its surname plus its given name, and pairs only with a reading
@@ -343,7 +487,9 @@ the gap **non-destructively**:
   number through the works it owns *and* the mentions crediting it: once a link
   lets `merge_works` fold "Mozart"'s works into Wolfgang Amadeus's, only the
   mentions still name "Mozart", and without them a `--reset` lost every
-  catalogue link the merge had consumed.
+  catalogue link the merge had consumed. A title at most three composers have is
+  read the same way afterwards (method `shared_title:<count>`), which links the
+  "Chopin", "Ravel" and "Hildegard" whose works have no catalogue number.
 
 A bare surname is a comparison level of its own (`one_surname_only`, or
 `both_surname_only` when neither side has given names), fitted like the others
@@ -370,7 +516,8 @@ stay stable, so the pass is re-runnable.
 
 `composer-ingest person-train` refits the model from the warehouse, and
 `person-eval` scores it against the committed evaluation set in
-`tests/data/person_eval_pairs.jsonl.gz`.
+`tests/data/person_eval_pairs.jsonl.gz`. Both live in `persons/research/`, which
+the dedupe pass never imports.
 
 ## Places
 
@@ -383,8 +530,8 @@ their `place_type` (`settlement`, `region`, `country`, `historical_state`,
 lands on its one pinned entity, and two places sharing a name stay two.
 
 A source without QIDs (classicalmusiconline's countries) still creates a bare
-place by label. `places.link_places`, run automatically before every promote and
-in `rebuild-silver`, points a bare place at the one pinned place with the same
+place by label. `places.link_places`, run automatically before a promote (when silver
+changed) and in `rebuild-silver`, points a bare place at the one pinned place with the same
 name through `canonical_entity_id`, the link gold follows for duplicate persons
 too. A name two pinned places share ("Georgia") is left unlinked.
 
@@ -424,11 +571,14 @@ one ensemble.
 ## Concerts and recordings
 
 **Concerts are derived in silver** from the mentions' raw performance context
-(`composer-ingest derive-concerts`, also run automatically before every
-promote): mentions are grouped into concerts per source (berlinphil by its
-concert id, nyphil by program + date, concertgebouw by date + city, rco and
-wienerphil by their own concert ids, dates normalized to ISO) with season and
-event type. Conductors, soloists (with their instrument/voice) _and the
+(`composer-ingest derive-concerts`, also run automatically before a
+promote when silver changed): mentions are grouped into concerts per source, dates normalized to ISO, with
+season and event type. What keys a concert is told by the payload's format, not
+the source's name: the archive's own concert id (berlinphil, carnegiehall, felixmeritis, rco,
+stockholm, wienerphil),
+program + date (nyphil), or date + city (concertgebouw_archive). A new source
+that writes one of these needs no change in `concerts/payloads.py`. The Concertgebouw
+archive loaded under its old name, `concertgebouw`, is skipped. Conductors, soloists (with their instrument/voice) _and the
 orchestra_ are resolved to entities by normalized name — against the person
 **and** ensemble entities whatever the credit's role, because a credit's slot
 says how the source filed the name, not what the name is (choirs turn up among
@@ -490,6 +640,22 @@ concerts, then recordings. It is what
 `rebuild-silver`, `composer-ingest promote` and the admin API's Promote call,
 so a pass added there reaches all three.
 
+A pass never commits. It writes to the session it is given and leaves the
+transaction to its caller, so it can be run and rolled back. The callers that
+commit are `refresh_derived` (after each pass, so silver is locked for one pass
+at a time), the rebuild (after each step on its staging database) and the
+`composer-ingest` commands (once, at the end). Ingest is the exception: it
+commits in batches, so a source that fails part-way keeps what it loaded.
+
+The passes take minutes, and most promotes follow a rebuild that has just run
+them. So a refresh records a fingerprint of what it read in `derived_state`
+(`freshness.py`), and a promote skips the passes while it still matches
+(`refresh_stale_derived`). A load, a new person or work match, a review decision
+or a change to the code of `composer-warehouse`, `composer-models` or
+`composer-schema` makes it differ, and the passes run. So does a load still
+running. A row edited by hand in SQL is only noticed in the columns
+`freshness.py` lists; run `DELETE FROM derived_state` after such an edit.
+
 ## Rebuilding silver
 
 Interpretation (entity resolution, work matching) is applied when a record is
@@ -524,8 +690,9 @@ longer produces the work). The run log (`ingest_runs`) starts fresh, and
 **work ids may change** across rebuilds — entity, concert and recording ids are
 stable.
 
-The swap is atomic on both backends (`build.py`, `postgres.py`). On SQLite it
-is a file replace, and status lands in `composers.db.manifest.json` beside the
+The swap is atomic on both backends (see [`composer-build`](../composer-build/README.md)). On SQLite it
+is a file replace (the staging file is built without waiting for the disk, then
+synced once before the swap), and status lands in `composers.db.manifest.json` beside the
 database. On Postgres the rebuild builds into a staging schema and promotes it
 with `ALTER SCHEMA … RENAME` inside one transaction, and status lands in a
 `composer_meta.build_manifest` table, which sits outside everything the swap
@@ -534,7 +701,7 @@ touches. Readers follow the swap without a restart.
 The manifest also records how long each phase took (`phases`, in seconds, in
 the order they ran): each source's load (`load.<source>`), the carried-over
 `person_decisions` and `work_decisions`, `dedupe_persons`, every
-`refresh_derived` pass (`derived.<pass>`) and the `swap`. A failed build keeps
+`refresh_derived` pass (`derived.<pass>`, with `derived.record` for noting what they read) and the `swap`. A failed build keeps
 the phases it got through, the last being the one it died in. The manifest
 only holds the latest build. `composer-ingest history` keeps them all (see the
 [cli](../../apps/cli/README.md#pipeline-history)). Budget roughly twice
@@ -574,24 +741,26 @@ factories) come from `composer_warehouse.testing`.
 | --- | --- |
 | `test_ingest.py` | Entities, records and claims from a fake source, the surname-first person labelled in natural order with its name split under the printed label's key; a second source attaching to the same entity; claim objects as deduplicated entities; QID-pinned claims; a claim's qualifiers stored with it, and one edge with two sets of qualifiers stored as two claims, neither twice on re-ingest; a venue keyed on its QID; `mentioned_in` URLs; 1000-record batch commits; a failing source marking the run failed; ensemble-named credits landing as ensembles. |
 | `test_ingest_confirm.py` | `last_run_id` advancing only on completion: a run failing partway leaves re-sighted rows on the last completed run and flags the rows it created, a later completed run confirms them, a row no completed run sees again stays flagged, confirmation stays within its source, and the same on Postgres. |
-| `test_ingest_reingest.py` | Re-sighted entity records: idempotency, content changes, label updates, and the `last_*` timestamps. |
+| `test_ingest_reingest.py` | Re-sighted entity records: idempotency, content changes, label updates, the `last_*` timestamps, a record repeated within one batch, and a new record's stored and refused claims pointing at it. |
 | `test_ingest_validate.py` | The life-date checks: reading a year from each shape sources write (a partial date, three digits, a negative year, "c."), a death before birth (BC without a sign, swapped years), a lifespan over 122 years, a future or unreadable date, only the alternative that fits nothing refused, a lone date passing; and ingest storing a refused claim in `rejected_claims` instead of `claims`, once across re-sightings. |
 | `test_ingest_shared_caches.py` | Cross-source caches shared by runs in a row (#136): after each run they hold what a fresh load would (a work's mention-built features re-read from its stored title and identifiers, a renamed composer's works re-read for the new label), the next source matches a work an earlier one created, and a failed run leaves them to be reloaded. |
 | `test_ingest_premieres.py` | A mention's world premiere carried onto its work: a new work, a later source backfilling a NULL, an earlier date winning across sources and within one run, a later one not, a full date refining a year, a corrected mention, the winning source recorded, and house premieres ignored. |
 | `test_ingest_language.py` | The language a source states stored with entity records and work mentions, and filled in on a re-sighting of a record stored without one, without re-matching the mention. |
-| `test_ingest_mentions.py` | Work mentions: creating a work and alias, matching an existing work, the same title under two composers, re-ingesting with a corrected title or composer, and mentions kept when a source fails. |
-| `test_ingest_noisy_names.py` | Person labels cleaned at ingest: markdown tag links, bracketed respellings, wholly bracketed names and arranger/"nach" notes and publisher credit lines handled (but not "(Arrigo Boito)" or a bracket that is no respelling); an older nyphil snapshot's bracketed name folding into the newer plain one; a placeholder behind markup still recognised; a Wikidata blank-node URL minting no person; a markdown record folding into the plain name another source gives, with bronze verbatim; a mention's and a claim's arranger note dropped; a label still carrying markup logged, not dropped. |
+| `test_ingest_mentions.py` | Work mentions: creating a work and alias, matching an existing work, the same title under two composers, re-ingesting with a corrected title or composer, a mention repeated within one batch, and mentions kept when a source fails. |
+| `test_ingest_noisy_names.py` | Person labels cleaned at ingest: markdown tag links, bracketed respellings (square or round), wholly bracketed names and arranger/"nach" notes and publisher credit lines handled (but not "(Arrigo Boito)" or a bracket that is no respelling); an older nyphil snapshot's bracketed name folding into the newer plain one; a placeholder behind markup still recognised; a Wikidata blank-node URL minting no person; a markdown record folding into the plain name another source gives, with bronze verbatim; a mention's and a claim's arranger note dropped; a label still carrying markup logged, not dropped. |
 | `test_ingest_placeholders.py` | Placeholder names (Anonymous, Traditional, Various, N.N., Audience) never becoming persons: recognised in any spelling but exact on the whole key (Anonymous 4, Anonymous IV stay people); a mention keeping its verbatim attribution with no composer, also when re-sighted; a claim pointing at one dropped; a source record for one kept without an entity. |
 
 **Works**
 
 | File | Covers |
 | --- | --- |
-| `test_work_extract.py` | Extracting catalogue numbers (BWV, K., Op.), key, type and number from titles, including German titles and their keys (`Es-Dur`, `fis-Moll`, `B` as B flat and `H` as B natural); titles in languages the parser doesn't read giving no key or number rather than a wrong one (`piano 4 hands` is not No. 4); numbers read for the composer (a bare `K` only for Mozart or Scarlatti), structured catalogue fields and pairs a source already normalised (`stated`), and the part/arrangement/version cues that make a parent's number the parent's, a range as one identifier, a set dropped when the title also gives its own number, and a shared letter stored per composer (`H:Holst`) but shown bare (`H 125`, #456). |
-| `test_work_heuristics.py` | The title details of #184: a sequence (Roman numeral, ordinal word, numeric ordinal, a book number, a number after the first word; a lone "I" a word, a "No." not a sequence, a count not one), voices, a year only at the end (not `BWV 1041`), a count of pieces, a key's note without a mode, instruments (keyboards as one, ranges apart), and the words two wordings share; each differing detail making a new work, a stated year and a left-out instrument no conflict, a bare key on another note never auto-matching, a title that says less, or lacks the other's catalogue number, capped at review; the same-title rule taking the one work of those words, reading past labels ("Opera", "Song", "for piano", "pf") without a number, leaving two numbered titles, a title of only its kind, a part, a number or key on one side only, a shared generic title and a conflict; and a work keeping the opus it gains, also across a reload. |
-| `test_work_matching.py` | Scoring candidates and deciding auto-match, review or create; K and KV as one Köchel number, catalogue and Wikidata conflicts, old and new Köchel kept apart, derived works never matching their parent, a range or list conflicting with a piece inside it (#358), and the pruned candidate search giving exactly what scoring every candidate gives, with a fraction of the title comparisons (#366). |
-| `test_work_matching_properties.py` | Property-based (Hypothesis) over generated titles: the title ratio and the score the same whichever side is the mention, so ingest order can't decide a match (difflib's own ratio is not symmetric); scores in [0, 1]; every work auto-matching itself; the pruned search equal to a full scan, first of equal best scores winning; and `resolve` following the best score, unless `same_title` names the one work of the same words. |
-| `test_work_identity.py` | Identity end to end (#351): the four Mozart No. 40 titles resolving to one work plus a version linked to it, a Brandenburg movement and arrangement linked to BWV 1048 without merging, an ambiguous parent left unlinked, IMSLP's structured catalogue field and a shared Wikidata item as strong keys (a `wikidata_instrumentation` mention matching on its item too), stored identifiers matching in the next run, Wikidata ids normalised, Wikidata codes read by their catalogue item (Terry's `238/3`, a `wd:<QID>` fallback two items match on, #361), P361 links, `link_works` rebuilding rather than accumulating, and catalogue ranges (#358): pieces linked `part_of` their range rather than merged into it, IMSLP's structured range kept apart from its first piece, a number inside nested sets linked to the smallest, one inside overlapping sets left unlinked, and only known catalogue schemes with bounded ranges expanded (#378). |
+| `test_work_extract.py` | Extracting catalogue numbers (BWV, K., Op., with a number within the opus after "No." or a slash), key, type and number from titles, including German titles and their keys (`Es-Dur`, `fis-Moll`, `B` as B flat and `H` as B natural); titles in languages the parser doesn't read giving no key or number rather than a wrong one (`piano 4 hands` is not No. 4); numbers read for the composer (a bare `K` only for Mozart or Scarlatti), structured catalogue fields and pairs a source already normalised (`stated`), and the part/arrangement/version cues that make a parent's number the parent's, a range as one identifier, a set dropped when the title also gives its own number, a shared letter stored per composer (`H:Holst`) but shown bare (`H 125`, #456), several numbers in one title read as one set (two editions' numbers not), "(From the New World)" a nickname rather than a parent, a key after a comma, and the number of an opera a title names after a colon ("Norma: Aria"). |
+| `test_work_heuristics.py` | The title details of #184: a sequence (Roman numeral, ordinal word, numeric ordinal, a book number, a number after the first word; a lone "I" a word, a "No." not a sequence, a count not one), voices, a year only at the end (not `BWV 1041`), a count of pieces, a key's note without a mode, instruments (keyboards as one, ranges apart), and the words two wordings share; each differing detail making a new work, a stated year and a left-out instrument no conflict, a bare key on another note never auto-matching, a title that says less, or lacks the other's catalogue number, capped at review; the same-title rule taking the one work of those words, reading past labels ("Opera", "Song", "for piano", "pf") without a number, leaving two numbered titles, a title of only its kind, a part, a number or key on one side only, a shared generic title and a conflict; the only symphony of a number matching with or without its key, a number within an opus not; one opus on two pieces (other forms, letters, an overture of another name, one piece of a set, or another key) kept apart, in two wordings (translations too) matched, and the work of the same name preferred; a suite kept apart from the work it is drawn from, but not from a work that is a suite itself or shares its catalogue number, and a title in the form "[Work]: Piece" kept apart from the work; a numbered overture one work whatever its letter; a second opus in brackets; the same-title rule reading a form in any language, past "for orchestra" and past a piece's place in its opus; two dated versions apart; and a work keeping the opus it gains, letter included, also across a reload. |
+| `test_work_catalogue_sources.py` | A catalogue source's records kept apart: two records that would go to review or auto-match by title becoming two works, a concert source still going to review, another source still matching the held work, the mention taking the free candidate instead, a shared catalogue number still matching, and a re-sighted record keeping its own work. |
+| `test_work_memory.py` | The searches a run remembers: property-based (Hypothesis), the same answer as a fresh search whatever works are added or gain a number between two mentions; a repeated title scoring only what changed, or everything once its own match did; composers searched apart; and, through an ingest, a repeated title sent to review by a work created in between, and matched by a number its work gained. |
+| `test_work_matching.py` | Scoring candidates and deciding auto-match, review or create; K and KV as one Köchel number, catalogue and Wikidata conflicts, old and new Köchel kept apart, derived works never matching their parent, a range or list conflicting with a piece inside it (#358), a number of an opera kept apart from the opera and its other numbers, overtures and dances of other names kept apart, two operas that share a name sent to review, and the pruned candidate search giving exactly what scoring every candidate gives, with a fraction of the title comparisons (#366). |
+| `test_work_matching_properties.py` | Property-based (Hypothesis) over generated titles: the title ratio and the score the same whichever side is the mention, so ingest order can't decide a match (difflib's own ratio is not symmetric); the compiled ratio equal to difflib's; scores in [0, 1]; every work auto-matching itself; the pruned search equal to a full scan, first of equal best scores winning; and `resolve` following the best score, unless `same_title` names the one work of the same words. |
+| `test_work_identity.py` | Identity end to end (#351): the four Mozart No. 40 titles resolving to one work plus a version linked to it, a Brandenburg movement and arrangement linked to BWV 1048 without merging, an ambiguous parent left unlinked, IMSLP's structured catalogue field and a shared Wikidata item as strong keys (a `wikidata_instrumentation` mention matching on its item too, any source's payload read by its keys, and another source's `item` text not taken for a QID), stored identifiers matching in the next run, Wikidata ids normalised, Wikidata codes read by their catalogue item (Terry's `238/3`, a `wd:<QID>` fallback two items match on, #361), P361 links, `link_works` rebuilding rather than accumulating, and catalogue ranges (#358): pieces linked `part_of` their range rather than merged into it, IMSLP's structured range kept apart from its first piece, a number inside nested sets linked to the smallest, one inside overlapping sets left unlinked, only known catalogue schemes with bounded ranges expanded (#378), and a title listing several concertos not joining them. |
 | `test_work_entities.py` | Work entities linked to their work: through a mention under the same id, through a Wikidata mention per composer (`Q1:Q7294`) to every work it resolved, not through an anthology item or another source's id, nothing for an unmatched mention, the link following a re-matched mention and rebuilt rather than kept, one entity two sources share linked once per source, and a folded work's links removed by `merge_works` and restored on the merged work by `refresh_derived`. |
 | `test_work_merge.py` | Works across a composer's duplicate entities (#362): KV 550 by "Mozart" and "Wolfgang Amadeus Mozart" folded into one work once the persons are linked (the version still linked to it), composerless works folded into the owner of their catalogue but not into an arranger's or a per-composer scheme's, a shared letter (Chopin's and Dvořák's `B`, Helm's and Holst's `H`) owned per composer (#456), nothing folded without a person link, mentions, identifiers and the earlier premiere moved, idempotent re-runs, a work folded in a later round taking the works it absorbed along, ingest matching a duplicate's mention against its canonical, and `refresh_derived` folding before it links. |
 
@@ -600,19 +769,21 @@ factories) come from `composer_warehouse.testing`.
 | File | Covers |
 | --- | --- |
 | `test_person_names.py` | Names split at ingest (comma, last word, unsplit), then refined by `refresh_person_names`: a record or work mention printed surname-first (pooled across a QID twin), a source's name fields (and one that is not how the label ends ignored), the label's comma outranking every other source, Wikidata's family names outranking another record's comma (Tan Dun, pooled across a QID twin) and splitting double surnames in the label's spelling while a differently transliterated one is passed over, a record that marks more of the surname than Wikidata states keeping its split, Wikidata's family names making no bare name a known surname, a Wikidata split leaving the person model's input as it was, `stated_names` reading a wikidata record's names, a single name taken as a known surname, splitting and turning round persons minted before the columns existed and settling on a second run, `refresh_derived` running the pass, a renamed record cleaned and split like a new one, and the person model reading the printed name. |
-| `test_person_extract.py` | Parsing name labels: comma and plain forms, initials, particles. |
+| `test_person_extract.py` | Parsing name labels: comma and plain forms, initials, particles, a trailing "Jr." or "Sr.". |
 | `test_person_readings.py` | Alternate readings (#201): surname-first and run-together surnames, none for a comma form or a generational suffix; blocking and scoring a reversed pair (`Ye Xiaogang` / `Xiaogang Ye`) and a run-together one (`Adrian Le Roy` / `Adrian Leroy`) that were gated out before; no pairing on a shared first name, on an initial, through an alias read backwards, or for a name of three words; every pair blocked before still blocked; the Strauss family gaining no auto-link; the dedupe pass proposing a reversed pair. |
-| `test_person_compare.py` | Reducing a pair to comparison levels; the regression suite for #173 (initials vs spelled-out names), and one vs both sides surname-only (#202). |
+| `test_person_compare.py` | Reducing a pair to comparison levels; the regression suite for #173 (initials vs spelled-out names), one vs both sides surname-only (#202), and transliterations of a given name read as one spelling. |
 | `test_fellegi_sunter.py` | The linkage engine: weights as log2 Bayes factors, term frequency, the prior estimate, supervised fitting, JSON round-trip. |
 | `test_person_low_trust.py` | A low-trust source (`harant`) in the person model: its year dropped beside another source's, read alone but backing nothing, not counted as a source when choosing a canonical record, and never making dates corroborated. |
 | `test_person_matching.py` | Scoring and classifying a pair with the shipped model: dates, generations, rare surnames, aliases, cut-points, and a bare surname scoring as evidence but never auto-linking (#202). |
 | `test_person_authority.py` | Anchoring on Wikidata (#205): index keys ignoring word order and particles but not initials, no lookup on a bare surname, an item found by alias and by a reversed reading, a name two items hold finding both; a spelling anchored to its one item, an anchor the model scores as distinct left unlinked, a name held by two items (John Williams) staying unlinked when its date is only near one of them, dates from another lifetime ruling an item out (Alexander Varlamov 1801 vs 1904) a record every item is ruled out of naming none, an item chosen because it shares both years (Bach beside an undated namesake), a link to the item not chosen queued, an undated item merely left over (Thomas Butler) not costing a record the one that shares its years, and one shared year, a year one off, low-trust dates or two items with the same years choosing nothing, and the authority / pairwise / unresolved report. |
+| `test_person_performing.py` | What a record performed as evidence: a conductor alive at every concert linked below the auto threshold, one concert outside the item's life, a composer namesake or a half-soloist not, a player of the same instrument family linked and one of another instrument, or of a one-off one, not, the only conductor or trumpeter of several namesakes chosen and two conductors left a guess, a birth year a few years off not outweighing the concerts, a conductor spelled another way chosen over the composer spelled the same, the only composer of a name linked (not when the item is no composer, the model doubts it, the years differ or the names are not equal), an empty item no namesake of a composer, a birth year picking one of two composers, a drummer's name not holding back a record that only composes, a link on a rare name alone held back when the item only sings or wasn't alive, how recordings, reissues, missing birth years, unknown instruments and the recording era weigh, the credits read from the concert and recording tables, what the items do read from both Wikidata person sources, and the names `performer_names` lists. |
+| `test_person_namesakes.py` | A performer split from a composer of the same name: concerts from another lifetime moved to a namesake and recordings along with them, the same result when derived again, a misdated concert left, each linked to their own item and never to each other, and when credits count as a namesake's (concerts before ten or after death, credits without an instrument, recordings, disputed dates). |
 | `test_person_constraints.py` | Cannot-links from distinct QIDs and MusicBrainz ids, and when corroboration discharges them. |
 | `test_person_cluster.py` | Turning scored pairs into clusters: chains, cannot-links (also transitive), edge-order independence. |
-| `test_dedupe_persons.py` | The `dedupe-persons` pass over a warehouse: auto-link vs review, `--reset`, clusters and canonicals (an authority-anchored member over a fuller name, then more sources over a fuller name, #379), reviewer decisions, QID twins, and a namesake family (Johann Strauss I/II/III) never collapsed onto one member by a bare or undated record (#202). |
-| `test_person_catalogues.py` | Catalogue evidence (#362): a surname-only entity linked to the composer whose Köchel numbers it shares; conflicting given names, different surnames, rivals, years a generation apart and per-composer schemes (`WoO`) never linked; a dominant partner beating a weak rival; a review-queued pair upgraded; the link surviving the `merge_works` fold it causes and a `--reset` after it; cluster compatibility; cannot-links honoured. |
+| `test_dedupe_persons.py` | The `dedupe-persons` pass over a warehouse: auto-link vs review, `--reset`, clusters and canonicals (an authority-anchored member over a fuller name, then more sources over a fuller name, #379), reviewer decisions, QID twins, and a namesake family (Johann Strauss I/II/III) never collapsed onto one member by a bare or undated record (#202); two spellings of a given name scored as one, without costing a record the item spelled its way; the same years and nearly the same name linked, and a "Jr." not linked to his father. |
+| `test_person_catalogues.py` | Catalogue evidence (#362): a surname-only entity linked to the composer whose Köchel numbers it shares; conflicting given names, different surnames, rivals, years a generation apart and per-composer schemes (`WoO`) never linked; a dominant partner beating a weak rival; a review-queued pair upgraded; the link surviving the `merge_works` fold it causes and a `--reset` after it; cluster compatibility (two spellings compatible, two Wikidata items not); cannot-links honoured; a title few composers have as evidence, and one many have or between two given names as none. |
 | `test_person_training.py` | Fitting the model: automatic labels, comparison vectors, non-match sampling, the prior (and that bare surnames leave it alone, #202), and `train()` end to end (including an empty warehouse). |
-| `test_person_evaluation.py` | The labelling rules, the deterministic split, downsampling weights, metrics, and that the shipped model beats the pre-#173 scorer on the committed dataset. |
+| `test_person_evaluation.py` | The labelling rules, the deterministic split, downsampling weights, metrics, the precision and recall floors the shipped model keeps on the committed dataset, and that production never loads the research code. |
 | `test_person_properties.py` | Property-based (Hypothesis) over generated names, profiles and edges: name comparisons, year levels, scores and link decisions the same whichever side comes first; agreeing birth years never lowering a score; match weights mapping monotonically into [0, 1] and back; and clustering independent of edge order, honouring every cannot-link, refusing exactly the edges it leaves split, and equal to connected components without constraints; candidate pairs never a record with itself or a pair twice, the same whatever the record order, and exactly the pairs that share a block; and the evaluation split putting each pair on one side whatever the dataset order or which name comes first. |
 
 **Ensembles**
@@ -626,15 +797,15 @@ factories) come from `composer_warehouse.testing`.
 | File | Covers |
 | --- | --- |
 | `test_link_places.py` | Linking a bare place to the pinned place of the same name, leaving ambiguous and unmatched names alone, and a re-run dropping a link that became ambiguous. |
-| `test_derive_concerts.py` | Grouping mentions into concerts per source, resolving conductors, soloists and the orchestra, choirs credited as soloists, a credit resolved through an ensemble anchor's alias, re-running, each composer's concert count, and ids derived from source + key that a new concert sorting first doesn't move. |
+| `test_derive_concerts.py` | Grouping mentions into concerts per source, resolving conductors, soloists and the orchestra, choirs credited as soloists, a credit resolved through an ensemble anchor's alias, a credit printed with a respelling in brackets resolved to the cleaned name, re-running, each composer's concert count, ids derived from source + key that a new concert sorting first doesn't move, a new source in a known format, a work's title kept apart from the concert's, an archive also loaded under its old name counted once, and a performance with no concert key deriving none. |
 | `test_derive_recordings.py` | Grouping release payloads into recordings, merging one album across pages, keeping different performers or catalogue numbers apart, a page linked to two releases joining neither, IMSLP and scraper payloads, each composer's recording count, and ids derived from source + key. |
 | `test_recording_cluster_properties.py` | Property-based (Hypothesis) over generated pages: every row in exactly one cluster, never two catalogue numbers in one release, clusters unchanged when page keys are respelled (and so re-sorted), a page with another title changing nothing, and plain connected components of the performer links wherever no block has two catalogue numbers. |
-| `test_build.py` | The SQLite atomic swap: the manifest, and a failed or interrupted build leaving the old database in place; phase timing (a repeated name adding up, a phase that raises timed too, none without a timer), the build's phases and the swap in the manifest, a failed build keeping the phases it got through, and a manifest written before phases reading back. |
-| `test_rebuild.py` | `rebuild-silver`: replaying every bucket source and run (each load, the dedupe, the derive passes and the swap timed in the manifest), preserving human decisions, skipping raw-page snapshots, failure keeping the old database, refusing a missing or pages-only bucket with the database and manifest untouched while one loadable source still rebuilds (#192), work links recreated on every rebuild, works split across a composer's duplicate entities folded after the dedupe (#362), the same genre entities and links as a live ingest when old label-only runs are replayed, and the cross-source caches loaded once per rebuild, not once per source (#136). Two cases also run on Postgres, one checking the rebuilt concert keeps its derived id. |
+| `test_freshness.py` | Promote's refresh skipped while silver is unchanged, and run after a load (one of the same records too), a person match or link, a review decision, a changed work match, a code change, during a running load, and after a refresh that failed part-way. |
+| `test_transactions.py` | No pass over silver commits: each one, and all of them in a row, undone by a rollback; a caller's pending changes surviving the passes that expire the session; and a failing `refresh_derived` keeping the passes that finished. |
+| `test_rebuild.py` | `rebuild-silver`: replaying every bucket source and run (each load, the dedupe, the derive passes and the swap timed in the manifest), preserving human decisions (one on a performer split from a namesake too), skipping raw-page snapshots, failure keeping the old database, refusing a missing or pages-only bucket with the database and manifest untouched while one loadable source still rebuilds (#192), work links recreated on every rebuild, works split across a composer's duplicate entities folded after the dedupe (#362), the same genre entities and links as a live ingest when old label-only runs are replayed, and the cross-source caches loaded once per rebuild, not once per source (#136). Two cases also run on Postgres, one checking the rebuilt concert keeps its derived id. |
 | `test_pipeline_properties.py` | Property-based (Hypothesis) over generated sources (persons, plain, concert and recording mentions from a small shared vocabulary), comparing every silver table by content rather than by id: re-ingesting the same documents changing nothing, before and after the dedupe and derivation passes; the same silver for any source order, apart from what is first-come by design (entity labels, a work's canonical title, each mention's match status, a waiting mention's title and catalogue number counted with the work it waits on); and two `rebuild-silver` runs from one bucket building identical silver. A guard fails when a new table isn't in the comparison. |
 | `test_genres.py` | Genres and movements keyed on their QID across label changes, the record and claim paths meeting on one entity, label keys without a QID, linking label-only genres by label or alias (and not when ambiguous), relinking from scratch, the same genre set for any ingest order, and the orphan report's counts and ranking, musical forms counted apart from the orphans, and the share of person tags reached. |
 | `test_quality.py` | The quality report: each check's count on a small silver (dates conflicting only once two sources are pooled, label markup, too short and too long, refused claims by reason, the mention share per source), an empty silver measuring zero, and `regressions` naming only gated checks that got worse beyond their tolerance and passing checks the baseline lacks. |
-| `test_postgres_target.py` | Postgres only: the schema swap, readers across it, the manifest table (also created safely by builds starting together) and its phases round-tripping, and the locks that keep a rebuild and a reader apart. |
 
 `ingestion/runner.py`'s `create_run` has no test here; the admin API, its only
 caller, tests it through its load endpoint.

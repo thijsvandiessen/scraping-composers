@@ -17,10 +17,10 @@ from dataclasses import replace
 from composer_warehouse.persons.cluster import Edge, build_clusters
 from composer_warehouse.persons.compare import given_level, year_level
 from composer_warehouse.persons.corpus import PersonRecord, candidate_pairs
-from composer_warehouse.persons.evaluation import LabelledPair, split
 from composer_warehouse.persons.extract import PersonName, comparable, parse_name
 from composer_warehouse.persons.fellegi_sunter import log_odds, probability
 from composer_warehouse.persons.match import PersonProfile, classify, score
+from composer_warehouse.persons.research.evaluation import LabelledPair, split
 from hypothesis import given, settings
 from hypothesis import strategies as st
 

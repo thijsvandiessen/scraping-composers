@@ -23,6 +23,7 @@ def _persons(session: Session) -> set[str]:
         ("[Dvořák](https://theclassicreview.com/tag/dvorak/)", "Dvořák"),
         ("[Senfl, Ludwig]", "Senfl, Ludwig"),
         ("Bartok [Bartók], Béla", "Bartók, Béla"),
+        ("Watts, Andre (André)", "Watts, André"),
         ("Bucharoff [Buchalter], Simon", "Bucharoff [Buchalter], Simon"),  # not a respelling
         ("Frédéric Chopin (arr. Liszt)", "Frédéric Chopin"),
         ("Bach (Arr: Gounod)", "Bach"),

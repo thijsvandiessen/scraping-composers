@@ -239,6 +239,36 @@ def test_choir_credited_as_a_soloist_resolves_to_its_ensemble(session: Session) 
     assert stats.participant_links == 2
 
 
+def test_a_credit_printed_with_a_respelling_resolves_to_the_cleaned_name(session: Session) -> None:
+    """The person is keyed on "Watts, André"; the credit still says it twice."""
+    source = FakeSource(
+        records=(
+            perf_mention(
+                "https://lso.co.uk/watts#w0",
+                "Piano Concerto No. 2",
+                "Liszt",
+                {
+                    "_source": "llm",
+                    "concert_key": "https://lso.co.uk/watts",
+                    "url": "https://lso.co.uk/watts",
+                    "date": "1964-05-01",
+                    "soloists": [{"name": "Watts, Andre (André)", "discipline": "piano"}],
+                },
+            ),
+            person("Watts, Andre (André)", external_id="lso:watts"),
+        ),
+        name="lso",
+    )
+    ingest_source(session, source)
+    derive_concerts(session)
+
+    credit = session.scalars(select(ConcertParticipant)).one()
+    watts = session.get(Entity, credit.entity_id)
+    assert watts is not None
+    assert watts.label == "André Watts"
+    assert credit.name == "Watts, Andre (André)"
+
+
 def test_derive_concerts_handles_rco_source(session: Session) -> None:
     """RCO reports concert-level credits on every work of the concert."""
     rco = FakeSource(
@@ -308,8 +338,18 @@ def test_derive_concerts_handles_wienerphil_source(session: Session) -> None:
     }
     wienerphil = FakeSource(
         records=(
-            perf_mention("perf:2465:0", "Symphony No. 7 in A Major, op. 92", "Beethoven", payload),
-            perf_mention("perf:2465:1", 'Arie aus der Oper "Fanisca"', "Cherubini", payload),
+            perf_mention(
+                "perf:2465:0",
+                "Symphony No. 7 in A Major, op. 92",
+                "Beethoven",
+                {**payload, "work": "Symphony No. 7 in A Major, op. 92"},
+            ),
+            perf_mention(
+                "perf:2465:1",
+                'Arie aus der Oper "Fanisca"',
+                "Cherubini",
+                {**payload, "work": 'Arie aus der Oper "Fanisca"'},
+            ),
             person("Otto Nicolai", external_id="interpret:Otto Nicolai"),
             person("Jenny Lutzer", external_id="interpret:Jenny Lutzer"),
             ensemble("Vienna Philharmonic", external_id="interpret:Vienna Philharmonic"),
@@ -479,3 +519,41 @@ def test_a_credit_nobody_minted_resolves_to_the_ensemble_anchor(session: Session
     anchor = session.scalars(select(Entity).where(Entity.dedup_key == "wikidata:Q900001")).one()
     participant = session.scalars(select(ConcertParticipant)).one()
     assert participant.entity_id == anchor.id
+
+
+def test_a_new_source_in_a_known_format_needs_no_reader(session: Session) -> None:
+    raw = {"concert_id": 7, "date": "2024-05-01T20:15", "venue": "Hall", "conductor": "Ann Lee"}
+    ingest_source(
+        session, FakeSource(records=(perf_mention("p1", "Symphony", "Brahms", raw),), name="brand_new")
+    )
+
+    assert derive_concerts(session).concerts == 1
+    concert = session.scalars(select(Concert)).one()
+    assert (concert.external_key, concert.date, concert.venue) == ("7", "2024-05-01", "Hall")
+    assert [(p.role, p.name) for p in concert.participants] == [("conductor", "Ann Lee")]
+
+
+def test_the_title_of_a_work_is_not_the_concerts_event_type(session: Session) -> None:
+    raw = {"concert_id": 7, "date": "2024-05-01", "title": "Symphony"}
+    ingest_source(session, FakeSource(records=(perf_mention("p1", "Symphony", "Brahms", raw),)))
+
+    derive_concerts(session)
+    assert session.scalars(select(Concert)).one().event_type is None
+
+
+def test_an_archive_loaded_under_its_old_name_too_counts_once(session: Session) -> None:
+    raw = {"date": "01-05-1924", "city": "Amsterdam", "conductor": "Ann Lee", "soloists": []}
+    for name in ("concertgebouw", "concertgebouw_archive"):
+        ingest_source(
+            session, FakeSource(records=(perf_mention("p1", "Symphony", "Brahms", raw),), name=name)
+        )
+
+    assert derive_concerts(session).concerts == 1
+
+
+def test_a_dated_performance_without_a_known_concert_key_derives_none(session: Session) -> None:
+    """The Royal Opera House's performances: a date and a venue, no concert."""
+    raw = {"performance_id": 1, "date": "1950-05-01", "venue": "Covent Garden", "conductors": ["Ann Lee"]}
+    ingest_source(session, FakeSource(records=(perf_mention("p1", "Tosca", "Puccini", raw),), name="roh"))
+
+    assert derive_concerts(session).concerts == 0

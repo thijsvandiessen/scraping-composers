@@ -8,15 +8,16 @@ from typing import Any
 
 import pytest
 from composer_api import create_app
-from composer_gold import gold_engine, promote
+from composer_gold import promote
 from composer_models.db import init_db
 from composer_models.normalize import entity_uuid, qid_key
-from composer_models.testing import pg_url as pg_url
+from composer_models.testing import pg_database as pg_database
 from composer_models.testing import requires_postgres
 from composer_schema import EntityDocument, SourceClaim, WorkMentionDocument
 from composer_warehouse.derived import refresh_derived
 from composer_warehouse.testing import FakeSource, genre, ingest_source, perf_mention, person
 from fastapi.testclient import TestClient
+from gold_database import postgres_gold, sqlite_gold  # pyright: ignore[reportImplicitRelativeImport]
 from sqlalchemy import create_engine
 from sqlalchemy.orm import Session, sessionmaker
 from sqlalchemy.pool import StaticPool
@@ -101,15 +102,13 @@ def client(request: pytest.FixtureRequest, tmp_path: Path) -> Iterator[TestClien
     if request.param == "silver":
         yield TestClient(create_app("test-silver", lambda: silver))
         return
-    gold_url = (
-        f"sqlite:///{tmp_path / 'gold.db'}" if request.param == "gold" else request.getfixturevalue("pg_url")
-    )
+    database = sqlite_gold(tmp_path) if request.param == "gold" else postgres_gold(request)
     with silver() as session:
-        promote(session, gold_url)
-    engine = gold_engine(gold_url)
+        promote(session, database.target())
+    engine = database.engine()
     gold = init_db(engine)
     yield TestClient(create_app("test-gold", lambda: gold))
-    engine.dispose()  # before pg_url drops the schema under it
+    engine.dispose()  # before pg_database drops the schema under it
 
 
 def _labels(page: dict[str, Any]) -> list[str]:

@@ -77,7 +77,7 @@ def _gold_factory() -> sessionmaker[Session]:
 
 
 def _silver_factory() -> sessionmaker[Session]:
-    return init_db(get_engine(follow_swap=True))
+    return init_db(get_engine(settings.database_url, schema=settings.silver_schema, follow_swap=True))
 
 
 gold_app = create_app("Composer API (gold — curated)", _gold_factory)

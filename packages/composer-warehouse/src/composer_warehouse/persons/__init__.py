@@ -20,12 +20,15 @@ The pipeline is four layers, each testable on its own:
 ``authority``
     anchors records on Wikidata: a name or alias of exactly one item makes a
     candidate pair with it, a name several items share holds the record back.
+``performing``
+    reads what a record performed, and when, as evidence for the item it is
+    anchored to: same instrument, alive at every concert.
 ``constraints``
     derives the cannot-links from authority ids — two Wikidata QIDs are two
     people unless corroboration says otherwise.
 
-``training`` fits the model offline, ``evaluation`` builds an automatically
-labelled holdout and measures any scorer against it. See ``MODEL.md`` for the
+The ``research`` subpackage fits and measures the model offline; nothing here
+imports it. See ``MODEL.md`` for the
 current parameters and their measured operating points.
 """
 
@@ -50,7 +53,7 @@ from .match import (
     default_model,
     score,
 )
-from .training import train
+from .performing import performer_names
 
 __all__ = [
     "AUTO_THRESHOLD",
@@ -87,9 +90,9 @@ __all__ = [
     "given_level",
     "load_records",
     "parse_name",
+    "performer_names",
     "probability",
     "reset_person_links",
     "score",
-    "train",
     "year_level",
 ]

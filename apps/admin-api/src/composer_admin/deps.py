@@ -3,6 +3,7 @@ from collections.abc import Generator
 from contextlib import contextmanager
 from typing import Annotated
 
+from composer_config import settings
 from composer_models.db import get_engine, init_db
 from fastapi import Depends, Header, HTTPException, status
 from sqlalchemy import Engine
@@ -15,7 +16,7 @@ _session_factory: sessionmaker[Session] | None = None
 def _get_session_factory() -> sessionmaker[Session]:
     global _engine, _session_factory
     if _session_factory is None:
-        _engine = get_engine()
+        _engine = get_engine(settings.database_url, schema=settings.silver_schema)
         _session_factory = init_db(_engine)
     return _session_factory
 
@@ -60,8 +61,6 @@ def require_admin_key(x_admin_key: Annotated[str | None, Header()] = None) -> No
     a 503, so a deployment that forgets to configure the key is unusable rather
     than wide open. Local development sets the key explicitly (see README).
     """
-    from composer_config import settings
-
     expected = settings.admin_api_key
     if expected is None or not expected.get_secret_value():
         raise HTTPException(

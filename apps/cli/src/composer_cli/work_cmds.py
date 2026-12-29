@@ -4,7 +4,7 @@ import uuid
 from dataclasses import dataclass
 
 from composer_models import Entity, RawWorkMention, Source, Work, WorkIdentifier, WorkLink, WorkTitle
-from composer_models.db import get_engine, init_db
+from composer_models.db import init_db
 from composer_warehouse.ingestion import new_work
 from composer_warehouse.works import (
     EXTERNAL_SCHEMES,
@@ -16,10 +16,11 @@ from composer_warehouse.works import (
     mention_features,
     refresh_candidate,
     remember_opus,
-    resolve,
 )
 from sqlalchemy import func, or_, select
 from sqlalchemy.orm import Session, aliased
+
+from .from_settings import silver_engine
 
 
 def _work_features_line(work: Work) -> str:
@@ -35,7 +36,7 @@ def _work_features_line(work: Work) -> str:
 
 
 def cmd_works(args: argparse.Namespace) -> int:
-    engine = get_engine(args.database_url)
+    engine = silver_engine(args.database_url)
     session_factory = init_db(engine)
     with session_factory() as session:
         composer = aliased(Entity)
@@ -75,7 +76,7 @@ def cmd_works(args: argparse.Namespace) -> int:
 
 
 def cmd_review(args: argparse.Namespace) -> int:
-    engine = get_engine(args.database_url)
+    engine = silver_engine(args.database_url)
     session_factory = init_db(engine)
     with session_factory() as session:
         if args.accept is not None:
@@ -132,7 +133,7 @@ def cmd_review(args: argparse.Namespace) -> int:
 
 
 def cmd_rematch(args: argparse.Namespace) -> int:
-    engine = get_engine(args.database_url)
+    engine = silver_engine(args.database_url)
     session_factory = init_db(engine)
     with session_factory() as session:
         candidates = load_candidates(session)
@@ -140,11 +141,11 @@ def cmd_rematch(args: argparse.Namespace) -> int:
             select(RawWorkMention).where(RawWorkMention.match_status.in_(["unmatched", "needs_review"]))
         ).all()
         for mention in pending:
-            features = mention_features(
-                mention.source.name, mention.raw_title, mention.raw_composer, json.loads(mention.raw)
-            )
+            features = mention_features(mention.raw_title, mention.raw_composer, json.loads(mention.raw))
             composer_candidates = candidates.of(mention.composer_entity_id)
-            result = resolve(features, composer_candidates)
+            result = candidates.resolve(
+                features, mention.composer_entity_id, mention.source.name, mention.external_id
+            )
             if result.status == "created":
                 work = new_work(mention.composer_entity_id, mention.raw_title, features)
                 session.add(work)
@@ -158,10 +159,11 @@ def cmd_rematch(args: argparse.Namespace) -> int:
             mention.candidate_work_id = result.candidate_work_id
             work_id = mention.work_id
             if work_id is not None:
+                candidates.add_listing(work_id, mention.source.name, mention.external_id)
                 add_alias(session, work_id, mention.raw_title, mention.source_id)
                 add_identifiers(session, work_id, features.identifiers, mention.source_id)
                 refresh_candidate(composer_candidates, work_id, features.identifiers)
-                remember_opus(session, composer_candidates, work_id, features.opus_number)
+                remember_opus(session, composer_candidates, work_id, features)
         session.commit()
         print(f"re-matched {len(pending)} mention(s)")
     return 0
@@ -221,7 +223,7 @@ def work_identity(session: Session) -> list[IdentityRow]:
 
 
 def cmd_work_identity(args: argparse.Namespace) -> int:
-    engine = get_engine(args.database_url)
+    engine = silver_engine(args.database_url)
     session_factory = init_db(engine)
     with session_factory() as session:
         rows = work_identity(session)

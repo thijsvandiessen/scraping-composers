@@ -17,6 +17,8 @@ given-name level in two.
 
 Held-out test split, 31,986 labelled pairs. "Names only" hides the birth and
 death years from the scorer but keeps the term-frequency adjustment.
+The pre-#173 rows are a record: that scorer is gone from the code (#288), and
+`tests/test_person_evaluation.py` holds the model to floors taken from them.
 
 | scorer | threshold | precision | recall | F1 | false positives |
 |---|---|---|---|---|---|
@@ -71,7 +73,7 @@ The fit says what intuition does: a bare surname, on its own, is no evidence
 for identity. What still moves such a pair is the surname's rarity
 (`tf_bits`) and any years.
 
-They are kept out of the prior's moment bound (`training.PRIOR_LEVELS`):
+They are kept out of the prior's moment bound (`research.training.PRIOR_LEVELS`):
 whether a record has given names at all is not distributed alike over random
 and blocked pairs, matches or not, so the prior is recovered from the four
 levels that compare two given-name sequences, exactly as before.
@@ -142,6 +144,31 @@ Run on a copy of the 2026-11-08 database (`dedupe-persons --reset`):
 is the refit model and this policy on a copy of it. Fewer bare surnames are
 linked because none is auto-linked on its surname any more; the review queue
 now holds them instead.
+
+## Links made below the auto threshold
+
+The review queue held 42,710 pairs on the 2026-12-25 database, most of them a
+publisher's undated name against the Wikidata item of exactly that name, scored
+between 0.5 and 0.99 on how common the name is. What the model cannot see is
+what the two people do. Checked on that database, over the records without a
+QID that have works and whose name hits exactly one item, a composer:
+
+| names-only score | dated records | another lifetime | undated records |
+|---|---|---|---|
+| >= 0.99 | 8,290 | 1.4% | 7,373 |
+| 0.90 - 0.99 | 4,352 | 1.7% | 4,443 |
+| 0.70 - 0.90 | 944 | 2.1% | 1,079 |
+| 0.50 - 0.70 | 270 | 4.1% | 333 |
+| < 0.50 | 209 | 9.1% | 283 |
+
+"Another lifetime" is a birth or death year more than a decade from the item's.
+It overstates the error: many of those are one person with a bad date. So a
+composer is linked from `REVIEW_THRESHOLD` up (`dedupe._composer_link`), and
+below it stays unlinked.
+
+A birth year alone picks one of several items of a name
+(`authority.birth_confirms`). Of 562 records where the year of death could
+check the choice, it was wrong for three.
 
 ## What the authority ids refuse
 

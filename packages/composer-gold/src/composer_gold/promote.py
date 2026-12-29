@@ -4,14 +4,12 @@ from __future__ import annotations
 
 import logging
 from contextlib import AbstractContextManager, nullcontext
-from dataclasses import dataclass, field
+from dataclasses import asdict, dataclass, field
 
-from composer_config import settings
+from composer_build import BuildTarget, Phases, run_build, schema_read_lock
 from composer_models import Base, refresh_composer_programmes
 from composer_models.alembic_support import stamp_head
-from composer_models.db import get_engine, resync_pk_sequence
-from composer_warehouse.build import BuildManifest, BuildTarget, Phases, build_target, run_build
-from composer_warehouse.postgres import schema_read_lock
+from composer_models.db import pinned_schema, resync_pk_sequence
 from sqlalchemy import Connection, Engine, Integer, text
 from sqlalchemy.orm import Session
 
@@ -32,14 +30,18 @@ from ._copy import (
     copy_work_entities,
     copy_works_titles_mentions,
 )
+from ._programmed import add_programmed_works
 from ._rule1_config import Rule1Config
 from ._selection import GoldBuild
+from .quality import GoldQuality, measure
 
 log = logging.getLogger(__name__)
 
 
 @dataclass(frozen=True)
-class PromoteStats:
+class PromoteStats(GoldQuality):
+    """What a promote did, after the quality of the gold it built."""
+
     persons_kept: int = 0
     persons_dropped: int = 0
     persons_kept_by_appearances: int = 0
@@ -55,6 +57,7 @@ class PromoteStats:
     work_titles: int = 0
     mentions: int = 0
     work_entities: int = 0
+    programmed_works: int = 0  # counted in works too
     concerts: int = 0
     concert_participant_links: int = 0
     unresolved_participant_names: int = 0
@@ -73,58 +76,29 @@ class PromoteConfig:
     with rule 1 off every person and ensemble is kept anyway. ``min_referrers``
     only matters while rule 3 is on — with rule 3 off every entity is kept; at
     its default of 1 it reproduces the historical "keep anything referenced"
-    behaviour.
+    behaviour. ``min_programmed_concerts`` is how many concerts an unresolved
+    title must be on to get a work of its own (see ``_programmed``); 0 adds none.
     """
 
     rule1: Rule1Config = field(default_factory=Rule1Config)
     min_referrers: int = 1  # rule 3 threshold: keep entities with >= N distinct referrers
+    min_programmed_concerts: int = 2
     drop_unevidenced_persons: bool = True  # rule 1
     collapse_duplicates: bool = True  # rule 2
     prune_unreferenced: bool = True  # rule 3
 
 
-# The gold manifest predates the shared build helper; keep the old names
-# working for existing callers.
-GoldManifest = BuildManifest
-
-
-def gold_target(gold_url: str | None = None) -> BuildTarget:
-    """The swap target for gold at ``gold_url`` (default ``GOLD_DATABASE_URL``).
-
-    A SQLite file is swapped by file replace, with its manifest beside it in
-    ``{file}.manifest.json``; Postgres by renaming ``GOLD_SCHEMA``, with its
-    manifest in ``composer_meta.build_manifest``.
-    """
-    return build_target(gold_url or settings.gold_database_url, settings.gold_schema)
-
-
-def gold_engine(gold_url: str | None = None) -> Engine:
-    """An engine for reading gold that follows every swap without a restart.
-
-    SQLite: NullPool, because the swap replaces the file and a pooled
-    connection would keep serving the old inode. Postgres: pinned to
-    ``GOLD_SCHEMA`` by name, and names resolve per statement, so pooled
-    connections see the renamed-in schema on their own.
-    """
-    url = gold_url or settings.gold_database_url
-    return get_engine(url, schema=settings.gold_schema, follow_swap=True)
-
-
-def read_gold_manifest(gold_url: str | None = None) -> BuildManifest | None:
-    return gold_target(gold_url).read_manifest()
-
-
 def promote(
     silver: Session,
-    gold_url: str | None = None,
+    gold: BuildTarget,
     config: PromoteConfig | None = None,
     phases: Phases | None = None,
 ) -> PromoteStats:
-    """Rebuild gold at ``gold_url`` (default ``GOLD_DATABASE_URL``) from silver.
+    """Rebuild ``gold`` (see :func:`composer_build.build_target`) from silver.
 
     Builds into a staging area and atomically swaps it in, so readers never
-    see a half-built database (see :func:`gold_target`). Progress and outcome
-    land in the target's manifest.
+    see a half-built database. Progress and outcome land in the target's
+    manifest.
 
     ``config`` tunes the run: the sitelink promotion signal and per-rule
     toggles (see ``PromoteConfig``). ``None`` runs the full curation with
@@ -135,11 +109,10 @@ def promote(
     caller runs first) to have those in the manifest too.
     """
     cfg = config or PromoteConfig()
-    target = gold_target(gold_url)
     timer = phases if phases is not None else Phases()
     with _silver_read_lock(silver):
-        stats = run_build(target, lambda engine: _build(silver, engine, cfg, timer), timer)
-    log.info("gold promoted to %s: %s", target.describe(), stats)
+        stats = run_build(gold, lambda engine: _build(silver, engine, cfg, timer), timer)
+    log.info("gold promoted to %s: %s", gold.describe(), stats)
     return stats
 
 
@@ -153,11 +126,12 @@ def _silver_read_lock(silver: Session) -> AbstractContextManager[None]:
     url = silver.get_bind().engine.url
     if url.get_backend_name() != "postgresql":
         return nullcontext()
-    return schema_read_lock(url, settings.silver_schema)
+    return schema_read_lock(url, pinned_schema(silver))
 
 
-def _stats(build: GoldBuild) -> PromoteStats:
+def _stats(build: GoldBuild, quality: GoldQuality) -> PromoteStats:
     return PromoteStats(
+        **asdict(quality),
         persons_kept=len(build.kept_roots),
         persons_dropped=len(build.all_persons) - len(build.kept_members),
         persons_kept_by_appearances=len(build.appearance_roots),
@@ -173,6 +147,7 @@ def _stats(build: GoldBuild) -> PromoteStats:
         work_titles=build.title_count,
         mentions=build.mention_count,
         work_entities=build.work_entity_count,
+        programmed_works=build.programmed_work_count,
         concerts=build.concert_count,
         concert_participant_links=build.participant_links,
         unresolved_participant_names=len(build.unresolved_names),
@@ -210,6 +185,8 @@ def _build(silver: Session, engine: Engine, config: PromoteConfig, phases: Phase
         with phases.phase("copy.concerts_and_recordings"):
             copy_concerts(build, gold)
             copy_recordings(build, gold)
+        with phases.phase("copy.programmed_works"):
+            add_programmed_works(build, gold)
         with phases.phase("copy.programmes"):
             # recomputed rather than copied: mentions now point at canonical persons
             refresh_composer_programmes(gold)
@@ -222,9 +199,12 @@ def _build(silver: Session, engine: Engine, config: PromoteConfig, phases: Phase
         with phases.phase("analyze"):
             _analyze(engine)
 
+    with phases.phase("quality"), engine.connect() as gold:
+        quality = measure(gold)
+
     # The engine belongs to the build target, which disposes it as part of the
     # swap; closing it here would pull the file handle out from under it.
-    return _stats(build)
+    return _stats(build, quality)
 
 
 def _analyze(engine: Engine) -> None:

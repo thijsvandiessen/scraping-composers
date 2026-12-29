@@ -3,7 +3,9 @@
 Everything here is recomputed from what silver already holds — no source is
 asked again — and every caller that publishes or rebuilds silver
 (``rebuild_silver``, ``composer-ingest promote``, the admin API's Promote)
-runs the same passes in the same order through :func:`refresh_derived`. A pass
+runs the same passes in the same order through :func:`refresh_derived`. The two
+that promote go through :func:`refresh_stale_derived`, which skips them when a
+rebuild or an earlier promote has just run them. A pass
 added here reaches all of them at once.
 
 Order matters: persons' names are split first, from every record that names
@@ -17,16 +19,20 @@ and works see the linked ones.
 
 from __future__ import annotations
 
+import logging
 import uuid
+from collections.abc import Callable
 from dataclasses import dataclass, field
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, TypeVar
 
+from composer_build import Phases, timed
 from composer_models.normalize import dedup_key
 from sqlalchemy.orm import Session
 
-from .build import Phases, timed
 from .ensembles import AnchorStats, anchor_ensembles, ensemble_match_key
+from .freshness import derived_is_current, forget_derived, record_derived
 from .genres import GenreLinkStats, link_label_genres
+from .ingestion.entities import clean_person_label
 from .persons.names import PersonNameStats, refresh_person_names
 from .places import LinkPlacesStats, link_places
 from .works.entities import WorkEntityStats, link_work_entities
@@ -36,6 +42,10 @@ from .works.merge import MergeStats, merge_works
 if TYPE_CHECKING:
     from .concerts import DeriveConcertsStats
     from .recordings import DeriveRecordingsStats
+
+log = logging.getLogger(__name__)
+
+ResultT = TypeVar("ResultT")
 
 
 @dataclass
@@ -62,7 +72,13 @@ class ParticipantResolver:
         return self.person_by_key.get(key) or self.ensemble_by_key.get(key)
 
     def _resolve_name(self, role: str, name: str) -> uuid.UUID | None:
-        return self._resolve(role, dedup_key(name)) or self.anchor_by_alias.get(ensemble_match_key(name))
+        # A person is keyed on their cleaned label ("Watts, Andre (André)" as
+        # "Watts, André"), while the credit still has the name as printed.
+        return (
+            self._resolve(role, dedup_key(name))
+            or self._resolve(role, dedup_key(clean_person_label(name)))
+            or self.anchor_by_alias.get(ensemble_match_key(name))
+        )
 
 
 @dataclass(frozen=True)
@@ -81,37 +97,48 @@ class DerivedStats:
 def refresh_derived(session: Session, phases: Phases | None = None) -> DerivedStats:
     """Run every derivation pass over silver, in dependency order.
 
-    With ``phases``, each pass is timed as ``derived.<pass>``.
+    With ``phases``, each pass is timed as ``derived.<pass>``. What the state was
+    derived from is recorded last, for :func:`refresh_stale_derived`; a refresh
+    that fails part-way leaves it unrecorded.
+
+    The passes themselves never commit; this runner does, after each one, so
+    silver is locked for one pass at a time rather than for the whole refresh.
     """
     from .concerts import derive_concerts
     from .recordings import derive_recordings
 
-    with timed(phases, "derived.person_names"):
-        person_names = refresh_person_names(session)
-    with timed(phases, "derived.link_places"):
-        places = link_places(session)
-    with timed(phases, "derived.link_genres"):
-        genres = link_label_genres(session)
-    with timed(phases, "derived.anchor_ensembles"):
-        ensembles = anchor_ensembles(session)
-    with timed(phases, "derived.merge_works"):
-        merged = merge_works(session)
-    with timed(phases, "derived.link_works"):
-        works = link_works(session)
-    with timed(phases, "derived.link_work_entities"):
-        work_entities = link_work_entities(session)
-    with timed(phases, "derived.concerts"):
-        concerts = derive_concerts(session)
-    with timed(phases, "derived.recordings"):
-        recordings = derive_recordings(session)
-    return DerivedStats(
-        person_names=person_names,
-        places=places,
-        genres=genres,
-        ensembles=ensembles,
-        merged=merged,
-        works=works,
-        work_entities=work_entities,
-        concerts=concerts,
-        recordings=recordings,
+    def run(name: str, derive: Callable[[Session], ResultT]) -> ResultT:
+        with timed(phases, f"derived.{name}"):
+            result = derive(session)
+            session.commit()
+        return result
+
+    forget_derived(session)
+    session.commit()
+    stats = DerivedStats(
+        person_names=run("person_names", refresh_person_names),
+        places=run("link_places", link_places),
+        genres=run("link_genres", link_label_genres),
+        ensembles=run("anchor_ensembles", anchor_ensembles),
+        merged=run("merge_works", merge_works),
+        works=run("link_works", link_works),
+        work_entities=run("link_work_entities", link_work_entities),
+        concerts=run("concerts", derive_concerts),
+        recordings=run("recordings", derive_recordings),
     )
+    run("record", record_derived)
+    return stats
+
+
+def refresh_stale_derived(session: Session, phases: Phases | None = None) -> DerivedStats | None:
+    """:func:`refresh_derived`, unless silver is unchanged since it last ran.
+
+    Returns None when there was nothing to do. With ``phases``, the comparison
+    is timed as ``derived.check``.
+    """
+    with timed(phases, "derived.check"):
+        current = derived_is_current(session)
+    if current:
+        log.info("silver is unchanged since its derived state was refreshed; not refreshing it again")
+        return None
+    return refresh_derived(session, phases)

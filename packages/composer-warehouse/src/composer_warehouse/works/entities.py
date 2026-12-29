@@ -86,7 +86,6 @@ def link_work_entities(session: Session) -> WorkEntityStats:
     ]
     for i in range(0, len(rows), _CHUNK):
         session.execute(insert(WorkEntity), rows[i : i + _CHUNK])
-    session.commit()
 
     linked = {entity_id for _, entity_id, _ in links}
     all_entities = {entity_id for ids in entities.values() for entity_id in ids}

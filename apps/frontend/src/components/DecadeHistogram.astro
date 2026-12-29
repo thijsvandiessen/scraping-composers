@@ -1,0 +1,40 @@
+---
+import { barTitle, type Decade, decadeBars, inPeriod } from "../lib/histogram";
+
+interface Props {
+  decades: Decade[];
+  /** Where a decade's bar leads. */
+  href: (years: { fromYear: number; toYear: number }) => string;
+  fromYear?: number;
+  toYear?: number;
+}
+
+const { decades, href, fromYear, toYear } = Astro.props;
+const bars = decadeBars(decades);
+const peak = Math.max(...bars.map((b) => b.count));
+---
+
+<figure class="histogram">
+  <ol>
+    {bars.map((bar) => (
+      <li>
+        <a
+          href={href({ fromYear: bar.start, toYear: bar.start + 9 })}
+          class:list={{ outside: !inPeriod(bar.start, fromYear, toYear) }}
+          title={barTitle(bar)}
+          aria-label={barTitle(bar)}
+        >
+          <span class="plot">
+            {bar.count === peak && <span class="value">{bar.count}</span>}
+            <span class="bar" style={`height: ${bar.height}%`} />
+          </span>
+          <span class="tick">{bar.start}</span>
+        </a>
+      </li>
+    ))}
+  </ol>
+  <figcaption>
+    Concerts per decade in the archives we have. Fewer concerts can also mean fewer archives.
+    Select a decade to see what was played then.
+  </figcaption>
+</figure>

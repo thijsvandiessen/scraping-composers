@@ -115,8 +115,8 @@ def test_years_a_generation_apart_are_never_linked(session: Session) -> None:
 def test_a_number_every_composer_restarts_is_no_evidence(session: Session) -> None:
     _ingest(
         session,
-        mention("Variations WoO 80", "Beethoven", "a1"),
-        mention("Variations WoO 80", "Beethoven, Ludwig van", "a2"),
+        mention("Variations in C minor, WoO 80", "Beethoven", "a1"),
+        mention("Thirty-two Variations, WoO 80", "Beethoven, Ludwig van", "a2"),
     )
     assert dedupe_persons(session).catalogue == 0
 
@@ -161,3 +161,47 @@ def test_links_join_the_biggest_holders_and_respect_cannot_links() -> None:
     [(a, b, shared)] = catalogue_links(records, keys)
     assert ({a, b}, shared) == ({wolfgang.entity_id, short.entity_id}, 1)
     assert catalogue_links(records, keys, cannot_link=[(short.entity_id, wolfgang.entity_id)]) == []
+
+
+def test_a_title_nobody_else_has_links_a_surname_only_entity(session: Session) -> None:
+    _ingest(
+        session,
+        mention("O pastor animarum", "Bingen", "h1"),
+        mention("O pastor animarum", "Bingen, Hildegard von", "h2"),
+    )
+    result = dedupe_persons(session)
+
+    assert (result.catalogue, result.titles) == (1, 1)
+    match = session.scalars(select(PersonMatch).where(PersonMatch.status == "auto_linked")).one()
+    assert match.method == "shared_title:1"
+    assert _canonical(session)["Bingen"] == "Bingen, Hildegard von"
+
+
+def test_a_title_many_composers_have_is_no_evidence(session: Session) -> None:
+    others = [mention("Ave Maria", f"Quill{i}, Anna", f"q{i}") for i in range(3)]
+    _ingest(
+        session,
+        mention("Ave Maria", "Bingen", "h1"),
+        mention("Ave Maria", "Bingen, Hildegard von", "h2"),
+        *others,
+    )
+    assert dedupe_persons(session).titles == 0
+
+
+def test_a_shared_title_does_not_join_two_given_names(session: Session) -> None:
+    _ingest(
+        session,
+        mention("Missa La Stella", "Scarlatti, Domenico", "s1"),
+        mention("Missa La Stella", "Scarlatti, Francesco", "s2"),
+    )
+    assert dedupe_persons(session).titles == 0
+
+
+def test_two_spellings_of_a_given_name_are_compatible() -> None:
+    assert compatible([_record("Wölfl, Joseph")], [_record("Wölfl, Josef")])
+
+
+def test_two_authority_items_are_not_compatible() -> None:
+    ours, theirs = _record("Bach, Johann Sebastian"), _record("Bach, Johann Sebastian")
+    ours.wikidata_ids, theirs.wikidata_ids = frozenset({"Q1339"}), frozenset({"Q76428"})
+    assert not compatible([ours], [theirs])

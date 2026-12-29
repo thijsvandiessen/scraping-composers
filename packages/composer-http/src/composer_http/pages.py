@@ -162,19 +162,11 @@ def _fresh(fetched_at: str, stored: str | None, fingerprint: str | None, max_age
     return datetime.now(UTC) - stamp < max_age
 
 
-def open_page_cache(path: str | Path | None = None, *, enabled: bool | None = None) -> PageCache | None:
-    """The page mirror, or None when it is switched off.
-
-    Both arguments default to the corresponding setting, read at call time so
-    the environment can be set after this module is imported.
-    """
-    from composer_config import settings
-
-    if enabled is None:
-        enabled = settings.page_cache_enabled
-    if not enabled:
+def open_page_cache(path: Path | None) -> PageCache | None:
+    """The page mirror in the file at *path*, or None when it is switched off (no *path*)."""
+    if path is None:
         log.info("page cache disabled; every page will be fetched")
         return None
-    cache = PageCache(Path(path if path is not None else settings.page_cache_path))
+    cache = PageCache(path)
     log.info("mirroring fetched pages in %s", cache.path)
     return cache

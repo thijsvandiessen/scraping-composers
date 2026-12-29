@@ -6,6 +6,7 @@ from composer_models.normalize import wikidata_id
 from composer_schema import EntityDocument, SourceClaim
 from composer_warehouse.persons import apply_clusters, dedupe_persons, match, reset_person_links
 from composer_warehouse.persons.corpus import printed_name
+from composer_warehouse.persons.match import PersonScorer
 from composer_warehouse.testing import FakeSource, ingest_source, person
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
@@ -530,3 +531,53 @@ def test_a_rejected_decision_is_not_undone_by_a_transitive_merge(session: Sessio
 
     assert people["Bach, J.S."].canonical_entity_id != people["Bach, Johann Sebastian"].id
     assert people["Bach, Johann Sebastian"].canonical_entity_id is None
+
+
+def test_one_life_and_nearly_one_name_is_one_person(
+    session: Session, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(PersonScorer, "score", lambda *_: (0.97, "given:conflict+born:exact+died:exact"))
+    _ingest(
+        session,
+        person("Aubert, Jacques", *_dates("1689", "1753")),
+        person("Aubert, Jasques", *_dates("1689", "1753")),
+        person("Brown, Ray", *_dates("1926", "2002")),
+        person("Brown, Earle", *_dates("1926", "2002")),
+    )
+    dedupe_persons(session)
+    methods = {m.method for m in session.scalars(select(PersonMatch)) if m.status == "auto_linked"}
+    assert methods == {"same_life+given:conflict"}
+    assert _linked(session) == 1
+
+
+def test_two_spellings_of_a_given_name_are_scored_as_one(session: Session) -> None:
+    _ingest(session, person("Quillfeather, Josef"), person("Quillfeather, Joseph"), *_crowd())
+    dedupe_persons(session)
+    match = session.scalars(select(PersonMatch)).one()
+    assert match.method == "respelled+given:exact"
+
+
+def test_a_respelled_namesake_does_not_cost_a_record_its_item(
+    session: Session, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Wikidata has the composer twice, as Carl and as Karl. The record spelled
+    Carl keeps its link to Carl; only the respelled link is held back."""
+    monkeypatch.setattr(match, "AUTO_THRESHOLD", match.REVIEW_THRESHOLD)
+    _ingest(
+        session,
+        _wikidata("Quillfeather, Carl", "Q1"),
+        _wikidata("Quillfeather, Karl", "Q2"),
+        person("Quillfeather, Carl", external_id="plain"),
+        *_crowd(),
+    )
+    dedupe_persons(session)
+    record = session.scalars(select(Entity).where(Entity.dedup_key == "carl quillfeather")).one()
+    canonical = session.get(Entity, record.canonical_entity_id)
+    assert canonical is not None
+    assert wikidata_id(canonical.dedup_key) == "Q1"
+
+
+def test_a_junior_is_not_linked_to_his_father_on_the_name(session: Session) -> None:
+    _ingest(session, person("Quillfeather, Josef"), person("Josef Quillfeather Jr."), *_crowd())
+    dedupe_persons(session)
+    assert _linked(session) == 0

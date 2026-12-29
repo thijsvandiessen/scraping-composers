@@ -158,6 +158,15 @@ def test_opus_with_sub_number() -> None:
     assert f.musical_key == "b flat major"
 
 
+def test_a_number_within_an_opus_after_a_comma_or_a_slash() -> None:
+    for title in ("QUARTET, STRING, OP. 59, NO. 3, C MAJOR", "Streichquartett C-Dur, op. 59/3"):
+        f = extract_features(title)
+        assert (f.opus_number, f.number, f.number_in_opus) == ("59", 3, True)
+    f = extract_features("Prokofiev: SYMPHONY NO. 4, OP. 47, NO. 112")
+    assert (f.opus_number, f.number, f.number_in_opus) == ("47", 4, False)
+    assert extract_features("Slavonic Dances, op. 46/72").number is None
+
+
 def test_in_d_minor_is_not_read_as_a_catalogue_number() -> None:
     # "d" is a catalogue prefix (Schubert) but only with a following number
     f = extract_features("Toccata and Fugue in D minor")
@@ -195,3 +204,48 @@ def test_a_range_is_one_identifier_not_its_first_number() -> None:
 def test_a_set_holding_the_titles_own_number_is_dropped() -> None:
     f = extract_features("Suite 6 E-dur, BWV 817 Franzoesische Suiten BWV 812-817")
     assert f.identifiers == {("BWV", "817")}
+
+
+def test_several_numbers_in_one_title_are_one_set() -> None:
+    title = "Kadenzen und Eingänge zu den Klavierkonzerten: KV 175, KV 382, KV 238"
+    assert extract_features(title).identifiers == {("KV", "175,238,382")}
+    assert extract_features("KV 449, 450 und KV 451").identifiers == {("KV", "449-451")}
+    # two editions' numbers, or two forms of one number, name one work
+    mozart = "Wolfgang Amadeus Mozart"
+    assert extract_features("Symphony, K. 183/173dB", composer=mozart).identifiers == {
+        ("KV", "183"),
+        ("KV6", "173db"),
+    }
+    assert extract_features("BWV 1060 / BWV 1060r").identifiers == {("BWV", "1060"), ("BWV", "1060r")}
+    # too many to store as one value: no number rather than all of them
+    many = ", ".join(f"KV {n}" for n in range(100, 140, 2))
+    assert extract_features(many).identifiers == frozenset()
+
+
+def test_the_new_world_is_a_nickname_not_a_parent() -> None:
+    assert extract_features("SYMPHONY NO. 9 (FROM THE NEW WORLD)").derivation is None
+    assert extract_features("Sinfonie Nr. 9 (Aus der Neuen Welt)").derivation is None
+    assert extract_features("Largo (from Symphony No. 9)").derivation == "part"
+
+
+def test_a_key_after_a_comma() -> None:
+    assert extract_features("SYMPHONY NO. 7, E MAJOR").musical_key == "e major"
+    assert extract_features("SYMPHONY NO. 3, E FLAT MAJOR, OP.55").musical_key == "e flat major"
+    assert extract_features("Elegy, a minor masterpiece").musical_key is None
+
+
+@pytest.mark.parametrize(
+    ("title", "excerpt"),
+    [
+        ("Norma: Aria", "aria"),
+        ("Norma: Cavatine", "cavatina"),
+        ("Jessonda: Duo, met Koor", "duet"),
+        ("[Candide]: Overture", "overture"),
+        ("Overture: Egmont", None),  # nothing named before the colon
+        ("Symphony No. 5: Finale", None),
+        ("Peter and the Wolf: A Symphonic Tale", None),
+        ("Norma", None),
+    ],
+)
+def test_the_number_of_a_larger_work_a_title_names(title: str, excerpt: str | None) -> None:
+    assert extract_features(title).excerpt == excerpt

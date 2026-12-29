@@ -32,6 +32,11 @@ _PARTICLES = frozenset({"van", "von", "de", "del", "della", "di", "du", "la", "l
 _SUFFIXES = frozenset({"i", "ii", "iii", "sr", "snr", "jr", "jun", "sen"})
 
 
+_JUNIOR_SENIOR = frozenset({"sr", "snr", "jr", "jun", "sen"})
+"""The suffixes that are never a surname, wherever they are written. The Roman
+numerals are left alone: "Johann Strauss II" keeps its number as the surname."""
+
+
 PRIMARY = "primary"
 """The label read the way :func:`parse_name` always has."""
 
@@ -58,6 +63,11 @@ class PersonName:
     def readings(self) -> tuple[PersonName, ...]:
         """This reading first, then every alternate one."""
         return (self, *self.alternates)
+
+
+def suffix_of(name: PersonName) -> str | None:
+    """The "Jr." or "Sr." a name ends in, if any."""
+    return name.given[-1] if name.given and name.given[-1] in _JUNIOR_SENIOR else None
 
 
 def comparable(a: PersonName, b: PersonName) -> bool:
@@ -177,12 +187,16 @@ def parse_name(label: str) -> PersonName:
     else:
         # "First Middle Last": the trailing token is the surname; particles right
         # before it bind to the surname but are dropped from the surname key.
+        # "John Corigliano Sr." is "Corigliano, John, Sr.", not a Mr Sr.
+        suffix: tuple[str, ...] = ()
+        if len(toks) > 2 and toks[-1] in _JUNIOR_SENIOR:
+            toks, suffix = toks[:-1], (toks[-1],)
         surname_tokens = toks[-1:]
         i = len(toks) - 1
         while i - 1 >= 0 and toks[i - 1] in _PARTICLES:
             i -= 1
         particles = tuple(toks[i : len(toks) - 1])
-        given = tuple(t for t in toks[:i] if t not in _PARTICLES)
+        given = (*(t for t in toks[:i] if t not in _PARTICLES), *suffix)
         alternates.append(_surname_first(normalized, toks))
         if particles:
             # "Adrian Le Roy" / "Adrian Leroy": the particle may be part of

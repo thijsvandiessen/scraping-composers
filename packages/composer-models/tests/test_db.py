@@ -82,6 +82,12 @@ def test_get_engine_rejects_a_schema_name_that_cannot_be_escaped() -> None:
         get_engine("postgresql+psycopg://u:p@h/db", schema='x"; drop schema public cascade; --')
 
 
+def test_get_engine_requires_a_schema_on_postgres() -> None:
+    # A default would silently read or build the wrong schema.
+    with pytest.raises(ValueError, match="needs the schema"):
+        get_engine("postgresql+psycopg://u:p@h/db")
+
+
 def test_get_engine_ignores_the_schema_for_sqlite() -> None:
     assert get_engine("sqlite://", schema="silver").dialect.name == "sqlite"
 

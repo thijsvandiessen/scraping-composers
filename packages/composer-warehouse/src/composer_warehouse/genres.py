@@ -85,7 +85,7 @@ def link_label_genres(session: Session) -> GenreLinkStats:
                 ambiguous += 1
             else:
                 unmatched += 1
-    session.commit()
+    session.flush()  # expiring would drop what the caller has pending
     session.expire_all()
     stats = GenreLinkStats(linked=linked, ambiguous=ambiguous, unmatched=unmatched)
     log.info("linked label-only genres/movements: %s", stats)

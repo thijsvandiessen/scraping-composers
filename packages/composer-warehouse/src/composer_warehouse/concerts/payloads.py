@@ -1,9 +1,19 @@
-"""Per-source readers for the concert context carried in a mention's payload.
+"""Readers for the concert context carried in a mention's payload.
 
-Every performance source encodes a concert differently — its own identity key,
-date format, and credit fields — so each gets a small reader that returns the
-one source-independent shape :mod:`composer_warehouse.concerts.derive` groups
-on. A source with no reader (and no LLM marker) yields no concerts at all.
+Archives key a concert differently, so there is a reader per payload *format*,
+each returning the one source-independent shape
+:mod:`composer_warehouse.concerts.derive` groups on. The format is told by the
+key that identifies the concert, never by which source sent the payload: a new
+source that writes one of these formats needs no change here.
+
+============================  ==================================================
+``concert_id``                the archive's own id for the concert
+``programID`` and ``date``    a programme played on several dates
+``date`` and ``city``         an archive without ids, listing its ``conductor`` too
+``concert_key``               an LLM-extracted payload (``_source: "llm"``)
+============================  ==================================================
+
+A payload in none of these formats yields no concert.
 """
 
 from __future__ import annotations
@@ -42,7 +52,7 @@ class ConcertFields:
 
 
 def _soloists(raw: dict[str, Any]) -> tuple[tuple[str, str | None], ...]:
-    # every source reports soloists as {"name": ..., "discipline": ...}
+    # every format reports soloists as {"name": ..., "discipline": ...}
     result: list[tuple[str, str | None]] = []
     raw_soloists: list[Any] = raw.get("soloists") or []
     for item in raw_soloists:
@@ -53,12 +63,22 @@ def _soloists(raw: dict[str, Any]) -> tuple[tuple[str, str | None], ...]:
     return tuple(result)
 
 
-def _concertgebouw_fields(raw: dict[str, Any]) -> ConcertFields | None:
+def _conductors(raw: dict[str, Any]) -> tuple[str, ...]:
+    """The conductors, from a ``conductors`` list or a single ``conductor``."""
+    names: list[Any] = raw.get("conductors") or [raw.get("conductor")]
+    return tuple(name for name in names if name)
+
+
+def _ensembles(raw: dict[str, Any]) -> tuple[str, ...]:
+    return tuple(name for name in raw.get("ensembles") or () if name)
+
+
+def _dated_city_fields(raw: dict[str, Any]) -> ConcertFields | None:
+    """An archive with no concert ids: what one city heard on one date."""
     date = iso_date(raw.get("date"))
     city = raw.get("city")
     if not date:
         return None
-    conductor = raw.get("conductor")
     return ConcertFields(
         external_key=f"{date}|{city or ''}",
         date=date,
@@ -66,12 +86,13 @@ def _concertgebouw_fields(raw: dict[str, Any]) -> ConcertFields | None:
         season=None,
         event_type=None,
         url=None,
-        conductors=(conductor,) if conductor else (),
+        conductors=_conductors(raw),
         soloists=_soloists(raw),
     )
 
 
-def _nyphil_fields(raw: dict[str, Any]) -> ConcertFields | None:
+def _program_fields(raw: dict[str, Any]) -> ConcertFields | None:
+    """A programme's id is shared by every date it was played on."""
     program = raw.get("programID")
     date = raw.get("date")
     if not program or not date:
@@ -84,67 +105,31 @@ def _nyphil_fields(raw: dict[str, Any]) -> ConcertFields | None:
         season=raw.get("season"),
         event_type=raw.get("eventType"),
         url=None,
-        conductors=tuple(raw.get("conductors") or ()),
+        conductors=_conductors(raw),
         soloists=_soloists(raw),
     )
 
 
-def _berlinphil_fields(raw: dict[str, Any]) -> ConcertFields | None:
-    concert_id = raw.get("concert_id")
-    if not concert_id:
-        return None
-    return ConcertFields(
-        external_key=str(concert_id),
-        date=raw.get("date"),
-        venue=None,
-        season=raw.get("season"),
-        event_type=None,
-        url=raw.get("url"),
-        conductors=tuple(raw.get("conductors") or ()),
-        soloists=_soloists(raw),
-        ensembles=tuple(name for name in raw.get("ensembles") or () if name),
-    )
+def _concert_id_fields(raw: dict[str, Any]) -> ConcertFields | None:
+    """The archive's own concert id, with the concert repeated on each work.
 
-
-def _rco_fields(raw: dict[str, Any]) -> ConcertFields | None:
-    """RCO mentions carry the concert-level credits on every work of the concert."""
-    concert_id = raw.get("concert_id")
-    if not concert_id:
-        return None
-    conductor = raw.get("conductor")
-    return ConcertFields(
-        external_key=str(concert_id),
-        date=iso_date((raw.get("date") or "").split("T", 1)[0] or None),
-        venue=raw.get("venue") or None,
-        season=None,
-        event_type=None,
-        url=raw.get("url") or None,
-        conductors=(conductor,) if conductor else (),
-        soloists=_soloists(raw),
-    )
-
-
-def _wienerphil_fields(raw: dict[str, Any]) -> ConcertFields | None:
-    """Wiener Philharmoniker mentions repeat the concert on each of its works.
-
-    The archive's own concert id keys the concert; its dates are already ISO.
-    A soloist's discipline comes from the concert's own detail page, so it is
-    None for the few concerts whose page could not be read — the result listing
-    the rest of the payload comes from labels only the conductor.
+    A date may carry a time, which is dropped. ``title`` is the concert's only
+    in a payload that names the work apart from it, under ``work``; otherwise it
+    is the work's.
     """
     concert_id = raw.get("concert_id")
     if not concert_id:
         return None
     return ConcertFields(
         external_key=str(concert_id),
-        date=raw.get("date"),
+        date=iso_date((raw.get("date") or "").split("T", 1)[0]),
         venue=raw.get("venue") or raw.get("location") or None,
-        season=None,
-        event_type=raw.get("title") or None,
+        season=raw.get("season"),
+        event_type=(raw.get("title") or None) if "work" in raw else None,
         url=raw.get("url") or None,
-        conductors=tuple(name for name in raw.get("conductors") or () if name),
+        conductors=_conductors(raw),
         soloists=_soloists(raw),
-        ensembles=tuple(name for name in raw.get("ensembles") or () if name),
+        ensembles=_ensembles(raw),
     )
 
 
@@ -161,7 +146,7 @@ def _llm_fields(raw: dict[str, Any]) -> ConcertFields | None:
         season=raw.get("season"),
         event_type=raw.get("event_type"),
         url=raw.get("url"),
-        conductors=tuple(raw.get("conductors") or ()),
+        conductors=_conductors(raw),
         soloists=_soloists(raw),
     )
 
@@ -170,31 +155,20 @@ def _llm_fields(raw: dict[str, Any]) -> ConcertFields | None:
 #: extractor predates the marker and writes none, so ``None`` counts too.
 _CONCERT_KINDS = (None, "concert")
 
-# Each performance source encodes concert identity differently; sources not
-# listed here yield no concerts.
-_SOURCE_FIELDS = {
-    "concertgebouw_archive": _concertgebouw_fields,
-    "nyphil": _nyphil_fields,
-    "berlinphil": _berlinphil_fields,
-    "rco": _rco_fields,
-    "wienerphil": _wienerphil_fields,
-}
 
-
-def concert_fields(source_name: str, raw: dict[str, Any]) -> ConcertFields | None:
-    """Concert identity and fields for one mention's payload, or None for
-    unknown sources / payloads without a usable concert identity."""
-    parse = _SOURCE_FIELDS.get(source_name)
-    if parse:
-        return parse(raw)
-    # LLM-extracted mentions carry a normalized payload regardless of the site
-    # they were crawled from, so they resolve by marker rather than source name.
+def concert_fields(raw: dict[str, Any]) -> ConcertFields | None:
+    """Concert identity and fields for one mention's payload, or None for a
+    payload in no known format or without a usable concert identity."""
     # Every extract kind shares the "llm" marker and is told apart by "_kind":
     # recordings belong to derive_recordings, work profiles to no derive pass at
     # all. Matched positively, so a kind added later is ignored here rather than
-    # mistaken for a concert. Unlike derive_recordings this does still require
-    # the "llm" marker, because no scraper writes a concert payload yet — the
-    # marker is the only thing telling a crawl's concert from anything else.
-    if raw.get("_source") == "llm" and raw.get("_kind") in _CONCERT_KINDS:
-        return _llm_fields(raw)
+    # mistaken for a concert.
+    if raw.get("_source") == "llm":
+        return _llm_fields(raw) if raw.get("_kind") in _CONCERT_KINDS else None
+    if "concert_id" in raw:
+        return _concert_id_fields(raw)
+    if "programID" in raw:
+        return _program_fields(raw)
+    if "city" in raw and "conductor" in raw:
+        return _dated_city_fields(raw)
     return None

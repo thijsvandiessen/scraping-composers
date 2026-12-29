@@ -1,6 +1,10 @@
 # composer-config
 
-The one pydantic-settings `Settings` object every other member reads. Each field
+The one pydantic-settings `Settings` object, read by the apps (`cli`,
+`admin-api`, `consumer-api`) and by the `alembic` command's `env.py`. The
+packages never read it: they take the values they need as arguments, so what a
+function does shows in its signature, and a ruff rule (`TID251` in the root
+`pyproject.toml`) rejects the import there. Each field
 is read from the environment variable of the same name (case-insensitive) or
 from `.env`; a real environment variable wins over `.env`, and unknown keys are
 ignored.
@@ -18,6 +22,7 @@ ignored.
 | `ADMIN_API_KEY` | unset | required by the admin API, which refuses every request without it |
 | `LOG_LEVEL` | `INFO` | the CLI and the admin API |
 | `PAGE_CACHE_PATH`, `PAGE_CACHE_ENABLED` | `./page-cache.db`, `true` | the scrapers' page mirror |
+| `PERFORMER_NAMES_PATH` | `./performer-names.txt` | the names `wikidata_performers` looks up, written by `composer-ingest performer-names` |
 | `PIPELINE_LOG_PATH` | `./pipeline-runs.ndjson` | the CLI's pipeline history (`composer-ingest history`); empty switches it off |
 
 ## Tests

@@ -14,7 +14,10 @@ actually *is* an abbreviation. Two spelled-out tokens must be equal.
 
 from __future__ import annotations
 
+import re
+from dataclasses import replace
 from enum import IntEnum
+from functools import cache
 
 from .extract import PersonName
 
@@ -76,6 +79,33 @@ class YearLevel(IntEnum):
     """One or both sides have no year."""
 
 
+_RESPELLINGS = (
+    (re.compile("ph"), "f"),
+    (re.compile("th"), "t"),
+    (re.compile("[kc]h"), "h"),
+    (re.compile("ck|c"), "k"),
+    (re.compile("w"), "v"),
+    (re.compile("[jy]"), "i"),
+    (re.compile("x"), "ks"),
+    (re.compile(r"([^\W\d_f])\1+"), r"\1"),
+)
+"""How one name is written in different languages and transliterations."""
+
+MIN_RESPELLED = 4
+"""Shorter names are compared as written: "Jan" and "Ian" are two names."""
+
+
+@cache
+def respelled(token: str) -> str:
+    """``token`` in one spelling for all of its transliterations: "wladimir" and
+    "vladimir", "josef" and "joseph", "vasiliy" and "vasily" are the same."""
+    if len(token) < MIN_RESPELLED:
+        return token
+    for pattern, replacement in _RESPELLINGS:
+        token = pattern.sub(replacement, token)
+    return token
+
+
 def _token_agrees(a: str, b: str) -> bool | None:
     """Whether two aligned given-name tokens agree.
 
@@ -95,6 +125,21 @@ def _token_agrees(a: str, b: str) -> bool | None:
     if len(short) <= 2 and long.startswith(short):
         return None
     return False
+
+
+def respelled_as(a: PersonName, b: PersonName) -> PersonName | None:
+    """``b`` with its given names spelled as ``a``'s, where the two differ only
+    in spelling (:func:`respelled`): "Bonnet, Jozeph" as "Joseph Bonnet" writes
+    him. None when no name is spelled differently, or one is another name."""
+    if a.surname != b.surname:
+        return None
+    given = list(b.given)
+    for i, (token_a, token_b) in enumerate(zip(a.given, b.given, strict=False)):
+        if token_a != token_b:
+            if respelled(token_a) != respelled(token_b):
+                return None
+            given[i] = token_a
+    return replace(b, given=tuple(given)) if tuple(given) != b.given else None
 
 
 def given_level(a: PersonName, b: PersonName) -> GivenLevel:

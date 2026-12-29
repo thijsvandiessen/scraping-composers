@@ -3,7 +3,8 @@
 ``__init__.py`` holds an :class:`HttpSourceAdapter` subclass implementing
 ``scrape(session, max_pages=None) -> Iterator[EntityDocument | WorkMentionDocument]``
 against a :class:`~composer_http.SourceSession`. Register new sources in REGISTRY
-to make them available to the CLI.
+to make them available to the CLI. The registered adapters describe the sources;
+to fetch from one, pass it through :func:`configured` first.
 
 The document/adapter contracts live in :mod:`composer_schema` and are re-exported
 here so each source can keep importing them from its parent package.
@@ -21,7 +22,7 @@ from composer_schema import (
     is_due,
 )
 
-from .base import HttpSourceAdapter
+from .base import FetchOptions, HttpSourceAdapter, configured
 from .records import SourceRecord, SourceWorkMention
 
 # isort: split
@@ -29,12 +30,14 @@ from .records import SourceRecord, SourceWorkMention
 from .baerenreiter import BaerenreiterAdapter
 from .berlinphil import BerlinPhilAdapter
 from .boosey import BooseyAdapter
+from .carnegiehall import CarnegieHallAdapter
 from .classicalmusiconline import ClassicalMusicOnlineAdapter
 from .classicapedia import ClassicapediaAdapter
 from .classicfm import ClassicFmAdapter
 from .concertgebouw import ConcertgebouwAdapter
 from .decca import DeccaAdapter
 from .dg import DgAdapter
+from .felixmeritis import FelixMeritisAdapter
 from .harant import HarantAdapter
 from .harmoniamundi import HarmoniaMundiAdapter
 from .henle import HenleAdapter
@@ -48,6 +51,7 @@ from .openopus import OpenOpusAdapter
 from .pianist_genealogy import PianistGenealogyAdapter
 from .rco import RcoAdapter
 from .roh import RohAdapter
+from .stockholm import StockholmAdapter
 from .wienerphil import WienerPhilAdapter
 from .wikidata import (
     WikidataAdapter,
@@ -55,6 +59,7 @@ from .wikidata import (
     WikidataEnsemblesAdapter,
     WikidataGenresAdapter,
     WikidataInstrumentationAdapter,
+    WikidataPerformersAdapter,
     WikidataPlacesAdapter,
     WikidataWorksAdapter,
 )
@@ -62,6 +67,7 @@ from .wikidata import (
 __all__ = [
     "REGISTRY",
     "EntityDocument",
+    "FetchOptions",
     "HttpSourceAdapter",
     "RefreshCadence",
     "ScrapedDocument",
@@ -70,6 +76,7 @@ __all__ = [
     "SourceRecord",
     "SourceWorkMention",
     "WorkMentionDocument",
+    "configured",
     "is_due",
     "source_base_url",
 ]
@@ -80,6 +87,7 @@ REGISTRY: dict[str, SourceAdapter] = {
     "imslp_recordings": ImslpRecordingsAdapter(),
     "wikidata": WikidataAdapter(),
     "wikidata_works": WikidataWorksAdapter(),
+    "wikidata_performers": WikidataPerformersAdapter(),
     "wikidata_places": WikidataPlacesAdapter(),
     "wikidata_ensembles": WikidataEnsemblesAdapter(),
     "wikidata_genres": WikidataGenresAdapter(),
@@ -89,6 +97,9 @@ REGISTRY: dict[str, SourceAdapter] = {
     "nyphil": NyPhilAdapter(),
     "berlinphil": BerlinPhilAdapter(),
     "rco": RcoAdapter(),
+    "carnegiehall": CarnegieHallAdapter(),
+    "felixmeritis": FelixMeritisAdapter(),
+    "stockholm": StockholmAdapter(),
     "openopus": OpenOpusAdapter(),
     "classicalmusiconline": ClassicalMusicOnlineAdapter(),
     "classicapedia": ClassicapediaAdapter(),

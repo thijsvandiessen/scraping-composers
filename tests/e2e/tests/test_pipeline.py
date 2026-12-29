@@ -192,7 +192,7 @@ def test_api_composer_detail_cites_every_source(api: TestClient) -> None:
 def test_api_concerts_carry_their_resolved_participants(api: TestClient) -> None:
     concerts = api.get("/v1/concerts").json()
     assert concerts["total"] == 3
-    first = next(c for c in concerts["items"] if c["date"] == "2024-01-10")
+    first = next(c for c in concerts["items"] if c["date"] == "1904-01-10")
     detail = api.get(f"/v1/concerts/{first['id']}").json()
     assert {(p["role"], p["name"]) for p in detail["participants"] if p["entity_id"]} == {
         ("conductor", "Gustav Mahler"),
@@ -205,7 +205,7 @@ def test_api_concerts_carry_their_resolved_participants(api: TestClient) -> None
 def test_api_dropped_conductor_stays_on_the_programme_unlinked(api: TestClient) -> None:
     # Rule 1 dropped the one-off conductor from gold's people, but the concert
     # still credits them by name — with no entity link to a row that isn't there.
-    third = next(c for c in api.get("/v1/concerts").json()["items"] if c["date"] == "2024-03-20")
+    third = next(c for c in api.get("/v1/concerts").json()["items"] if c["date"] == "1904-03-20")
     detail = api.get(f"/v1/concerts/{third['id']}").json()
     conductor = next(p for p in detail["participants"] if p["role"] == "conductor")
     assert (conductor["name"], conductor["entity_id"]) == ("Guest, One-Off", None)

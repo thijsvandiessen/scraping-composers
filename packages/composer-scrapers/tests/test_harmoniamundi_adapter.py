@@ -11,6 +11,7 @@ from typing import Any
 import pytest
 from composer_scrapers import REGISTRY, EntityDocument, WorkMentionDocument
 from composer_scrapers.harmoniamundi import HarmoniaMundiAdapter
+from composer_scrapers.testing import TEST_OPTIONS
 
 BASE = "https://www.harmoniamundi.com"
 
@@ -116,7 +117,7 @@ def fetched(monkeypatch: pytest.MonkeyPatch) -> list[str]:
 def _run(max_pages: int | None = None) -> tuple[list[WorkMentionDocument], list[EntityDocument]]:
     mentions: list[WorkMentionDocument] = []
     entities: list[EntityDocument] = []
-    for document in HarmoniaMundiAdapter().fetch(max_pages=max_pages):
+    for document in HarmoniaMundiAdapter(TEST_OPTIONS).fetch(max_pages=max_pages):
         if isinstance(document, WorkMentionDocument):
             mentions.append(document)
         else:
@@ -145,7 +146,7 @@ def test_an_unfetchable_album_does_not_end_the_sweep(fetched: list[str]) -> None
 
 def test_every_mention_is_yielded_before_any_entity(fetched: list[str]) -> None:
     """A profession is not settled until every credit has been seen."""
-    kinds = [type(document).__name__ for document in HarmoniaMundiAdapter().fetch()]
+    kinds = [type(document).__name__ for document in HarmoniaMundiAdapter(TEST_OPTIONS).fetch()]
     assert kinds == sorted(kinds, key=lambda name: name != "WorkMentionDocument")
 
 

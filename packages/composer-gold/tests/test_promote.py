@@ -3,13 +3,14 @@
 from datetime import UTC, datetime
 from pathlib import Path
 
+import pytest
+from composer_build import BuildTarget, Phases, build_target
 from composer_gold import (
     DEFAULT_RULE1_CONFIG_PATH,
     PersonRule1Config,
     PromoteConfig,
     Rule1Config,
     promote,
-    read_gold_manifest,
 )
 from composer_models import (
     Claim,
@@ -28,7 +29,6 @@ from composer_models import (
 from composer_models.db import init_db
 from composer_models.normalize import entity_uuid
 from composer_schema import EntityDocument, SourceClaim, WorkMentionDocument
-from composer_warehouse.build import Phases
 from composer_warehouse.concerts import derive_concerts
 from composer_warehouse.derived import refresh_derived
 from composer_warehouse.ensembles import anchor_ensembles
@@ -97,8 +97,8 @@ def _seed_silver(session: Session) -> None:
     derive_concerts(session)  # rule 1's evidence lives in the derived concert tables
 
 
-def _url(gold_path: Path) -> str:
-    return f"sqlite:///{gold_path}"
+def _gold(gold_path: Path) -> BuildTarget:
+    return build_target(f"sqlite:///{gold_path}", "gold")
 
 
 def _gold_session(gold_path: Path) -> Session:
@@ -108,7 +108,7 @@ def _gold_session(gold_path: Path) -> Session:
 def test_promote_applies_all_three_rules(session: Session, tmp_path: Path) -> None:
     _seed_silver(session)
     gold_path = tmp_path / "gold.db"
-    stats = promote(session, _url(gold_path))
+    stats = promote(session, _gold(gold_path))
 
     with _gold_session(gold_path) as gold:
         labels = {e.label for e in gold.scalars(select(Entity))}
@@ -140,7 +140,7 @@ def test_zero_appearance_thresholds_keep_unevidenced_persons(session: Session, t
     gold_path = tmp_path / "gold.db"
     stats = promote(
         session,
-        _url(gold_path),
+        _gold(gold_path),
         PromoteConfig(
             rule1=Rule1Config(
                 persons=PersonRule1Config(min_concert_appearances=0, min_recording_appearances=0)
@@ -157,7 +157,7 @@ def test_zero_appearance_thresholds_keep_unevidenced_persons(session: Session, t
 def test_promote_repoints_claims_and_mentions_to_canonical(session: Session, tmp_path: Path) -> None:
     _seed_silver(session)
     gold_path = tmp_path / "gold.db"
-    promote(session, _url(gold_path))
+    promote(session, _gold(gold_path))
 
     with _gold_session(gold_path) as gold:
         beethoven = gold.scalars(select(Entity).where(Entity.label == "Ludwig van Beethoven")).one()
@@ -189,7 +189,7 @@ def test_promote_carries_a_persons_name_parts(session: Session, tmp_path: Path) 
     ingest_source(session, archive)
     porter = session.scalars(select(Entity).where(Entity.label == "Cole Porter")).one()
     gold_path = tmp_path / "gold.db"
-    promote(session, _url(gold_path))
+    promote(session, _gold(gold_path))
 
     with _gold_session(gold_path) as gold:
         promoted = gold.get(Entity, porter.id)
@@ -212,7 +212,7 @@ def test_promote_keeps_the_language_a_source_stated(session: Session, tmp_path: 
     session.execute(update(RawWorkMention).values(language="mul"))
     session.commit()
     gold_path = tmp_path / "gold.db"
-    promote(session, _url(gold_path))
+    promote(session, _gold(gold_path))
 
     with _gold_session(gold_path) as gold:
         assert set(gold.scalars(select(EntityRecord.language))) == {"de"}
@@ -296,7 +296,7 @@ def test_promote_copies_silver_derived_concerts(session: Session, tmp_path: Path
     _seed_concert_silver(session)
     derive_concerts(session)
     gold_path = tmp_path / "gold.db"
-    stats = promote(session, _url(gold_path))
+    stats = promote(session, _gold(gold_path))
 
     with _gold_session(gold_path) as gold:
         concerts = gold.scalars(select(Concert).order_by(Concert.date)).all()
@@ -372,7 +372,7 @@ def test_promote_copies_silver_derived_recordings(session: Session, tmp_path: Pa
     _seed_recording_silver(session)
     derive_recordings(session)
     gold_path = tmp_path / "gold.db"
-    stats = promote(session, _url(gold_path))
+    stats = promote(session, _gold(gold_path))
 
     with _gold_session(gold_path) as gold:
         recording = gold.scalars(select(Recording)).one()
@@ -393,13 +393,13 @@ def test_promote_copies_silver_derived_recordings(session: Session, tmp_path: Pa
 
 def test_promote_over_underived_silver_yields_no_recordings(session: Session, tmp_path: Path) -> None:
     _seed_recording_silver(session)  # deliberately no derive_recordings
-    stats = promote(session, _url(tmp_path / "gold.db"))
+    stats = promote(session, _gold(tmp_path / "gold.db"))
     assert stats.recordings == 0
 
 
 def test_promote_over_underived_silver_yields_no_concerts(session: Session, tmp_path: Path) -> None:
     _seed_concert_silver(session)  # deliberately no derive_concerts
-    stats = promote(session, _url(tmp_path / "gold.db"))
+    stats = promote(session, _gold(tmp_path / "gold.db"))
     assert stats.concerts == 0
 
 
@@ -461,7 +461,7 @@ def test_promote_repoints_concert_participants(session: Session, tmp_path: Path)
 
     stats = promote(
         session,
-        _url(tmp_path / "gold.db"),
+        _gold(tmp_path / "gold.db"),
         PromoteConfig(rule1=Rule1Config(persons=PersonRule1Config(min_concert_appearances=2))),
     )
 
@@ -507,7 +507,7 @@ def _seed_sitelink_silver(session: Session) -> None:
 def test_sitelink_threshold_off_by_default(session: Session, tmp_path: Path) -> None:
     _seed_sitelink_silver(session)
     gold_path = tmp_path / "gold.db"
-    stats = promote(session, _url(gold_path))  # no threshold: promotion unchanged
+    stats = promote(session, _gold(gold_path))  # no threshold: promotion unchanged
 
     with _gold_session(gold_path) as gold:
         labels = {e.label for e in gold.scalars(select(Entity))}
@@ -521,7 +521,7 @@ def test_sitelink_threshold_promotes_significant_person(session: Session, tmp_pa
     gold_path = tmp_path / "gold.db"
     stats = promote(
         session,
-        _url(gold_path),
+        _gold(gold_path),
         PromoteConfig(rule1=Rule1Config(persons=PersonRule1Config(min_sitelinks=100))),
     )  # 200 >= 100
 
@@ -536,12 +536,35 @@ def test_sitelink_threshold_promotes_significant_person(session: Session, tmp_pa
     assert stats.persons_kept == 2  # Beethoven (evidence) + Famous (sitelinks)
 
 
+@pytest.mark.parametrize("elsewhere", [False, True])
+def test_a_famous_namesake_is_not_promoted_by_sitelinks(
+    session: Session, tmp_path: Path, elsewhere: bool
+) -> None:
+    """Being found by the namesake lookup is no evidence; another source's record is."""
+    _seed_sitelink_silver(session)
+    qid = {"external_id": "Q1", "url": "https://www.wikidata.org/wiki/Q1"}
+    star = person("Robin Star", SourceClaim("sitelink_count", value="200"), **qid)
+    ingest_source(session, FakeSource(name="wikidata_performers", records=(star,)))
+    if elsewhere:
+        ingest_source(session, FakeSource(name="wikidata", records=(person("Robin Star", **qid),)))
+    gold_path = tmp_path / "gold.db"
+    promote(
+        session,
+        _gold(gold_path),
+        PromoteConfig(rule1=Rule1Config(persons=PersonRule1Config(min_sitelinks=100))),
+    )
+    with _gold_session(gold_path) as gold:
+        labels = {e.label for e in gold.scalars(select(Entity))}
+    assert "Unperformed Famous" in labels
+    assert ("Robin Star" in labels) is elsewhere
+
+
 def test_sitelink_threshold_below_count_drops_person(session: Session, tmp_path: Path) -> None:
     _seed_sitelink_silver(session)
     gold_path = tmp_path / "gold.db"
     stats = promote(
         session,
-        _url(gold_path),
+        _gold(gold_path),
         PromoteConfig(rule1=Rule1Config(persons=PersonRule1Config(min_sitelinks=300))),
     )  # 200 < 300
 
@@ -555,7 +578,7 @@ def test_sitelink_threshold_below_count_drops_person(session: Session, tmp_path:
 def test_rule1_off_keeps_unevidenced_persons(session: Session, tmp_path: Path) -> None:
     _seed_silver(session)
     gold_path = tmp_path / "gold.db"
-    stats = promote(session, _url(gold_path), PromoteConfig(drop_unevidenced_persons=False))
+    stats = promote(session, _gold(gold_path), PromoteConfig(drop_unevidenced_persons=False))
 
     with _gold_session(gold_path) as gold:
         labels = {e.label for e in gold.scalars(select(Entity))}
@@ -573,7 +596,7 @@ def test_rule1_off_keeps_unevidenced_persons(session: Session, tmp_path: Path) -
 def test_rule2_off_judges_each_spelling_on_its_own(session: Session, tmp_path: Path) -> None:
     _seed_silver(session)
     gold_path = tmp_path / "gold.db"
-    stats = promote(session, _url(gold_path), PromoteConfig(collapse_duplicates=False))
+    stats = promote(session, _gold(gold_path), PromoteConfig(collapse_duplicates=False))
 
     with _gold_session(gold_path) as gold:
         labels = {e.label for e in gold.scalars(select(Entity))}
@@ -588,7 +611,7 @@ def test_rules_1_and_2_off_keep_both_spellings(session: Session, tmp_path: Path)
     _seed_silver(session)
     gold_path = tmp_path / "gold.db"
     stats = promote(
-        session, _url(gold_path), PromoteConfig(drop_unevidenced_persons=False, collapse_duplicates=False)
+        session, _gold(gold_path), PromoteConfig(drop_unevidenced_persons=False, collapse_duplicates=False)
     )
 
     with _gold_session(gold_path) as gold:
@@ -604,7 +627,7 @@ def test_rules_1_and_2_off_keep_both_spellings(session: Session, tmp_path: Path)
 def test_rule3_off_keeps_unreferenced_entities(session: Session, tmp_path: Path) -> None:
     _seed_silver(session)
     gold_path = tmp_path / "gold.db"
-    stats = promote(session, _url(gold_path), PromoteConfig(prune_unreferenced=False))
+    stats = promote(session, _gold(gold_path), PromoteConfig(prune_unreferenced=False))
 
     with _gold_session(gold_path) as gold:
         labels = {e.label for e in gold.scalars(select(Entity))}
@@ -680,7 +703,7 @@ def test_rule3_keeps_claims_between_entities_already_kept(session: Session, tmp_
     )
     ingest_source(session, places)
     gold_path = tmp_path / "gold.db"
-    promote(session, _url(gold_path))
+    promote(session, _gold(gold_path))
 
     with _gold_session(gold_path) as gold:
         vienna = gold.scalars(select(Entity).where(Entity.label == "Vienna")).one()
@@ -695,7 +718,7 @@ def test_rule3_keeps_claims_between_entities_already_kept(session: Session, tmp_
 def test_min_referrers_default_keeps_single_referrer(session: Session, tmp_path: Path) -> None:
     _seed_referrers_silver(session)
     gold_path = tmp_path / "gold.db"
-    stats = promote(session, _url(gold_path))  # default min_referrers=1
+    stats = promote(session, _gold(gold_path))  # default min_referrers=1
 
     with _gold_session(gold_path) as gold:
         labels = {e.label for e in gold.scalars(select(Entity))}
@@ -706,7 +729,7 @@ def test_min_referrers_default_keeps_single_referrer(session: Session, tmp_path:
 def test_min_referrers_prunes_weakly_referenced(session: Session, tmp_path: Path) -> None:
     _seed_referrers_silver(session)
     gold_path = tmp_path / "gold.db"
-    stats = promote(session, _url(gold_path), PromoteConfig(min_referrers=2))
+    stats = promote(session, _gold(gold_path), PromoteConfig(min_referrers=2))
 
     with _gold_session(gold_path) as gold:
         labels = {e.label for e in gold.scalars(select(Entity))}
@@ -723,7 +746,7 @@ def test_min_referrers_prunes_weakly_referenced(session: Session, tmp_path: Path
 def test_min_referrers_keeps_shared_referrer_with_its_claims(session: Session, tmp_path: Path) -> None:
     _seed_referrers_silver(session)
     gold_path = tmp_path / "gold.db"
-    promote(session, _url(gold_path), PromoteConfig(min_referrers=2))
+    promote(session, _gold(gold_path), PromoteConfig(min_referrers=2))
 
     with _gold_session(gold_path) as gold:
         popularville = gold.scalars(select(Entity).where(Entity.label == "Popularville")).one()
@@ -757,7 +780,7 @@ def test_rule1_drops_archive_listed_person_without_credits(session: Session, tmp
     ingest_source(session, archive)
     derive_concerts(session)
 
-    stats = promote(session, _url(tmp_path / "gold.db"))
+    stats = promote(session, _gold(tmp_path / "gold.db"))
 
     with _gold_session(tmp_path / "gold.db") as gold:
         labels = {e.label for e in gold.scalars(select(Entity))}
@@ -770,7 +793,7 @@ def test_rule1_keeps_recording_participants(session: Session, tmp_path: Path) ->
     _seed_recording_silver(session)
     derive_recordings(session)
     gold_path = tmp_path / "gold.db"
-    stats = promote(session, _url(gold_path))
+    stats = promote(session, _gold(gold_path))
 
     with _gold_session(gold_path) as gold:
         labels = {e.label for e in gold.scalars(select(Entity))}
@@ -786,7 +809,7 @@ def test_min_concert_appearances_drops_one_off_participants(session: Session, tm
     gold_path = tmp_path / "gold.db"
     stats = promote(
         session,
-        _url(gold_path),
+        _gold(gold_path),
         PromoteConfig(rule1=Rule1Config(persons=PersonRule1Config(min_concert_appearances=2))),
     )
 
@@ -807,7 +830,7 @@ def test_min_recording_appearances_drops_one_off_participants(session: Session, 
     gold_path = tmp_path / "gold.db"
     stats = promote(
         session,
-        _url(gold_path),
+        _gold(gold_path),
         PromoteConfig(rule1=Rule1Config(persons=PersonRule1Config(min_recording_appearances=2))),
     )
 
@@ -831,7 +854,7 @@ def test_composer_min_appearances_requires_a_matching_credit(session: Session, t
     ingest_source(session, archive)
 
     default_path = tmp_path / "default.db"
-    default_stats = promote(session, _url(default_path))
+    default_stats = promote(session, _gold(default_path))
     with _gold_session(default_path) as gold:
         labels = {e.label for e in gold.scalars(select(Entity))}
         assert "Ludwig van Beethoven" in labels  # zero credits, still exempt
@@ -840,7 +863,7 @@ def test_composer_min_appearances_requires_a_matching_credit(session: Session, t
     threshold_path = tmp_path / "threshold.db"
     threshold_stats = promote(
         session,
-        _url(threshold_path),
+        _gold(threshold_path),
         PromoteConfig(rule1=Rule1Config(persons=PersonRule1Config(min_appearances_for_composers=1))),
     )
     with _gold_session(threshold_path) as gold:
@@ -856,6 +879,95 @@ def _nyphil_perf(external_id: str, title: str, composer: str, program: str, date
         composer,
         {"programID": program, "date": date, "season": "2010-11", "conductors": []},
     )
+
+
+def _seed_unresolved_silver(session: Session) -> None:
+    """Titles near enough to a known work to wait in review, and their concerts.
+
+    - "ROMEO AND JULIET, FANTASY-OVERTURE": two concerts, plus a third under
+      another spelling of the same words
+    - "ROMEO AND JULIET, FANTASY-OVERTURE, SUITE": one concert only
+    """
+    catalogue = FakeSource(
+        records=(
+            mention("[Romeo and Juliet], Fantasy Overture after Shakespeare", "Tchaikovsky, Pyotr", "w1"),
+        ),
+        name="catalogue",
+        base_url="https://catalogue.example",
+    )
+    titles = (
+        ("1", "ROMEO AND JULIET, FANTASY-OVERTURE"),
+        ("2", "ROMEO AND JULIET, FANTASY-OVERTURE"),
+        ("3", "Fantasy-Overture Romeo and Juliet"),
+        ("4", "ROMEO AND JULIET, FANTASY-OVERTURE, SUITE"),
+    )
+    nyphil = FakeSource(
+        records=tuple(
+            _nyphil_perf(f"perf:{p}:0:0", title, "Tchaikovsky, Pyotr", p, f"2011-05-0{p}")
+            for p, title in titles
+        ),
+        name="nyphil",
+        base_url="https://nyp.example",
+    )
+    ingest_source(session, catalogue)
+    ingest_source(session, nyphil)
+    derive_concerts(session)
+
+
+def _hold_for_review(session: Session) -> None:
+    """Put every concert mention in review, whatever the matcher makes of it today."""
+    known = session.scalars(select(Work).where(Work.canonical_title.startswith("["))).one()
+    session.execute(
+        update(RawWorkMention)
+        .where(RawWorkMention.external_id.startswith("perf:"))
+        .values(work_id=None, match_status="needs_review", candidate_work_id=known.id)
+    )
+    session.commit()
+
+
+def test_a_title_in_review_gets_a_work_once_it_is_on_two_concerts(session: Session, tmp_path: Path) -> None:
+    _seed_unresolved_silver(session)
+    _hold_for_review(session)
+    works_before = set(session.scalars(select(Work.id)))
+
+    stats = promote(session, _gold(tmp_path / "gold.db"))
+    assert stats.programmed_works == 1
+    assert stats.works == len(works_before) + 1
+    with _gold_session(tmp_path / "gold.db") as gold:
+        work = gold.scalars(select(Work).where(Work.id.not_in(works_before))).one()
+        # the two spellings are one piece, shown in the one not printed in capitals
+        assert work.canonical_title == "Fantasy-Overture Romeo and Juliet"
+        assert work.composer is not None and work.composer.label == "Pyotr Tchaikovsky"
+        assert {t.title for t in work.titles} == {
+            "ROMEO AND JULIET, FANTASY-OVERTURE",
+            "Fantasy-Overture Romeo and Juliet",
+        }
+        mentions = {
+            m.external_id: m
+            for m in gold.scalars(select(RawWorkMention).where(RawWorkMention.external_id.startswith("perf")))
+        }
+        assert {i for i, m in mentions.items() if m.work_id == work.id} == {
+            "perf:1:0:0",
+            "perf:2:0:0",
+            "perf:3:0:0",
+        }
+        assert mentions["perf:4:0:0"].work_id is None  # performed once
+        assert {m.match_status for m in mentions.values()} == {"needs_review"}
+        work_id = work.id
+
+    # silver still has them in review, and the id survives the next promote
+    assert set(session.scalars(select(Work.id))) == works_before
+    promote(session, _gold(tmp_path / "gold.db"))
+    with _gold_session(tmp_path / "gold.db") as gold:
+        assert gold.get(Work, work_id) is not None
+
+
+@pytest.mark.parametrize(("minimum", "added"), [(0, 0), (1, 2), (3, 1), (4, 0)])
+def test_min_programmed_concerts(session: Session, tmp_path: Path, minimum: int, added: int) -> None:
+    _seed_unresolved_silver(session)
+    _hold_for_review(session)
+    config = PromoteConfig(min_programmed_concerts=minimum)
+    assert promote(session, _gold(tmp_path / "gold.db"), config).programmed_works == added
 
 
 def _seed_composer_reach_silver(session: Session) -> None:
@@ -898,14 +1010,14 @@ def test_composer_min_works_or_programmes(session: Session, tmp_path: Path) -> N
     composers = {"ACT", "Works Two", "Concerts Three"}  # gold labels: natural order, no stray comma
 
     default_path = tmp_path / "default.db"
-    promote(session, _url(default_path))
+    promote(session, _gold(default_path))
     with _gold_session(default_path) as gold:
         assert composers <= {e.label for e in gold.scalars(select(Entity))}
 
     strict_path = tmp_path / "strict.db"
     promote(
         session,
-        _url(strict_path),
+        _gold(strict_path),
         PromoteConfig(
             rule1=Rule1Config(
                 persons=PersonRule1Config(min_works_for_composers=2, min_programmes_for_composers=3)
@@ -936,7 +1048,7 @@ def test_composer_reach_is_counted_per_dedup_cluster(session: Session, tmp_path:
 
     promote(
         session,
-        _url(gold_path),
+        _gold(gold_path),
         PromoteConfig(
             rule1=Rule1Config(
                 persons=PersonRule1Config(min_works_for_composers=2, min_programmes_for_composers=99)
@@ -969,7 +1081,7 @@ def test_promote_counts_a_composers_programmes_across_spellings(session: Session
     derive_concerts(session)
     gold_path = tmp_path / "gold.db"
 
-    promote(session, _url(gold_path))
+    promote(session, _gold(gold_path))
 
     with _gold_session(gold_path) as gold:
         row = gold.scalars(select(ComposerProgramme)).one()
@@ -1010,7 +1122,7 @@ def _seed_ensemble_silver(session: Session) -> None:
 def test_ensembles_need_a_credit_of_their_own(session: Session, tmp_path: Path) -> None:
     _seed_ensemble_silver(session)
     gold_path = tmp_path / "gold.db"
-    stats = promote(session, _url(gold_path))
+    stats = promote(session, _gold(gold_path))
 
     with _gold_session(gold_path) as gold:
         labels = {e.label for e in gold.scalars(select(Entity))}
@@ -1043,7 +1155,7 @@ def test_a_venue_reaches_gold_with_its_city_though_nothing_points_at_it(
     )
     ingest_source(session, FakeSource(records=(venue,)))
     gold_path = tmp_path / "gold.db"
-    promote(session, _url(gold_path))
+    promote(session, _gold(gold_path))
 
     with _gold_session(gold_path) as gold:
         scala = gold.scalars(select(Entity).where(Entity.kind == "venue")).one()
@@ -1057,7 +1169,7 @@ def test_a_venue_reaches_gold_with_its_city_though_nothing_points_at_it(
 def test_rule1_off_keeps_unevidenced_ensembles(session: Session, tmp_path: Path) -> None:
     _seed_ensemble_silver(session)
     gold_path = tmp_path / "gold.db"
-    stats = promote(session, _url(gold_path), PromoteConfig(drop_unevidenced_persons=False))
+    stats = promote(session, _gold(gold_path), PromoteConfig(drop_unevidenced_persons=False))
 
     with _gold_session(gold_path) as gold:
         labels = {e.label for e in gold.scalars(select(Entity))}
@@ -1107,7 +1219,7 @@ def test_an_anchored_ensemble_reaches_gold_as_one_with_its_type_and_city(
     anchor_ensembles(session)
     derive_concerts(session)
     gold_path = tmp_path / "gold.db"
-    promote(session, _url(gold_path))
+    promote(session, _gold(gold_path))
 
     with _gold_session(gold_path) as gold:
         (orchestra,) = gold.scalars(select(Entity).where(Entity.kind == "ensemble"))
@@ -1129,11 +1241,11 @@ def test_an_anchored_ensemble_reaches_gold_as_one_with_its_type_and_city(
 def test_promote_writes_manifest_and_is_rerunnable(session: Session, tmp_path: Path) -> None:
     _seed_silver(session)
     gold_path = tmp_path / "gold.db"
-    first = promote(session, _url(gold_path))
-    second = promote(session, _url(gold_path))  # full rebuild: same result, no leftovers
+    first = promote(session, _gold(gold_path))
+    second = promote(session, _gold(gold_path))  # full rebuild: same result, no leftovers
 
     assert first == second
-    manifest = read_gold_manifest(_url(gold_path))
+    manifest = _gold(gold_path).read_manifest()
     assert manifest is not None
     assert manifest.status == "completed"
     assert manifest.stats["persons_kept"] == 2
@@ -1189,7 +1301,7 @@ def test_promote_keeps_work_claims_reached_through_the_composed_edge(
     own literal claims with it — because a kept composer points at it."""
     _seed_work_claims(session, attributed=True)
     gold_path = tmp_path / "gold.db"
-    promote(session, _url(gold_path))
+    promote(session, _gold(gold_path))
 
     with _gold_session(gold_path) as gold:
         work = gold.scalars(select(Entity).where(Entity.kind == "work")).one()
@@ -1210,7 +1322,7 @@ def test_promote_reaches_instrumentation_two_hops_from_the_composer(session: Ses
     it only survives because rule 3's walk expands through the work as well."""
     _seed_work_claims(session, attributed=True)
     gold_path = tmp_path / "gold.db"
-    promote(session, _url(gold_path))
+    promote(session, _gold(gold_path))
 
     with _gold_session(gold_path) as gold:
         scorings = {
@@ -1263,7 +1375,7 @@ def test_promote_keeps_a_work_entity_linked_to_its_work(session: Session, tmp_pa
     claim, and brings its instrumentation and record (the parts) along."""
     _seed_publisher_work(session)
     gold_path = tmp_path / "gold.db"
-    stats = promote(session, _url(gold_path))
+    stats = promote(session, _gold(gold_path))
 
     with _gold_session(gold_path) as gold:
         entity = gold.scalars(select(Entity).where(Entity.kind == "work")).one()
@@ -1289,7 +1401,7 @@ def test_a_kept_work_entity_does_not_bring_back_a_dropped_person(session: Sessio
     is rule 1's to judge, so an arranger with no credits stays out."""
     _seed_publisher_work(session)
     gold_path = tmp_path / "gold.db"
-    promote(session, _url(gold_path))
+    promote(session, _gold(gold_path))
 
     with _gold_session(gold_path) as gold:
         labels = set(gold.scalars(select(Entity.label)))
@@ -1302,7 +1414,7 @@ def test_promote_drops_an_unattributed_work_entity(session: Session, tmp_path: P
     work, so rule 3 prunes it and every fact the page stated is lost."""
     _seed_work_claims(session, attributed=False)
     gold_path = tmp_path / "gold.db"
-    promote(session, _url(gold_path))
+    promote(session, _gold(gold_path))
 
     with _gold_session(gold_path) as gold:
         assert gold.scalars(select(Entity).where(Entity.kind == "work")).all() == []
@@ -1339,7 +1451,7 @@ def test_composer_with_works_but_no_credits_survives(session: Session, tmp_path:
     _seed_composer_only_silver(session)
     gold_path = tmp_path / "gold.db"
 
-    promote(session, _url(gold_path), PromoteConfig(rule1=Rule1Config.from_json(DEFAULT_RULE1_CONFIG_PATH)))
+    promote(session, _gold(gold_path), PromoteConfig(rule1=Rule1Config.from_json(DEFAULT_RULE1_CONFIG_PATH)))
 
     with _gold_session(gold_path) as gold:
         assert "Johann Sebastian Bach" in {e.label for e in gold.scalars(select(Entity))}
@@ -1358,7 +1470,7 @@ def test_gold_never_emits_an_unresolvable_composer_id(session: Session, tmp_path
     # Force the composer out: demand credits they cannot have.
     promote(
         session,
-        _url(gold_path),
+        _gold(gold_path),
         PromoteConfig(rule1=Rule1Config(persons=PersonRule1Config(min_appearances_for_composers=1))),
     )
 
@@ -1378,7 +1490,7 @@ def test_kept_composer_keeps_the_link_on_their_works(session: Session, tmp_path:
     _seed_composer_only_silver(session)
     gold_path = tmp_path / "gold.db"
 
-    promote(session, _url(gold_path))
+    promote(session, _gold(gold_path))
 
     with _gold_session(gold_path) as gold:
         bach = gold.scalars(select(Entity).where(Entity.label == "Johann Sebastian Bach")).one()
@@ -1405,7 +1517,7 @@ def test_a_works_premiere_survives_promotion(session: Session, tmp_path: Path) -
     silver_source = session.scalars(select(Work.premiere_source_id)).one()
     gold_path = tmp_path / "gold.db"
 
-    promote(session, _url(gold_path))
+    promote(session, _gold(gold_path))
 
     with _gold_session(gold_path) as gold:
         work = gold.scalars(select(Work)).one()
@@ -1430,7 +1542,7 @@ def test_work_identifiers_and_links_survive_promotion(session: Session, tmp_path
     silver_link = session.scalars(select(WorkLink)).one()
     gold_path = tmp_path / "gold.db"
 
-    promote(session, _url(gold_path))
+    promote(session, _gold(gold_path))
 
     with _gold_session(gold_path) as gold:
         link = gold.scalars(select(WorkLink)).one()
@@ -1495,7 +1607,7 @@ def _subclass_edges(gold: Session) -> set[tuple[str, str]]:
 def test_promote_keeps_the_subclass_chain_above_a_persons_genre(session: Session, tmp_path: Path) -> None:
     _seed_genres(session, SourceClaim("has_genre", "genre", "waltz", object_wikidata_id="Q215"))
     gold_path = tmp_path / "gold.db"
-    promote(session, _url(gold_path))
+    promote(session, _gold(gold_path))
 
     with _gold_session(gold_path) as gold:
         genres = set(gold.scalars(select(Entity.label).where(Entity.kind == "genre")))
@@ -1515,7 +1627,7 @@ def test_promote_keeps_the_edge_between_two_genres_a_person_both_has(
         SourceClaim("has_genre", "genre", "dance music", object_wikidata_id="Q316930"),
     )
     gold_path = tmp_path / "gold.db"
-    promote(session, _url(gold_path))
+    promote(session, _gold(gold_path))
 
     with _gold_session(gold_path) as gold:
         assert _subclass_edges(gold) == {("waltz", "dance music")}
@@ -1524,7 +1636,7 @@ def test_promote_keeps_the_edge_between_two_genres_a_person_both_has(
 def test_a_legacy_label_genre_collapses_onto_its_qid_entity(session: Session, tmp_path: Path) -> None:
     _seed_genres(session, SourceClaim("has_genre", "genre", "Waltz"))
     gold_path = tmp_path / "gold.db"
-    promote(session, _url(gold_path))
+    promote(session, _gold(gold_path))
 
     with _gold_session(gold_path) as gold:
         strauss = gold.scalars(select(Entity).where(Entity.label == "Johann Strauss")).one()
@@ -1560,7 +1672,7 @@ def test_promote_keeps_a_claims_qualifiers_through_the_collapse(session: Session
     duplicate = session.scalars(select(Entity).where(Entity.label == "Beethoven")).one()
     assert duplicate.canonical_entity_id is not None
     gold_path = tmp_path / "gold.db"
-    promote(session, _url(gold_path))
+    promote(session, _gold(gold_path))
 
     with _gold_session(gold_path) as gold:
         beethoven = gold.scalars(select(Entity).where(Entity.label == "Ludwig van Beethoven")).one()
@@ -1576,9 +1688,9 @@ def test_promote_times_its_phases_and_the_callers_into_the_manifest(session: Ses
     phases = Phases()
     refresh_derived(session, phases)
 
-    promote(session, _url(gold_path), phases=phases)
+    promote(session, _gold(gold_path), phases=phases)
 
-    manifest = read_gold_manifest(_url(gold_path))
+    manifest = _gold(gold_path).read_manifest()
     assert manifest is not None
     assert list(manifest.phases) == [
         "derived.person_names",
@@ -1590,13 +1702,16 @@ def test_promote_times_its_phases_and_the_callers_into_the_manifest(session: Ses
         "derived.link_work_entities",
         "derived.concerts",
         "derived.recordings",
+        "derived.record",
         "select_persons",
         "select_ensembles",
         "copy.entities",
         "copy.records_and_claims",
         "copy.works",
         "copy.concerts_and_recordings",
+        "copy.programmed_works",
         "copy.programmes",
+        "quality",
         "swap",
     ]
 
@@ -1605,9 +1720,9 @@ def test_promote_without_a_timer_still_records_its_own_phases(session: Session, 
     _seed_silver(session)
     gold_path = tmp_path / "gold.db"
 
-    promote(session, _url(gold_path))
+    promote(session, _gold(gold_path))
 
-    manifest = read_gold_manifest(_url(gold_path))
+    manifest = _gold(gold_path).read_manifest()
     assert manifest is not None
     assert "select_persons" in manifest.phases
     assert not any(name.startswith("derived.") for name in manifest.phases)

@@ -157,6 +157,16 @@ class WorkProofOut(BaseModel):
     venue: str | None = None
 
 
+class WorkSourceOut(BaseModel):
+    """What one source holds on a work."""
+
+    source: str
+    source_url: str | None  # its page for the work's latest concert or release, or a page of its own
+    mention_count: int
+    concert_count: int
+    recording_count: int
+
+
 class ScoringInstrumentOut(BaseModel):
     """One instrumentation category a work's sources state, and which ones."""
 
@@ -221,6 +231,13 @@ class WorkDetail(BaseModel):
     scoring: WorkScoringOut = WorkScoringOut()
 
 
+class DecadeOut(BaseModel):
+    """How many concerts one decade holds."""
+
+    start: int  # its first year, e.g. 1980
+    concert_count: int
+
+
 class ComposerWorkOut(BaseModel):
     id: uuid.UUID
     canonical_title: str
@@ -232,7 +249,14 @@ class ComposerWorkOut(BaseModel):
     musical_key: str | None
     number: int | None
     premiere_date: str | None
+    premiere_place: str | None = None
+    aliases: list[str] = []  # other titles it was listed under, most used first, capped
     mention_count: int
+    concert_count: int
+    recording_count: int
+    last_performed: str | None = None
+    decades: list[DecadeOut] = []  # over all years, like the page's own
+    sources: list[WorkSourceOut] = []
     proof: list[WorkProofOut]
 
 
@@ -240,6 +264,7 @@ class ComposerWorksPage(BaseModel):
     composer_id: uuid.UUID
     composer_label: str
     items: list[ComposerWorkOut]
+    decades: list[DecadeOut] = []  # over all years, whatever period the items are for
     total: int
     page: int
     limit: int
