@@ -545,7 +545,7 @@ one ensemble.
 (`composer-ingest derive-concerts`, also run automatically before a
 promote when silver changed): mentions are grouped into concerts per source, dates normalized to ISO, with
 season and event type. What keys a concert is told by the payload's format, not
-the source's name: the archive's own concert id (berlinphil, rco, wienerphil),
+the source's name: the archive's own concert id (berlinphil, carnegiehall, rco, wienerphil),
 program + date (nyphil), or date + city (concertgebouw_archive). A new source
 that writes one of these needs no change in `concerts/payloads.py`. The Concertgebouw
 archive loaded under its old name, `concertgebouw`, is skipped. Conductors, soloists (with their instrument/voice) _and the
