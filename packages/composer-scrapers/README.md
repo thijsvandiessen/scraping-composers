@@ -293,6 +293,10 @@ passes on: `en` and `mul` labels, none for an echoed QID, a place keeping the
 language of the label it kept, and an ensemble named from another language
 (`de`) carrying that language. The genre walk's is in `test_wikidata_genres.py`.
 
+`test_wikidata_work_pages.py` covers the paging `wikidata_works`, `wikidata_catalogue`
+and `wikidata_instrumentation` share: ids in numeric order, every work of a batch
+required back, and no works at all failing the run.
+
 `test_wikidata_query_shapes.py` guards the SPARQL text of every Wikidata
 adapter, which the fake WDQS above never runs: no id query walks
 `?item wdt:P31/wdt:P279* ?class` with `?item` unbound (it times out live), and

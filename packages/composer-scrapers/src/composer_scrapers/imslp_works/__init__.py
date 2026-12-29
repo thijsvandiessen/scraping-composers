@@ -21,7 +21,8 @@ own work catalogue:
   resolves to a canonical ``works`` row;
 * an :class:`~composer_schema.EntityDocument` of kind ``work``, whose
   :class:`~composer_schema.SourceClaim` s make the instrumentation
-  (``has_scoring``) queryable alongside every other claim.
+  (``has_scoring`` verbatim, and ``written_for`` / ``includes_instrument`` where
+  it can be read) queryable alongside every other claim.
 
 Both are produced from the bulk row alone, so **a work is reported whether or
 not its detail page was read**. The page is what adds scoring, key, genre and
@@ -45,6 +46,7 @@ from datetime import UTC, datetime
 from composer_http import SourceSession
 
 from .. import EntityDocument, HttpSourceAdapter, RefreshCadence, SourceClaim, WorkMentionDocument
+from ..scoring import scoring_claims
 from .fetch import BASE_URL, REQUEST_DELAY_S, WorkRow, iter_works
 from .works import ParsedWork, parse_work, strip_composer_suffix
 
@@ -65,6 +67,7 @@ def _claims(row: WorkRow, work: ParsedWork | None) -> tuple[SourceClaim, ...]:
     fields = work.fields if work is not None else {}
     if scoring := fields.get("instrumentation"):
         claims.append(SourceClaim("has_scoring", value=scoring))
+        claims.extend(scoring_claims(scoring))
     if year := fields.get("composition_year"):
         claims.append(SourceClaim("composed_in", value=year))
     if key := fields.get("key"):

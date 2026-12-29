@@ -104,6 +104,10 @@ def test_entity_claims_cover_composed_by_and_instrumentation(monkeypatch: pytest
     assert claims["composed_by"].object_kind == "person"
     assert claims["composed_by"].object_label == "Beethoven, Ludwig van"
     assert claims["has_scoring"].value == "piano"
+    assert (claims["written_for"].object_kind, claims["written_for"].object_label) == (
+        "instrumentation",
+        "piano",
+    )
     assert claims["composed_in"].value == "1821–22"
     assert claims["has_key"].value == "C minor"
 

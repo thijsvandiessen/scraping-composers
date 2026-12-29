@@ -34,7 +34,8 @@ thing to understand before changing this source:
 - The bulk row alone produces both documents and the `composed_by` /
   `catalogue_number` claims. A work is reported whether or not anyone read its
   page.
-- The page adds `has_scoring`, `has_key`, `has_genre` and `composed_in`. At one
+- The page adds `has_scoring` (and `written_for` / `includes_instrument` where
+  `composer_schema.scoring` can read it), `has_key`, `has_genre` and `composed_in`. At one
   request per work, sweeping all 267k is tens of hours, so `--max-pages` bounds
   it — and bounds *only* it. `raw["enriched"]` records whether the page was
   actually read, which is what distinguishes a work with no stated scoring from
