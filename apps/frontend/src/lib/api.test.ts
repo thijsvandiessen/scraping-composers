@@ -5,7 +5,10 @@ import {
   GRAPH_LIMIT,
   PAGE_SIZE,
   getComposer,
+  findPeople,
   getConnections,
+  getLineage,
+  getLineagePath,
   listComposerWorks,
   listComposers,
 } from "./api";
@@ -222,5 +225,28 @@ describe("api client", () => {
       status: undefined,
       message: expect.stringContaining("did not respond within 10s"),
     });
+  });
+
+  it("asks for a lineage, the path between two people, and people by name", async () => {
+    const lineage = {
+      person_id: COMPOSER_ID,
+      label: "Carl Czerny",
+      people: [{ id: COMPOSER_ID, label: "Carl Czerny", generation: 0 }],
+      links: [],
+      truncated: false,
+    };
+    fetchMock.mockResolvedValueOnce(jsonResponse(lineage));
+    expect(await getLineage(COMPOSER_ID)).toEqual(lineage);
+    fetchMock.mockResolvedValueOnce(jsonResponse({ people: [], links: [] }));
+    expect(await getLineagePath(COMPOSER_ID, NEIGHBOUR_ID)).toEqual({ people: [], links: [] });
+    fetchMock.mockResolvedValueOnce(jsonResponse({ items: [], limit: 25, page: 1, total: 0 }));
+    expect(await findPeople("Liszt")).toEqual([]);
+    expect(fetchMock.mock.calls.map(([url]) => String(url).replace(/^.*\/v1/, ""))).toEqual([
+      `/people/${COMPOSER_ID}/lineage`,
+      `/lineage/path?from=${COMPOSER_ID}&to=${NEIGHBOUR_ID}`,
+      "/entities?q=Liszt&kind=person&limit=25",
+    ]);
+    fetchMock.mockResolvedValueOnce(jsonResponse({ detail: "person not found" }, 404));
+    expect(await getLineagePath(COMPOSER_ID, "nobody")).toBeNull();
   });
 });

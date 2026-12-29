@@ -327,6 +327,23 @@ export const zEntityDetail = z.object({
 });
 
 /**
+ * LineagePathPerson
+ */
+export const zLineagePathPerson = z.object({
+    id: z.uuid(),
+    label: z.string()
+});
+
+/**
+ * LineagePerson
+ */
+export const zLineagePerson = z.object({
+    generation: z.int(),
+    id: z.uuid(),
+    label: z.string()
+});
+
+/**
  * MentionOut
  */
 export const zMentionOut = z.object({
@@ -491,6 +508,53 @@ export const zStatsOut = z.object({
     work_mentions: z.int(),
     work_titles: z.int(),
     works: z.int()
+});
+
+/**
+ * TeachingStatement
+ *
+ * One source saying that a lesson took place, with what it says about it.
+ */
+export const zTeachingStatement = z.object({
+    end: z.string().nullish(),
+    kind: z.string().nullish(),
+    source: z.string(),
+    source_url: z.string().nullish(),
+    start: z.string().nullish(),
+    subject: z.string().nullish()
+});
+
+/**
+ * TeachingLink
+ *
+ * A teacher and a pupil, and every source that says so.
+ */
+export const zTeachingLink = z.object({
+    pupil_id: z.uuid(),
+    statements: z.array(zTeachingStatement),
+    teacher_id: z.uuid()
+});
+
+/**
+ * LineageOut
+ */
+export const zLineageOut = z.object({
+    label: z.string(),
+    links: z.array(zTeachingLink),
+    people: z.array(zLineagePerson),
+    person_id: z.uuid(),
+    truncated: z.boolean()
+});
+
+/**
+ * LineagePathOut
+ *
+ * The people from one end to the other, and the lesson between each two
+ * neighbours; both empty when no way was found.
+ */
+export const zLineagePathOut = z.object({
+    links: z.array(zTeachingLink),
+    people: z.array(zLineagePathPerson)
 });
 
 /**
@@ -873,6 +937,17 @@ export const zGetGenrePeopleV1GenresGenreIdPeopleGetQuery = z.object({
  */
 export const zGetGenrePeopleV1GenresGenreIdPeopleGetResponse = zGenrePeoplePage;
 
+export const zLineagePathV1LineagePathGetQuery = z.object({
+    from: z.uuid(),
+    to: z.uuid(),
+    max_depth: z.int().gte(1).lte(12).optional().default(8)
+});
+
+/**
+ * Successful Response
+ */
+export const zLineagePathV1LineagePathGetResponse = zLineagePathOut;
+
 export const zMentionsV1MentionsGetQuery = z.object({
     status: z.string().nullish(),
     page: z.int().gte(1).lte(1000000).optional().default(1),
@@ -897,6 +972,21 @@ export const zGetPersonConcertsV1PeoplePersonIdConcertsGetQuery = z.object({
  * Successful Response
  */
 export const zGetPersonConcertsV1PeoplePersonIdConcertsGetResponse = zConcertPage;
+
+export const zLineageV1PeoplePersonIdLineageGetPath = z.object({
+    person_id: z.uuid()
+});
+
+export const zLineageV1PeoplePersonIdLineageGetQuery = z.object({
+    up: z.int().gte(0).lte(6).optional().default(3),
+    down: z.int().gte(0).lte(6).optional().default(1),
+    limit: z.int().gte(1).lte(500).optional().default(100)
+});
+
+/**
+ * Successful Response
+ */
+export const zLineageV1PeoplePersonIdLineageGetResponse = zLineageOut;
 
 export const zGetPersonRecordingsV1PeoplePersonIdRecordingsGetPath = z.object({
     person_id: z.uuid()

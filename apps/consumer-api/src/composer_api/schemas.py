@@ -517,3 +517,49 @@ class GenrePeoplePage(BaseModel):
     total: int
     page: int
     limit: int
+
+
+class TeachingStatement(BaseModel):
+    """One source saying that a lesson took place, with what it says about it."""
+
+    source: str
+    source_url: str | None = None
+    subject: str | None = None  # what was taught ("piano"), as the source words it
+    start: str | None = None
+    end: str | None = None
+    kind: str | None = None  # study, mentor or masterclass, where a source says
+
+
+class TeachingLink(BaseModel):
+    """A teacher and a pupil, and every source that says so."""
+
+    teacher_id: uuid.UUID
+    pupil_id: uuid.UUID
+    statements: list[TeachingStatement]
+
+
+class LineagePathPerson(BaseModel):
+    id: uuid.UUID
+    label: str
+
+
+class LineagePerson(LineagePathPerson):
+    # 0 is the person asked about, -1 their teachers, -2 those teachers'
+    # teachers, 1 their pupils. Someone found both ways counts as a teacher.
+    generation: int
+
+
+class LineageOut(BaseModel):
+    person_id: uuid.UUID
+    label: str
+    people: list[LineagePerson]
+    links: list[TeachingLink]
+    truncated: bool  # whether ``limit`` left people out
+
+
+class LineagePathOut(BaseModel):
+    """The people from one end to the other, and the lesson between each two
+    neighbours; both empty when no way was found."""
+
+    people: list[LineagePathPerson]
+    links: list[TeachingLink]

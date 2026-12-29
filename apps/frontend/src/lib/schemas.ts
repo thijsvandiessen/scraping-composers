@@ -9,6 +9,9 @@ import {
   zComposerWorksPage,
   zConnectionOut,
   zConnectionsOut,
+  zEntityPage,
+  zLineageOut,
+  zLineagePathOut,
   zWorkProofOut,
 } from "./generated/zod.gen";
 
@@ -29,6 +32,9 @@ export const ComposerWorkSchema = zComposerWorkOut;
 export const ComposerWorksPageSchema = zComposerWorksPage;
 export const ConnectionSchema = zConnectionOut;
 export const ConnectionsSchema = zConnectionsOut;
+export const EntityPageSchema = zEntityPage;
+export const LineageSchema = zLineageOut;
+export const LineagePathSchema = zLineagePathOut;
 
 export type ComposerSummary = z.infer<typeof ComposerSummarySchema>;
 export type ComposerPage = z.infer<typeof ComposerPageSchema>;
@@ -39,3 +45,7 @@ export type ComposerWork = z.infer<typeof ComposerWorkSchema>;
 export type ComposerWorksPage = z.infer<typeof ComposerWorksPageSchema>;
 export type Connection = z.infer<typeof ConnectionSchema>;
 export type Connections = z.infer<typeof ConnectionsSchema>;
+export type EntitySummary = z.infer<typeof EntityPageSchema>["items"][number];
+export type Lineage = z.infer<typeof LineageSchema>;
+export type LineagePath = z.infer<typeof LineagePathSchema>;
+export type TeachingLink = Lineage["links"][number];

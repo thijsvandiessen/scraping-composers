@@ -1616,6 +1616,114 @@
         "title": "IncomingClaimOut",
         "type": "object"
       },
+      "LineageOut": {
+        "properties": {
+          "label": {
+            "title": "Label",
+            "type": "string"
+          },
+          "links": {
+            "items": {
+              "$ref": "#/components/schemas/TeachingLink"
+            },
+            "title": "Links",
+            "type": "array"
+          },
+          "people": {
+            "items": {
+              "$ref": "#/components/schemas/LineagePerson"
+            },
+            "title": "People",
+            "type": "array"
+          },
+          "person_id": {
+            "format": "uuid",
+            "title": "Person Id",
+            "type": "string"
+          },
+          "truncated": {
+            "title": "Truncated",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "person_id",
+          "label",
+          "people",
+          "links",
+          "truncated"
+        ],
+        "title": "LineageOut",
+        "type": "object"
+      },
+      "LineagePathOut": {
+        "description": "The people from one end to the other, and the lesson between each two\nneighbours; both empty when no way was found.",
+        "properties": {
+          "links": {
+            "items": {
+              "$ref": "#/components/schemas/TeachingLink"
+            },
+            "title": "Links",
+            "type": "array"
+          },
+          "people": {
+            "items": {
+              "$ref": "#/components/schemas/LineagePathPerson"
+            },
+            "title": "People",
+            "type": "array"
+          }
+        },
+        "required": [
+          "people",
+          "links"
+        ],
+        "title": "LineagePathOut",
+        "type": "object"
+      },
+      "LineagePathPerson": {
+        "properties": {
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "label": {
+            "title": "Label",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "label"
+        ],
+        "title": "LineagePathPerson",
+        "type": "object"
+      },
+      "LineagePerson": {
+        "properties": {
+          "generation": {
+            "title": "Generation",
+            "type": "integer"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "label": {
+            "title": "Label",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "label",
+          "generation"
+        ],
+        "title": "LineagePerson",
+        "type": "object"
+      },
       "MentionOut": {
         "properties": {
           "candidate_title": {
@@ -2403,6 +2511,104 @@
           "person_matches_to_review"
         ],
         "title": "StatsOut",
+        "type": "object"
+      },
+      "TeachingLink": {
+        "description": "A teacher and a pupil, and every source that says so.",
+        "properties": {
+          "pupil_id": {
+            "format": "uuid",
+            "title": "Pupil Id",
+            "type": "string"
+          },
+          "statements": {
+            "items": {
+              "$ref": "#/components/schemas/TeachingStatement"
+            },
+            "title": "Statements",
+            "type": "array"
+          },
+          "teacher_id": {
+            "format": "uuid",
+            "title": "Teacher Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "teacher_id",
+          "pupil_id",
+          "statements"
+        ],
+        "title": "TeachingLink",
+        "type": "object"
+      },
+      "TeachingStatement": {
+        "description": "One source saying that a lesson took place, with what it says about it.",
+        "properties": {
+          "end": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "End"
+          },
+          "kind": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Kind"
+          },
+          "source": {
+            "title": "Source",
+            "type": "string"
+          },
+          "source_url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Source Url"
+          },
+          "start": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Start"
+          },
+          "subject": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Subject"
+          }
+        },
+        "required": [
+          "source"
+        ],
+        "title": "TeachingStatement",
         "type": "object"
       },
       "ValidationError": {
@@ -4332,6 +4538,82 @@
         ]
       }
     },
+    "/v1/lineage/path": {
+      "get": {
+        "description": "The shortest chain of lessons between two people, in either direction at\neach step (\"a pupil of the teacher of ...\"); empty when there is none\nwithin ``max_depth`` steps.",
+        "operationId": "lineage_path_v1_lineage_path_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "from",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "From",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "to",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "To",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "max_depth",
+            "required": false,
+            "schema": {
+              "default": 8,
+              "maximum": 12,
+              "minimum": 1,
+              "title": "Max Depth",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LineagePathOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "Not found"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Lineage Path",
+        "tags": [
+          "lineage"
+        ]
+      }
+    },
     "/v1/mentions": {
       "get": {
         "operationId": "mentions_v1_mentions_get",
@@ -4480,6 +4762,96 @@
         "summary": "Get Person Concerts",
         "tags": [
           "concerts"
+        ]
+      }
+    },
+    "/v1/people/{person_id}/lineage": {
+      "get": {
+        "description": "The person's teachers going ``up`` generations and pupils going ``down``.\n\n``limit`` caps the people each way: the nearest generations are kept whole\nfirst, and within one the links most sources agree on.",
+        "operationId": "lineage_v1_people__person_id__lineage_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "person_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Person Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "up",
+            "required": false,
+            "schema": {
+              "default": 3,
+              "maximum": 6,
+              "minimum": 0,
+              "title": "Up",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "down",
+            "required": false,
+            "schema": {
+              "default": 1,
+              "maximum": 6,
+              "minimum": 0,
+              "title": "Down",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 100,
+              "maximum": 500,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LineageOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "Not found"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Lineage",
+        "tags": [
+          "lineage"
         ]
       }
     },

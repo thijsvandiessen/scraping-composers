@@ -1,7 +1,7 @@
 import uuid
-from typing import Any, Literal
+from typing import Annotated, Any, Literal
 
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, Query
 
 from .crud import (
     composer_works,
@@ -24,7 +24,9 @@ from .crud import (
     list_recordings,
     list_works,
     person_concerts,
+    person_lineage,
     person_recordings,
+    teaching_path,
 )
 from .deps import (
     DbSession,
@@ -52,6 +54,8 @@ from .schemas import (
     GenreDetail,
     GenrePeoplePage,
     GenreSummary,
+    LineageOut,
+    LineagePathOut,
     MentionPage,
     RecordingDetail,
     RecordingListPage,
@@ -105,6 +109,35 @@ def entity_connections_route(entity_id: uuid.UUID, db: DbSession, budget: GraphQ
     has been taken.
     """
     return entity_connections(db, entity_id, budget)
+
+
+@v1.get("/people/{person_id}/lineage", tags=["lineage"], responses=NOT_FOUND)
+def lineage(
+    person_id: uuid.UUID,
+    db: DbSession,
+    up: Annotated[int, Query(ge=0, le=6)] = 3,
+    down: Annotated[int, Query(ge=0, le=6)] = 1,
+    limit: Annotated[int, Query(ge=1, le=500)] = 100,
+) -> LineageOut:
+    """The person's teachers going ``up`` generations and pupils going ``down``.
+
+    ``limit`` caps the people each way: the nearest generations are kept whole
+    first, and within one the links most sources agree on.
+    """
+    return person_lineage(db, person_id, up, down, limit)
+
+
+@v1.get("/lineage/path", tags=["lineage"], responses=NOT_FOUND)
+def lineage_path(
+    db: DbSession,
+    start: Annotated[uuid.UUID, Query(alias="from")],
+    goal: Annotated[uuid.UUID, Query(alias="to")],
+    max_depth: Annotated[int, Query(ge=1, le=12)] = 8,
+) -> LineagePathOut:
+    """The shortest chain of lessons between two people, in either direction at
+    each step ("a pupil of the teacher of ..."); empty when there is none
+    within ``max_depth`` steps."""
+    return teaching_path(db, start, goal, max_depth)
 
 
 @v1.get("/ensembles", tags=["ensembles"])
