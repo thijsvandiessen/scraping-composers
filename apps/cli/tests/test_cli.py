@@ -1388,7 +1388,9 @@ def test_promote_compares_quality_with_the_gold_it_replaces(
 
     add("Gustav Mahler", SourceClaim("born_on", value="1860"))
     assert cmd_promote(args) == 0
-    assert "no earlier gold to compare with" in capsys.readouterr().out
+    out = capsys.readouterr().out
+    assert "no earlier gold to compare with" in out
+    assert "make graph" in out  # what fills the connections a promote empties
 
     assert cmd_promote(args) == 0
     assert "nothing got worse" in capsys.readouterr().out
