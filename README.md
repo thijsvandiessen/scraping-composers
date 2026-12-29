@@ -142,9 +142,9 @@ how silver's schema is migrated is in [`composer-models`](packages/composer-mode
 `wikidata_genres`, `wikidata_ensembles`, `wikidata_catalogue`, `wikidata_instrumentation`,
 `wikidata_performers`, `openopus`,
 `classicalmusiconline`, `classicapedia`, `musiclineage`, `harant`, `pianist_genealogy`, `classicfm`,
-`concertgebouw_archive`, `rco`, `nyphil`, `carnegiehall`, `berlinphil`, `wienerphil`, `laphil`, `roh`, `decca`, `dg`, `harmoniamundi`, `boosey`,
-`baerenreiter` and `henle`. What each one reads, its refresh cadence, per-source
-notes, and how to add a source are in
+`concertgebouw_archive`, `rco`, `nyphil`, `carnegiehall`, `berlinphil`, `wienerphil`, `laphil`, `felixmeritis`,
+`stockholm`, `roh`, `decca`, `dg`, `harmoniamundi`, `boosey`, `baerenreiter` and `henle`. What each one
+reads, its refresh cadence, per-source notes, and how to add a source are in
 [`composer-scrapers`](packages/composer-scrapers/README.md).
 
 ## Layout

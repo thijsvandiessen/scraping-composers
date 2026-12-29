@@ -63,8 +63,8 @@ keys a person on their name, so when two people here share one, neither's dates 
 
 | Archive | Verdict |
 | --- | --- |
-| [Stockholm Concert Database](https://snd.se/en/catalogue/dataset/2024-108/1/export/pdf), every tenth year 1848–1908 | open (CC BY 4.0), an Access file; a candidate |
-| [Felix Meritis, Amsterdam](https://b2find.eudat.eu/dataset/388d6d8d-5b51-5aab-ab3b-8ce4d3b0bb5c), 1832–1888 | open (CC0), 701 programmes in SQL; a candidate |
+| Stockholm Concert Database, every tenth year 1848–1908 | open (CC BY 4.0); now a source, [stockholm](stockholm.md) |
+| Felix Meritis, Amsterdam, 1832–1889 | open (CC0); now a source, [felixmeritis](felixmeritis.md) |
 | [Calendar of London Concerts](https://b2find.eudat.eu/dataset/7dde3aa4-bfdd-5a1e-aa07-0b72e42135cc), 1750–1800 | listed as closed access, non-commercial licence |
 | [Musikverein, Vienna](https://musikverein.at/en/archiv/konzertarchiv-erklaert/) | states no licence; composers and works mostly missing after 1880 |
 | [Boston Symphony Orchestra](https://www.bso.org/terms-of-use) | its terms forbid automated access |

@@ -37,6 +37,7 @@ from .classicfm import ClassicFmAdapter
 from .concertgebouw import ConcertgebouwAdapter
 from .decca import DeccaAdapter
 from .dg import DgAdapter
+from .felixmeritis import FelixMeritisAdapter
 from .harant import HarantAdapter
 from .harmoniamundi import HarmoniaMundiAdapter
 from .henle import HenleAdapter
@@ -50,6 +51,7 @@ from .openopus import OpenOpusAdapter
 from .pianist_genealogy import PianistGenealogyAdapter
 from .rco import RcoAdapter
 from .roh import RohAdapter
+from .stockholm import StockholmAdapter
 from .wienerphil import WienerPhilAdapter
 from .wikidata import (
     WikidataAdapter,
@@ -96,6 +98,8 @@ REGISTRY: dict[str, SourceAdapter] = {
     "berlinphil": BerlinPhilAdapter(),
     "rco": RcoAdapter(),
     "carnegiehall": CarnegieHallAdapter(),
+    "felixmeritis": FelixMeritisAdapter(),
+    "stockholm": StockholmAdapter(),
     "openopus": OpenOpusAdapter(),
     "classicalmusiconline": ClassicalMusicOnlineAdapter(),
     "classicapedia": ClassicapediaAdapter(),
