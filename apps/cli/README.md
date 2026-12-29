@@ -24,7 +24,7 @@ whatever the level: at DEBUG it writes about 1.3 GB per `export-neo4j`.
 | `derive-concerts`, `derive-recordings` | group mentions into concerts and recordings (also run before a promote when silver changed) | [composer-warehouse](../../packages/composer-warehouse/README.md#concerts-and-recordings) |
 | `genres`, `link-genres` | report how far the genre/movement hierarchy reaches: the share of person tags reached, orphans and musical forms counted and the most-used of each listed (`--kind`, `--limit`); and point label-only genres at their QID entity (also run before a promote when silver changed) | [composer-warehouse](../../packages/composer-warehouse/README.md#genres-and-movements) |
 | `rebuild-silver` | replay the whole bucket into a fresh silver | [composer-warehouse](../../packages/composer-warehouse/README.md#rebuilding-silver) |
-| `promote` | rebuild gold from silver (silver → gold) (work links, concerts and recordings are re-derived first, unless silver is unchanged since they last were) | [composer-gold](../../packages/composer-gold/README.md) |
+| `promote` | rebuild gold from silver (silver → gold) (work links, concerts and recordings are re-derived first, unless silver is unchanged since they last were), then print its [quality check](../../packages/composer-gold/README.md#quality-check) beside the gold it replaced | [composer-gold](../../packages/composer-gold/README.md) |
 | `export-kumu`, `export-neo4j`, `snapshot-connections` | export gold to a Kumu blueprint or a Neo4j graph (which also stores the connections snapshot the API serves), and re-take that snapshot from a loaded graph | [composer-gold](../../packages/composer-gold/README.md#mapping-gold-in-kumu), [composer-graph](../../packages/composer-graph/README.md) |
 
 ## Pipeline history
@@ -84,7 +84,7 @@ An autouse fixture (`conftest.py`) points the pipeline history at a temp file.
 | Works | `review` listing and `--new`, `rematch` (including a source's structured catalogue field), `work-identity` shares per source. |
 | Genres | `link-genres` linking a label-only genre, `genres` printing the counts, the orphan and musical-form counts and the share of tags reached for one kind, and `main` routing `genres` to both kinds. |
 | People | `dedupe-persons` (links, reviews, refused merges, `--reset`, a failed `--reset` run leaving the old links, `--recluster-only`), `performer-names` (names written, nothing credited), `person-review` accept and reject, `person-train` (model and dataset written, no dataset unless asked), `person-eval`. |
-| Gold | `promote` passing thresholds and timing `refresh_derived` into its phases, `export-kumu` (blueprint written, no gold database). |
+| Gold | `promote` passing thresholds and timing `refresh_derived` into its phases, its quality check beside the gold it replaces (the first run, nothing worse, a check that got worse without failing, a gold that cannot be read), `export-kumu` (blueprint written, no gold database). |
 | Entry point | Routing to subcommands, no subcommand, `-v` and `--log-level`, the Neo4j driver held at WARNING, a bad `LOG_LEVEL`, `DATABASE_URL` as the default database, the fetch options read from the settings. |
 
 Not covered: `export-neo4j` and `snapshot-connections` (the load and the snapshot are tested in `composer-graph`), the

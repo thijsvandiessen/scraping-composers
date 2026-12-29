@@ -30,6 +30,7 @@ from .promote import (
     PromoteStats,
     promote,
 )
+from .quality import GoldQuality, compare, measure
 from .queries import entity_sources, literal_claims, object_claims
 
 __all__ = [
@@ -38,15 +39,18 @@ __all__ = [
     "Blueprint",
     "EnsembleRule1Config",
     "ExportStats",
+    "GoldQuality",
     "KumuConfig",
     "PersonRule1Config",
     "PromoteConfig",
     "PromoteStats",
     "Rule1Config",
     "build_blueprint",
+    "compare",
     "entity_sources",
     "export_kumu",
     "literal_claims",
+    "measure",
     "object_claims",
     "promote",
 ]

@@ -1305,6 +1305,46 @@ def test_promote_cli_passes_thresholds(tmp_path: Path, monkeypatch: pytest.Monke
     assert "derived.concerts" in timed  # refresh_derived's passes reach promote's manifest
 
 
+def test_promote_compares_quality_with_the_gold_it_replaces(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    from composer_cli.ingest_cmds import cmd_promote
+    from composer_gold import DEFAULT_RULE1_CONFIG_PATH
+
+    gold_path = tmp_path / "gold.db"
+    args = argparse.Namespace(
+        database_url=f"sqlite:///{tmp_path / 'silver.db'}",
+        gold_url=f"sqlite:///{gold_path}",
+        rule1_config=DEFAULT_RULE1_CONFIG_PATH,
+        min_referrers=1,
+        drop_unevidenced_persons=False,
+        collapse_duplicates=True,
+        prune_unreferenced=True,
+    )
+
+    def add(label: str, *claims: SourceClaim) -> None:
+        with init_db(get_engine(args.database_url))() as session:
+            ingest_source(session, FakeSource((person(label, *claims),), name=label))
+
+    add("Gustav Mahler", SourceClaim("born_on", value="1860"))
+    assert cmd_promote(args) == 0
+    assert "no earlier gold to compare with" in capsys.readouterr().out
+
+    assert cmd_promote(args) == 0
+    assert "nothing got worse" in capsys.readouterr().out
+
+    add("Leonard Bernstein")
+    assert cmd_promote(args) == 0  # reported, not failed: the new gold is live
+    out = capsys.readouterr().out
+    (line,) = [line for line in out.splitlines() if line.startswith("people without a birth date")]
+    assert "1 (50.0%)" in line and "0 (0.0%)" in line and line.endswith("WORSE")
+    assert "1 check(s) got worse" in out
+
+    gold_path.write_bytes(b"")  # a gold without tables, as an older schema would lack some
+    assert cmd_promote(args) == 0
+    assert "no earlier gold to compare with" in capsys.readouterr().out
+
+
 def _gold_with_one_concert(gold_path: Path) -> None:
     """A gold database holding one conductor, one composer and the concert
     linking them — enough for the export to have something to draw."""
