@@ -322,12 +322,26 @@ def test_a_suite_is_not_the_work_it_is_drawn_from(whole: str, suite: str) -> Non
         ("The Planets, op. 32", "The Planets, suite for large orchestra, op. 32"),
         ("Pelléas et Mélisande, op. 80", "PELLÉAS ET MÉLISANDE, SUITE, OP.80"),
         ("Antar, op. 9", "Antar, suite symphonique, op. 9"),
+        (
+            "From Holbergs Time for String Orchestra op. 40",
+            "From Holberg's Time, Suite in the old style op. 40",
+        ),
+        ("Shylock op. 57", "Shylock, suite, Op.57"),
+        ("Kung Kristian II, op.27", "King Christian II (suite), Op.27"),
+        # a piece from a suite is no suite
+        ("[Valse triste], op. 44", "Valse triste aus der Suite Kuolema, op. 44"),
         # no name in common: a translation, as for any other title of one opus
         ("Aus Holbergs Zeit, op. 40", "Holberg Suite, op. 40"),
     ],
 )
 def test_a_work_that_is_a_suite_matches_with_and_without_the_word(a: str, b: str) -> None:
     assert _decision(a, b) == _decision(b, a) == "auto_matched"
+
+
+def test_a_translated_title_goes_to_the_work_before_its_suite() -> None:
+    works = _candidates("[Der Bürger als Edelmann], suite, op. 60", "Der Bürger als Edelmann, op. 60")
+    title = "BOURGEOIS GENTILHOMME, LE: INCIDENTAL MUSIC, OP. 60"
+    assert resolve(extract_features(title), works).work_id == works[1].work_id
 
 
 def test_a_shared_identifier_outweighs_the_word_suite() -> None:

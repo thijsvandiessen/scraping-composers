@@ -15,6 +15,7 @@ so they can be tuned and re-applied via ``rematch``.
 
 from __future__ import annotations
 
+import re
 import uuid
 from collections import Counter
 from collections.abc import Iterable
@@ -210,7 +211,10 @@ def _opus_score(a: WorkFeatures, b: WorkFeatures) -> tuple[float, str] | None:
     # form, and an overture before the opera it is from
     if name_words(a.words) & name_words(b.words):
         return (0.93 if _one_extract(a, b) else 0.94), "opus"
-    return (0.93 if forms(a.words) & forms(b.words) else 0.92), "opus"
+    if forms(a.words) & forms(b.words):
+        return 0.93, "opus"
+    # another name, so perhaps a translation: rather of the work than of its suite
+    return (0.91 if _names_a_suite(a) != _names_a_suite(b) else 0.92), "opus"
 
 
 #: Works that are a suite themselves, so that "Karelia" and "Karelia Suite" are
@@ -222,16 +226,24 @@ _OWN_SUITES = frozenset(
         "planets", "planeten", "planetes", "karelia", "scheherazade", "dolly", "children corner",
         "lieutenant kije", "leutnant kije", "masques bergamasques", "pelleas melisande",
         "tombeau couperin", "carnival animals", "carnaval animaux", "karneval tiere", "caucasian sketches",
-        "scenes pittoresques", "scenes alsaciennes", "jeux enfants",
+        "scenes pittoresques", "scenes alsaciennes", "jeux enfants", "holberg time", "holbergs time",
+        "holbergs zeit", "holbergs tid", "shylock", "kyllikki", "king christian", "kung kristian",
+        "belshazzar feast", "rakastava", "lemminkainen", "summer day", "beni mora",
     )
 )  # fmt: skip
 #: "Scheherazade, symphonic suite": the kind of work it is, not an extract.
 _SYMPHONIC = frozenset({"symphonic", "symphonique", "symphonische", "sinfonische"})
 
 
+#: "Valse triste aus der Suite Kuolema": a piece from a suite, not a suite.
+_FROM_A_SUITE = re.compile(r"^(?:(?!suite).)*\w\s+(?:aus|from)\b.*\bsuite")
+
+
 def _names_a_suite(features: WorkFeatures) -> bool:
-    """Whether a title says suite, German compounds ("Konzertsuite") included."""
-    return any(word.endswith(("suite", "suiten", "suites")) for word in features.words)
+    """Whether a title is of a suite, German compounds ("Konzertsuite") included."""
+    return not _FROM_A_SUITE.match(features.normalized_title) and any(
+        word.endswith(("suite", "suiten", "suites")) for word in features.words
+    )
 
 
 def _suite_conflict(a: WorkFeatures, b: WorkFeatures) -> tuple[float, str] | None:
