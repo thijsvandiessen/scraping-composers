@@ -162,7 +162,7 @@ def test_fetch_pages_through_the_population(monkeypatch: pytest.MonkeyPatch) -> 
 
 def test_max_pages_caps_the_batches(monkeypatch: pytest.MonkeyPatch) -> None:
     _fake_wdqs(monkeypatch, [f"Q{n}" for n in range(1, 1201)])
-    assert len(list(WikidataCatalogueAdapter().fetch(max_pages=1))) == 500
+    assert 300 <= len(list(WikidataCatalogueAdapter().fetch(max_pages=1))) <= 500
 
 
 def test_a_code_with_no_value_is_left_out_of_the_population(monkeypatch: pytest.MonkeyPatch) -> None:

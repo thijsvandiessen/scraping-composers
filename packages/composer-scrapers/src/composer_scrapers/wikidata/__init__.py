@@ -35,13 +35,14 @@ from .parse import BASE_URL, records_from_rows
 from .performers import WikidataPerformersAdapter
 from .places import WikidataPlacesAdapter
 from .query import (
-    PAGE_SIZE,
     REQUEST_DELAY_S,
     TIMEOUT_S,
+    capped,
     fetch_metrics,
     fetch_names,
     fetch_page,
     fetch_population,
+    population_pages,
 )
 from .works import WikidataWorksAdapter
 
@@ -71,18 +72,14 @@ class WikidataAdapter(HttpSourceAdapter[EntityDocument]):
         """Yield every composer and conductor on Wikidata (``query.OCCUPATIONS``).
 
         The full id list is fetched first, then details are fetched in
-        PAGE_SIZE batches bound with VALUES -- see the ``query`` module for why
+        batches (``query.pages``) bound with VALUES -- see the ``query`` module for why
         the pages are driven from a client-side list rather than a server-side
         cursor. ``max_pages`` caps the number of batches, for test runs; ids
         are numerically ordered, so a capped run still covers the best-known
         composers."""
         population = fetch_population(session)
-        qids = list(population)
-        batches = [qids[i : i + PAGE_SIZE] for i in range(0, len(qids), PAGE_SIZE)]
-        if max_pages is not None and max_pages < len(batches):
-            log.info("stopping after max_pages=%d", max_pages)
-            batches = batches[:max_pages]
-        log.info("wikidata: %d persons in %d pages", len(qids), len(batches))
+        batches = capped(population_pages(population), max_pages)
+        log.info("wikidata: %d persons in %d pages", len(population), len(batches))
 
         for page, batch in enumerate(batches, start=1):
             rows = fetch_page(session, batch)

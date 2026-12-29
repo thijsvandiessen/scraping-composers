@@ -304,7 +304,7 @@ def test_max_pages_caps_the_batches(monkeypatch: pytest.MonkeyPatch) -> None:
     entities = [
         d for d in WikidataInstrumentationAdapter().fetch(max_pages=1) if isinstance(d, EntityDocument)
     ]
-    assert len(entities) == 500
+    assert 300 <= len(entities) <= 500
 
 
 def test_fetch_refuses_an_empty_population(monkeypatch: pytest.MonkeyPatch) -> None:

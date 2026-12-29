@@ -51,7 +51,6 @@ import logging
 from collections.abc import Iterator
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
-from itertools import batched
 from typing import Any
 
 import httpx
@@ -61,11 +60,11 @@ from .. import EntityDocument, HttpSourceAdapter, RefreshCadence, SourceClaim
 from .parse import BARE_QID, BASE_URL, language, literal
 from .query import (
     LABEL_LANGUAGES,
-    PAGE_SIZE,
     REQUEST_DELAY_S,
     TIMEOUT_S,
     fetch_qids,
     numeric_qids,
+    pages,
     qid,
     run_query,
     values,
@@ -209,8 +208,7 @@ def _fetch_seeds(session: SourceSession, prop: str) -> list[str]:
         log.warning("%s value list failed; asking per composer batch instead", prop, exc_info=True)
     composers = fetch_qids(session)
     seeds: set[str] = set()
-    for i in range(0, len(composers), PAGE_SIZE):
-        batch = composers[i : i + PAGE_SIZE]
+    for batch in pages(composers):
         query = SEED_BATCH_QUERY.format(values=values(batch), prop=prop)
         seeds |= _seed_values(run_query(session, query, f"{prop} values for {len(batch)} composers"))
     return numeric_qids(seeds)
@@ -328,11 +326,11 @@ class _Walk:
     def _level(self, kind: str, frontier: list[str], depth: int) -> list[Node]:
         """The kept nodes of one level, a batch at a time while the budget lasts."""
         level: list[Node] = []
-        for chunk in batched(frontier, PAGE_SIZE):
+        for batch in pages(frontier):
             if not self._take_batch():
                 log.info("%s walk: stopping at depth %d after max_pages", kind, depth)
                 break
-            level.extend(self._batch(kind, list(chunk), depth))
+            level.extend(self._batch(kind, batch, depth))
         return level
 
     def _counterparts(self, kind: str, kept: dict[str, Node], visited: set[str]) -> list[Node]:
@@ -361,10 +359,8 @@ class _Walk:
             if node.depth == 0 and not any(of_kind(parent) for parent in node.parents - {node.qid})
         ]
         candidates: dict[str, set[str]] = {}
-        for i in range(0, len(stranded), PAGE_SIZE):
-            candidates |= _fetch_counterparts(
-                self.session, [node.qid for node in stranded[i : i + PAGE_SIZE]]
-            )
+        for batch in pages([node.qid for node in stranded]):
+            candidates |= _fetch_counterparts(self.session, batch)
         wanted = {other for others in candidates.values() for other in others} - visited
         fetched = {node.qid: node for node in self._level(kind, numeric_qids(wanted), 1)}
         new: dict[str, Node] = {}

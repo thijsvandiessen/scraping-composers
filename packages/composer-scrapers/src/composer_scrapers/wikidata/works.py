@@ -26,10 +26,11 @@ from .. import HttpSourceAdapter, RefreshCadence, WorkMentionDocument
 from .parse import BARE_QID, BASE_URL, ENTITY, format_time, label, language, literal
 from .query import (
     LABEL_LANGUAGES,
-    PAGE_SIZE,
     REQUEST_DELAY_S,
     TIMEOUT_S,
+    capped,
     numeric_qids,
+    pages,
     qid,
     run_covered_query,
     run_query,
@@ -165,10 +166,7 @@ class WikidataWorksAdapter(HttpSourceAdapter[WorkMentionDocument]):
         qids = _fetch_work_qids(session)
         if not qids:
             raise RuntimeError("wikidata returned no works with a premiere date")
-        batches = [qids[i : i + PAGE_SIZE] for i in range(0, len(qids), PAGE_SIZE)]
-        if max_pages is not None and max_pages < len(batches):
-            log.info("stopping after max_pages=%d", max_pages)
-            batches = batches[:max_pages]
+        batches = capped(pages(qids), max_pages)
         log.info("wikidata_works: %d works in %d pages", len(qids), len(batches))
 
         for page, batch in enumerate(batches, start=1):

@@ -63,10 +63,11 @@ from .. import EntityDocument, HttpSourceAdapter, RefreshCadence, SourceClaim, W
 from .parse import BASE_URL, ENTITY, entity_qid, label, language, literal
 from .query import (
     LABEL_LANGUAGES,
-    PAGE_SIZE,
     REQUEST_DELAY_S,
     TIMEOUT_S,
+    capped,
     numeric_qids,
+    pages,
     qid,
     run_covered_query,
     run_query,
@@ -322,10 +323,7 @@ class WikidataInstrumentationAdapter(HttpSourceAdapter[WorkMentionDocument | Ent
         qids = _fetch_instrumentation_qids(session)
         if not qids:
             raise RuntimeError("wikidata returned no works with an instrumentation")
-        batches = [qids[i : i + PAGE_SIZE] for i in range(0, len(qids), PAGE_SIZE)]
-        if max_pages is not None and max_pages < len(batches):
-            log.info("stopping after max_pages=%d", max_pages)
-            batches = batches[:max_pages]
+        batches = capped(pages(qids), max_pages)
         log.info("wikidata_instrumentation: %d works in %d pages", len(qids), len(batches))
 
         tally: Counter[str] = Counter()

@@ -53,11 +53,16 @@ A Wikidata date is stored at the precision Wikidata gives it: `1756-01-27`,
 century is left out, because Wikidata writes "20th century" as 2000 and a bare
 `2000` would read as a birth in that year (#565). The bronze records don't hold
 the precision, so records fetched before this rule keep the wrong year until
-`fetch wikidata` runs again; `composer-ingest compact wikidata` then drops the
-old version, whose claims `rebuild-silver` would otherwise replay too (#531).
+`fetch wikidata` runs again; loading that replaces the wrong claims.
+
+The Wikidata adapters ask for up to 500 items a page and mirror each answer
+under its query text. The pages are cut at places the items themselves decide
+(`pages` in `wikidata/query.py`), not every 500 items: one person more or less
+then changes one page instead of every page after it, and only that page is
+asked again (#528). Pages are about 80% full for it.
 
 `wikidata_ensembles` is paged like `wikidata`: three live id queries, then a
-mirrored detail query and a mirrored multi-valued query per 500 items, the
+mirrored detail query and a mirrored multi-valued query per page, the
 detail page checked for coverage. The id queries are the population classes'
 instances (about 10,700), the direct instances of musical group or musical
 ensemble with a genre under classical music, opera or choral music (about
@@ -265,7 +270,7 @@ Most sources are tested in three layers, one file each:
 | `roh` | ✓ | ✓ | ✓ |
 | `stockholm` | ✓ (tables in `stockholm_tables.py`: the Swedish titles, works and people), `test_stockholm_access.py` (reading an Access file, over files `access_file.py` writes) | ✓ | ✓ |
 | `wienerphil` | `test_wienerphil.py`, `test_wienerphil_details.py` | ✓ | ✓ |
-| `wikidata` | `test_wikidata.py` covers all three, including the SPARQL mirror, dates at their recorded precision (vaguer than a year left out), QID-pinned place claims, the family and given names (ordered, unlabelled and unknown-value names left out, no label query for a page without names, in the raw record and not as claims, carried through a fetch), and the composer + conductor population (composers paged first, one id query per occupation, an empty occupation failing the run, professions claimed per record) | | |
+| `wikidata` | `test_wikidata.py` covers all three, including the SPARQL mirror, dates at their recorded precision (vaguer than a year left out), QID-pinned place claims, the family and given names (ordered, unlabelled and unknown-value names left out, no label query for a page without names, in the raw record and not as claims, carried through a fetch), and the composer + conductor population (composers paged first, pages that keep their cuts when the population changes, one id query per occupation, an empty occupation failing the run, professions claimed per record) | | |
 | `wikidata_places` | `test_wikidata_places.py` covers all three: type precedence, parent rounds, coordinates | | |
 | `wikidata_performers` | `test_wikidata_performers.py` covers all three: every musical namesake kept and others dropped, instruments and voices from the three properties, professions, name batches and `max_pages`, the mirror, reading the name file and what a missing file or setting says, escaping, empty answers failing the run | | |
 | `wikidata_works` | `test_wikidata_works.py` covers all three, including premiere dates at their recorded precision | | |

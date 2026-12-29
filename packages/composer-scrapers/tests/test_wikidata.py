@@ -1,11 +1,13 @@
 """Tests for folding Wikidata SPARQL result rows into SourceRecords."""
 
+import random
 import re
 import urllib.parse
 from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
+import composer_scrapers.wikidata.query as query_mod
 import httpx
 import pytest
 from composer_http import PageCache
@@ -28,7 +30,12 @@ from composer_scrapers.wikidata.query import (
     _fetch_population,
     _fetch_qids,
     _run_query,
+    numeric_qids,
+    pages,
+    population_pages,
 )
+from hypothesis import given
+from hypothesis import strategies as st
 
 ENTITY = "http://www.wikidata.org/entity/"
 
@@ -720,7 +727,6 @@ def test_fetch_covers_every_composer_across_page_boundaries(monkeypatch: pytest.
     ordering skipped whole ranges. Batching a client-side id list cannot."""
     population = ["Q254", "Q255", "Q1339", "Q7294", "Q101424951"] + [f"Q{n}" for n in range(2000, 3200)]
     _fake_wdqs(monkeypatch, population)
-    monkeypatch.setattr("composer_scrapers.wikidata.PAGE_SIZE", 500)
 
     fetched = [doc.id for doc in WikidataAdapter().fetch()]
 
@@ -733,11 +739,51 @@ def test_fetch_orders_pages_so_a_capped_run_gets_the_famous_ones(
 ) -> None:
     population = [f"Q{n}" for n in range(1_000_000, 1_000_010)] + ["Q254", "Q255", "Q1339"]
     _fake_wdqs(monkeypatch, population)
-    monkeypatch.setattr("composer_scrapers.wikidata.PAGE_SIZE", 3)
+    monkeypatch.setattr(query_mod, "PAGE_SIZE", 3)
 
-    fetched = [doc.id for doc in WikidataAdapter().fetch(max_pages=1)]
+    fetched = [doc.id for doc in WikidataAdapter().fetch(max_pages=2)]
 
-    assert fetched == ["Q254", "Q255", "Q1339"]
+    # a page is at least three fifths full, and at most full
+    assert 2 <= len(fetched) <= 6
+    assert fetched == numeric_qids(population)[: len(fetched)]
+
+
+_qids = st.sets(st.integers(1, 10_000), max_size=400).map(lambda found: numeric_qids(f"Q{n}" for n in found))
+
+
+@given(qids=_qids, size=st.integers(1, 60))
+def test_pages_hold_every_item_once_in_order_within_the_size(qids: list[str], size: int) -> None:
+    cut = pages(qids, size)
+    assert [item for page in cut for item in page] == qids
+    assert all(len(page) <= size for page in cut)
+    assert all(len(page) >= size * 3 // 5 for page in cut[:-1])
+
+
+def test_a_changed_population_leaves_nearly_every_page_alone() -> None:
+    """Paged by position, one new low QID moved every later person to another
+    page, whose queries were then all asked again (#528)."""
+    rng = random.Random(528)
+    everyone = rng.sample(range(1, 130_000_000), 20_010)
+    before = pages(numeric_qids(f"Q{n}" for n in everyone[:20_000]))
+    after = pages(numeric_qids(f"Q{n}" for n in everyone[5:]))  # five gone, ten new
+
+    unchanged = {tuple(page) for page in before} & {tuple(page) for page in after}
+    assert len(after) - len(unchanged) <= 25
+    assert len(before) >= 45
+
+
+def test_a_new_composer_leaves_the_conductors_pages_alone(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(query_mod, "PAGE_SIZE", 4)
+    composers = {f"Q{n}": frozenset({"composer"}) for n in range(1, 8)}
+    conductors = {f"Q{n}": frozenset({"conductor"}) for n in range(100, 110)}
+
+    before = population_pages(composers | conductors)
+    after = population_pages(composers | {"Q8": frozenset({"composer", "conductor"})} | conductors)
+
+    assert [item for page in after for item in page] == [*composers, "Q8", *conductors]
+    on_conductors = [page for page in before if page[0] in conductors]
+    assert on_conductors == [page for page in after if page[0] in conductors]
+    assert [item for page in on_conductors for item in page] == list(conductors)
 
 
 def test_fetch_carries_each_persons_names(monkeypatch: pytest.MonkeyPatch) -> None:
