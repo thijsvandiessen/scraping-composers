@@ -85,6 +85,8 @@ typeCheckingMode = "strict"
 include = ["packages", "apps", "tests/e2e"]
 # No extraPaths: `uv sync` installs every workspace member editable, which is how
 # pyright finds them, and a test's own directory is always on its import path.
+# Each member needs its `py.typed`, or checking one member alone reads the others
+# as untyped libraries (useLibraryCodeForTypes below).
 # Trivial per-member conftests share the module name "conftest"; nothing to type-check there.
 exclude = ["**/conftest.py", "**/.venv", "**/__pycache__", "**/migrations/versions/**"]
 # django, unfold and kagglehub ship no type information. Don't

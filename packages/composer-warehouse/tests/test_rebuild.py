@@ -35,6 +35,7 @@ from composer_warehouse.rebuild import (
     replayable_sources,
 )
 from composer_warehouse.testing import FakeSource, genre, ingest_source, mention, perf_mention, person
+from composer_warehouse.works import load_candidates
 from sqlalchemy import create_engine, delete, select, text
 from sqlalchemy.orm import Session
 
@@ -452,7 +453,7 @@ def test_rebuild_loads_the_cross_source_caches_once(tmp_path: Path, monkeypatch:
             FakeSource(records=(mention(title, "Mozart, Wolfgang Amadeus", external_id),), name=name)
         ).fetch_to_bucket(bucket)
     loads: list[None] = []
-    real = ingestion_state.load_candidates
+    real = load_candidates
     monkeypatch.setattr(
         ingestion_state, "load_candidates", lambda session: loads.append(None) or real(session)
     )
