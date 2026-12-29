@@ -6,7 +6,7 @@
 #   mise tasks            # every task, with its description
 #
 # CI installs the same versions from this file (jdx/mise-action in
-# .github/actions/setup-python), so bump them here, not in the workflows.
+# .github/actions/setup-toolchain), so bump them here, not in the workflows.
 #
 # Python is not listed: uv installs and pins it from .python-version, so there
 # is one interpreter, not one from mise and one from uv.
@@ -19,6 +19,41 @@
 uv = "0.13.10"
 node = "26"
 pnpm = "12.23.0"
+
+[vars]
+# The members each test suite covers. The only copy: the test tasks below run
+# from these lists, and CI builds its test matrices from them
+# (`test:members`), so a member added here gets a CI job too.
+#
+# coverage_floors: `member|pytest coverage args`, one per line. Plain lines, not
+# an associative array: macOS ships bash 3.2.
+# - dashboard: pytest-django + COVERAGE_CORE=sysmon + xdist drops coverage data,
+#   so -n 0 makes the floor measure something.
+# - tests/e2e: fetch → process → promote → gold API over synthetic sources, each
+#   step a real CLI subprocess against throwaway SQLite files.
+coverage_floors = '''
+packages/composer-schema|--cov=composer_schema --cov-fail-under=94
+packages/composer-models|--cov=composer_models --cov-fail-under=86
+packages/composer-http|--cov=composer_http --cov-fail-under=91
+packages/composer-bronze|--cov=composer_bronze --cov-fail-under=96
+packages/composer-scrapers|--cov=composer_scrapers --cov-fail-under=93
+packages/composer-build|--cov=composer_build --cov-fail-under=64
+packages/composer-warehouse|--cov=composer_warehouse --cov-fail-under=93
+packages/composer-gold|--cov=composer_gold --cov-fail-under=94
+packages/composer-graph|--cov=composer_graph --cov-fail-under=67
+packages/composer-config|--cov=composer_config --cov-fail-under=95
+apps/consumer-api|--cov=composer_api --cov-fail-under=95
+apps/admin-api|--cov=composer_admin --cov-fail-under=92
+apps/cli|--cov=composer_cli --cov-fail-under=84
+apps/dashboard|--cov=scrapers --cov=config --cov-fail-under=81 -n 0
+tests/e2e|--cov=composer_e2e --cov-fail-under=62
+'''
+# Only the members with a Postgres-specific surface: the schema and its
+# migrations, the schema swap and its use by silver and gold, the admin API that
+# reports on them, and the consumer API served from a Postgres gold. Everything
+# else is dialect-agnostic and runs on SQLite in the suite above.
+postgres_members = "packages/composer-models packages/composer-build packages/composer-warehouse packages/composer-gold apps/admin-api apps/consumer-api"
+neo4j_members = "packages/composer-graph apps/consumer-api"
 
 # --- setup -------------------------------------------------------------------
 
@@ -94,29 +129,11 @@ description = "Each workspace member's tests with CI's coverage floors (optional
 depends = ["install:python"]
 usage = 'arg "[members]" var=#true help="Member directories, e.g. apps/cli (default: all)"'
 env = { COVERAGE_CORE = "sysmon", PYTEST_ADDOPTS = "-n auto --cov-report=term-missing" }
-# Keep the floors in step with the `test` matrix in .github/workflows/ci.yml.
+# The members and their floors are vars.coverage_floors.
 run = '''
 #!/usr/bin/env bash
 set -uo pipefail
-# member|pytest coverage args. Plain lines, not an associative array: macOS
-# ships bash 3.2.
-table='
-packages/composer-schema|--cov=composer_schema --cov-fail-under=94
-packages/composer-models|--cov=composer_models --cov-fail-under=86
-packages/composer-http|--cov=composer_http --cov-fail-under=91
-packages/composer-bronze|--cov=composer_bronze --cov-fail-under=96
-packages/composer-scrapers|--cov=composer_scrapers --cov-fail-under=93
-packages/composer-build|--cov=composer_build --cov-fail-under=64
-packages/composer-warehouse|--cov=composer_warehouse --cov-fail-under=93
-packages/composer-gold|--cov=composer_gold --cov-fail-under=94
-packages/composer-graph|--cov=composer_graph --cov-fail-under=67
-packages/composer-config|--cov=composer_config --cov-fail-under=95
-apps/consumer-api|--cov=composer_api --cov-fail-under=95
-apps/admin-api|--cov=composer_admin --cov-fail-under=92
-apps/cli|--cov=composer_cli --cov-fail-under=84
-apps/dashboard|--cov=scrapers --cov=config --cov-fail-under=81 -n 0
-tests/e2e|--cov=composer_e2e --cov-fail-under=62
-'
+table='{{ vars.coverage_floors }}'
 members=${usage_members:-$(printf '%s\n' "$table" | cut -d'|' -f1)}
 failed=""
 for m in $members; do
@@ -130,16 +147,32 @@ done
 if [ -n "$failed" ]; then echo "failed:$failed"; exit 1; fi
 '''
 
+[tasks."test:members"]
+description = "The members of each test suite as JSON (CI builds its test matrices from it)"
+run = '''
+#!/usr/bin/env bash
+set -euo pipefail
+json() { printf '%s\n' "$@" | grep . | sed 's/.*/"&"/' | paste -sd, - | sed 's/.*/[&]/'; }
+# shellcheck disable=SC2046,SC2086
+printf '{"unit":%s,"postgres":%s,"neo4j":%s}\n' \
+  "$(json $(printf '%s\n' '{{ vars.coverage_floors }}' | cut -d'|' -f1))" \
+  "$(json {{ vars.postgres_members }})" "$(json {{ vars.neo4j_members }})"
+'''
+
 [tasks."test:postgres"]
-description = "The Postgres-backed tests against the compose postgres service (needs Docker)"
+description = "The Postgres-backed tests, against $COMPOSER_TEST_POSTGRES_URL or else the compose service (needs Docker)"
 depends = ["install:python"]
-env = { COVERAGE_CORE = "sysmon", PYTEST_ADDOPTS = "-n auto", COMPOSER_TEST_POSTGRES_URL = "postgresql+psycopg://composers:composers@localhost:5433/composers" }
+usage = 'arg "[members]" var=#true help="Member directories (default: every member with such tests)"'
+env = { COVERAGE_CORE = "sysmon", PYTEST_ADDOPTS = "-n auto" }
 run = '''
 #!/usr/bin/env bash
 set -uo pipefail
-docker compose up -d --wait postgres || exit 1
+if [ -z "${COMPOSER_TEST_POSTGRES_URL:-}" ]; then
+  docker compose up -d --wait postgres || exit 1
+  export COMPOSER_TEST_POSTGRES_URL=postgresql+psycopg://composers:composers@localhost:5433/composers
+fi
 failed=""
-for m in packages/composer-models packages/composer-build packages/composer-warehouse packages/composer-gold apps/admin-api apps/consumer-api; do
+for m in ${usage_members:-{{ vars.postgres_members }}}; do
   echo "=== $m"
   uv run --directory "$m" pytest --rootdir . -q || failed="$failed $m"
 done
@@ -147,23 +180,27 @@ if [ -n "$failed" ]; then echo "failed:$failed"; exit 1; fi
 '''
 
 [tasks."test:neo4j"]
-description = "The Neo4j-backed tests against a throwaway container on port 7690 (needs Docker)"
+description = "The Neo4j-backed tests, against $COMPOSER_TEST_NEO4J_URL or else a throwaway container on port 7690 (needs Docker)"
 depends = ["install:python"]
+usage = 'arg "[members]" var=#true help="Member directories (default: every member with such tests)"'
 # Each test empties the database it is pointed at, so this never uses the
 # compose `neo4j` service that `graph` loads gold into.
-env = { COVERAGE_CORE = "sysmon", PYTEST_ADDOPTS = "-n auto", COMPOSER_TEST_NEO4J_URL = "bolt://localhost:7690" }
+env = { COVERAGE_CORE = "sysmon", PYTEST_ADDOPTS = "-n auto" }
 run = '''
 #!/usr/bin/env bash
 set -uo pipefail
-docker run -d --rm --name neo4j-test -e NEO4J_AUTH=neo4j/composers -p 7690:7687 neo4j:2026.09-community >/dev/null || exit 1
-trap 'docker stop neo4j-test >/dev/null' EXIT
-echo "waiting for neo4j-test..."
-for _ in $(seq 1 90); do
-  docker exec neo4j-test cypher-shell -u neo4j -p composers 'RETURN 1' >/dev/null 2>&1 && break
-  sleep 2
-done
+if [ -z "${COMPOSER_TEST_NEO4J_URL:-}" ]; then
+  docker run -d --rm --name neo4j-test -e NEO4J_AUTH=neo4j/composers -p 7690:7687 neo4j:2026.09-community >/dev/null || exit 1
+  trap 'docker stop neo4j-test >/dev/null' EXIT
+  echo "waiting for neo4j-test..."
+  for _ in $(seq 1 90); do
+    docker exec neo4j-test cypher-shell -u neo4j -p composers 'RETURN 1' >/dev/null 2>&1 && break
+    sleep 2
+  done
+  export COMPOSER_TEST_NEO4J_URL=bolt://localhost:7690
+fi
 failed=""
-for m in packages/composer-graph apps/consumer-api; do
+for m in ${usage_members:-{{ vars.neo4j_members }}}; do
   echo "=== $m"
   uv run --directory "$m" pytest --rootdir . -q || failed="$failed $m"
 done
