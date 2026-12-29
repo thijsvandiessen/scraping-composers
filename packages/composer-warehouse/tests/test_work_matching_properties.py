@@ -109,7 +109,10 @@ def test_resolve_follows_the_best_score(query: WorkFeatures, pool: list[WorkFeat
         assert result.status == "auto_matched"
         assert result.work_id == result.candidate_work_id == same_title(query, candidates)
         return
-    assert result.status == classify(best_score)
+    if result.status != classify(best_score):
+        # a number that no work has makes a new work, not a review (see match.decide)
+        assert (classify(best_score), result.status) == ("needs_review", "created")
+        assert query.identifiers or query.opus_number
     if result.status == "auto_matched":
         assert result.work_id == result.candidate_work_id == best_id
     elif result.status == "needs_review":
