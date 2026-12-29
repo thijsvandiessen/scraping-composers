@@ -70,7 +70,9 @@ const metricGroups = groupByPredicate(metrics);
 ---
 
 <Base title={`${composer.label} — Composers`}>
-  <p class="back-link"><a href="/composers">← All composers</a></p>
+  <p class="back-link">
+    <a href="/composers">← All composers</a>
+  </p>
   <h1>{composer.label}</h1>
   {connections && graph && (
     <>
@@ -127,13 +129,35 @@ const metricGroups = groupByPredicate(metrics);
     <form class="search-form" method="get" action={`/composers/${composer.id}`}>
       <select name="sort" aria-label="Sort works">
         {WORK_SORTS.map((s) => (
-          <option value={s.value} selected={worksSort === s.value}>{s.label}</option>
+          <option value={s.value} selected={worksSort === s.value}>
+            {s.label}
+          </option>
         ))}
       </select>
-      <input type="number" name="from" min="1000" max="2999" placeholder="From year" aria-label="From year" value={fromYear} />
-      <input type="number" name="to" min="1000" max="2999" placeholder="To year" aria-label="To year" value={toYear} />
+      <input
+        type="number"
+        name="from"
+        min="1000"
+        max="2999"
+        placeholder="From year"
+        aria-label="From year"
+        value={fromYear}
+      />
+      <input
+        type="number"
+        name="to"
+        min="1000"
+        max="2999"
+        placeholder="To year"
+        aria-label="To year"
+        value={toYear}
+      />
       <button type="submit">Show</button>
-      {period && <a class="reset" href={workListUrl(composer.id, { sort: worksSort, page: 1 })}>All years</a>}
+      {period && (
+        <a class="reset" href={workListUrl(composer.id, { sort: worksSort, page: 1 })}>
+          All years
+        </a>
+      )}
     </form>
   )}
 
@@ -148,21 +172,34 @@ const metricGroups = groupByPredicate(metrics);
 
   {works && works.items.length === 0 && (
     <p class="empty">
-      {period ? `No concerts or albums of this composer's works (${period}).` : "No works recorded for this composer yet."}
+      {period
+        ? `No concerts or albums of this composer's works (${period}).`
+        : "No works recorded for this composer yet."}
     </p>
   )}
 
   {works && works.items.length > 0 && (
     <>
       <ul class="work-list">
-        {works.items.map((work) => <WorkListItem work={work} axis={works.decades} />)}
+        {works.items.map((work) => (
+          <WorkListItem work={work} axis={works.decades} />
+        ))}
       </ul>
       <nav class="pagination" aria-label="Works pagination">
-        {worksPage > 1 && <a rel="prev" href={worksPageUrl(worksPage - 1)}>← Previous</a>}
-        {worksPage < worksTotalPages && <a rel="next" href={worksPageUrl(worksPage + 1)}>Next →</a>}
+        {worksPage > 1 && (
+          <a rel="prev" href={worksPageUrl(worksPage - 1)}>
+            ← Previous
+          </a>
+        )}
+        {worksPage < worksTotalPages && (
+          <a rel="next" href={worksPageUrl(worksPage + 1)}>
+            Next →
+          </a>
+        )}
         <span class="spacer" />
         <span class="summary">
-          page {worksPage} of {worksTotalPages} — {works.total} work{works.total === 1 ? "" : "s"}{period && `, ${period}`}
+          page {worksPage} of {worksTotalPages} — {works.total} work{works.total === 1 ? "" : "s"}
+          {period && `, ${period}`}
         </span>
       </nav>
     </>

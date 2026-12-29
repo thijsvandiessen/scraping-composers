@@ -15,7 +15,8 @@ const rankParam = Astro.url.searchParams.get("rank");
 const rank: ConnectionRank = rankParam === "weight" ? "weight" : "affinity";
 
 const rawMinWeight = Number(Astro.url.searchParams.get("min") ?? "1");
-const minWeight = Number.isInteger(rawMinWeight) && rawMinWeight >= 1 ? Math.min(rawMinWeight, 50) : 1;
+const minWeight =
+  Number.isInteger(rawMinWeight) && rawMinWeight >= 1 ? Math.min(rawMinWeight, 50) : 1;
 
 const rawLimit = Number(Astro.url.searchParams.get("limit") ?? String(GRAPH_LIMIT));
 const limit = Number.isInteger(rawLimit) && rawLimit >= 1 ? Math.min(rawLimit, 60) : GRAPH_LIMIT;
@@ -119,13 +120,13 @@ const title = connections ? `${connections.label} — Connections` : "Connection
           <ul class="connection-list">
             {ranked.map((node) => (
               <li>
-                {isWalkable(node.connection.kind)
-                  ? (
-                    <a class="connection-name" href={neighbourUrl(node.connection.entity_id)}>
-                      {node.connection.label}
-                    </a>
-                  )
-                  : <span class="connection-name">{node.connection.label}</span>}
+                {isWalkable(node.connection.kind) ? (
+                  <a class="connection-name" href={neighbourUrl(node.connection.entity_id)}>
+                    {node.connection.label}
+                  </a>
+                ) : (
+                  <span class="connection-name">{node.connection.label}</span>
+                )}
                 <span class="connection-relation" data-group={node.group}>
                   {relationsLabel(node.connection)}
                 </span>

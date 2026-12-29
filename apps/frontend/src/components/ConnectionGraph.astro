@@ -62,5 +62,7 @@ const { graph, label, href } = Astro.props;
 </figure>
 
 <ul class="legend">
-  {graph.relations.map((relation, index) => <li data-group={index}>{relationLabel(relation)}</li>)}
+  {graph.relations.map((relation, index) => (
+    <li data-group={index}>{relationLabel(relation)}</li>
+  ))}
 </ul>
