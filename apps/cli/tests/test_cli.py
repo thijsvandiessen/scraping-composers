@@ -178,7 +178,7 @@ def test_entity_claims_returns_empty_for_unknown_name(session: Session) -> None:
 
 def test_cmd_stats_empty_database(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
     db_url = f"sqlite:///{tmp_path}/test.db"
-    rc = cmd_stats(_ns(database_url=db_url))
+    rc = cmd_stats(_ns(database_url=db_url, bucket_path=str(tmp_path / "bucket")))
     assert rc == 0
     out = capsys.readouterr().out
     assert "entities (deduplicated): 0" in out
@@ -198,11 +198,29 @@ def test_cmd_stats_shows_entity_and_claim_counts(tmp_path: Path, capsys: pytest.
             ),
         )
 
-    rc = cmd_stats(_ns(database_url=db_url))
+    rc = cmd_stats(_ns(database_url=db_url, bucket_path=str(tmp_path / "bucket")))
     assert rc == 0
     out = capsys.readouterr().out
     assert "person: 1" in out
     assert "fake:" in out
+    assert "never loaded" not in out
+
+
+def test_cmd_stats_names_the_buckets_sources_that_were_never_loaded(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    from composer_bronze import LocalBucket
+    from composer_bronze.scraper import Scraper
+
+    db_url, bucket_path = f"sqlite:///{tmp_path}/test.db", tmp_path / "bucket"
+    loaded, waiting = (FakeSource(records=(person("Bach, J. S."),), name=name) for name in ("one", "two"))
+    for source in (loaded, waiting):
+        Scraper(source).fetch_to_bucket(LocalBucket(bucket_path))
+    with init_db(get_engine(db_url))() as session:
+        ingest_source(session, loaded)
+
+    assert cmd_stats(_ns(database_url=db_url, bucket_path=str(bucket_path))) == 0
+    assert "in the bucket, never loaded: two\n" in capsys.readouterr().out
 
 
 # ---------------------------------------------------------------------------
@@ -220,7 +238,7 @@ def test_cmd_stats_shows_work_and_mention_counts(tmp_path: Path, capsys: pytest.
     db_url = f"sqlite:///{tmp_path}/test.db"
     _ingest(db_url, mention("Symphony No. 5, Op. 67", "Beethoven, Ludwig van"))
 
-    assert cmd_stats(_ns(database_url=db_url)) == 0
+    assert cmd_stats(_ns(database_url=db_url, bucket_path=str(tmp_path / "bucket"))) == 0
     out = capsys.readouterr().out
     assert "works (resolved):        1" in out
     assert "work mentions:           1" in out
@@ -445,7 +463,7 @@ def test_cmd_stats_shows_person_dedup_counts(tmp_path: Path, capsys: pytest.Capt
     cmd_dedupe_persons(_ns(database_url=db_url))
     capsys.readouterr()  # drop dedupe output
 
-    assert cmd_stats(_ns(database_url=db_url)) == 0
+    assert cmd_stats(_ns(database_url=db_url, bucket_path=str(tmp_path / "bucket"))) == 0
     out = capsys.readouterr().out
     assert "person duplicates linked: 1" in out
     assert "person matches to review: 1" in out

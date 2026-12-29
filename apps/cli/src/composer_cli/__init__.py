@@ -46,6 +46,7 @@ if TYPE_CHECKING:
 
 def _add_query_parsers(sub: _SubParsers) -> None:
     p_stats = sub.add_parser("stats", help="show dataset counts")
+    _add_bucket_path_arg(p_stats)
     p_stats.set_defaults(func=cmd_stats)
 
     p_claims = sub.add_parser(
