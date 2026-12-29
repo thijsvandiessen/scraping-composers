@@ -28,7 +28,7 @@ from composer_schema import (
     RefreshCadence,
     SourceAdapter,
 )
-from composer_scrapers import REGISTRY, FetchOptions, HttpSourceAdapter
+from composer_scrapers import FetchOptions, HttpSourceAdapter
 from composer_warehouse.ingestion import create_run
 from fastapi.testclient import TestClient
 from sqlalchemy import create_engine
