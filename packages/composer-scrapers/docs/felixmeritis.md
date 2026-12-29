@@ -19,9 +19,9 @@ which are never read.
 ## What is kept
 
 The deposit lists 1,170 concerts from 1814 on, 701 of them with a programme (1832 to 1889). Of those programmes' 6,581
-performances, 5,309 are kept, at 691 concerts. Left out are:
+performances, 5,308 are kept, at 691 concerts. Left out are:
 
-- **856 whose title does not say which work it was**: `Sinfonie` (237 times), `Ouverture`, `Aria`, `Liederen`, and what
+- **857 whose title does not say which work it was**: `Sinfonie` (237 times), `Ouverture`, `Aria`, `Liederen`, and what
   could not be read (`Aria [...]`). Loaded, all of a composer's `Sinfonie`s would become one work, and their most
   performed one.
 - **416 without an identified composer**: none printed, or a surname and nothing else (`Müller`, `Fischer`).
@@ -30,8 +30,10 @@ performances, 5,309 are kept, at 691 concerts. Left out are:
 
 The titles are Dutch, German, French and Italian, mixed. The warehouse reads a title's form, number, key and opus in
 English, German and French, so `titles.py` puts those words into English and leaves the rest alone: `5e Sinfonie` is
-`Symphony No. 5`, `Ouverture Leonora, Opera 138` is `Overture Leonora, Op. 138`. A number from an opera goes behind the
-opera's name: `Aria uit de Opera Norma` is `Norma: Aria`. (`Aria (from Norma)` would not do. The matcher sets a
+`Symphony No. 5`, `Tweede Concertino` is `Concertino No. 2`. A number from an opera goes behind the opera's name:
+`Aria uit de Opera Norma` is `Norma: Aria`, `Ouverture Leonora, Opera 138` is `Leonora: Overture, Op. 138`. About 70 operas,
+oratorios and overtures printed under a translated or misspelt name get one form (`_operas.py`, shared with
+[stockholm](stockholm.md)): `De Tooverfluit`, `Die Zauberflote` and `Trollflöjten` are all `Die Zauberflöte`. (`Aria (from Norma)` would not do. The matcher sets a
 parenthesis like that aside and then takes all of Bellini's arias for one work.) The printed title stays in
 `raw["printed_title"]`.
 

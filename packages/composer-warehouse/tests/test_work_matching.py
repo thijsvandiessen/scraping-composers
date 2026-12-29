@@ -240,3 +240,57 @@ def test_best_match_compares_few_titles_against_a_large_catalogue(monkeypatch: p
 
     assert best_match(target.features, candidates) == (1.0, "title_fuzzy", target.work_id)
     assert len(compared) < len(candidates) // 20
+
+
+@pytest.mark.parametrize(
+    ("title", "work"),
+    [
+        ("Norma: Aria", "NORMA"),
+        ("Norma: Aria", "Norma: Duet"),
+        ("Robert le diable: Overture", "ROBERT LE DIABLE"),
+        ("Lodoïska: Overture", "Overture in G major"),
+        ("Overture Jessonda", "Overture Alruna"),
+        ("Moses: Overture", "Overture: Jocko"),
+        ("Il signor Bruschino: Overture", "L'inganno felice: Overture"),
+        ("Sägerlust, polka", "Neujahrs polka"),
+    ],
+)
+def test_a_number_of_another_work_is_a_work_of_its_own(title: str, work: str) -> None:
+    result = resolve(extract_features(title), [_candidate(work)])
+    assert result.status == "created"
+
+
+@pytest.mark.parametrize(
+    ("title", "work"),
+    [
+        ("Coriolan: Overture", "Coriolan Overture, Op. 62"),
+        ("Euryanthe: Overture", "Overture Euryanthe"),
+        ("Aria Norma", "Norma: Aria"),
+        ("Guillaume Tell: Overture", "William Tell: Overture"),
+        # two names, but one number
+        ("Kammersymphonie No. 1, Overture", "Chamber Symphony No. 1, Overture"),
+    ],
+)
+def test_a_number_of_a_work_matches_its_other_wording(title: str, work: str) -> None:
+    candidate = _candidate(work)
+    assert resolve(extract_features(title), [candidate]).work_id == candidate.work_id
+
+
+@pytest.mark.parametrize("title", ["Iphigenie in Aulis: Overture", "Iphigénie en Aulide: Overture"])
+def test_two_operas_that_share_a_name_go_to_review(title: str) -> None:
+    candidate = _candidate("Iphigénie en Tauride: Overture")
+    result = resolve(extract_features(title), [candidate])
+    assert (result.status, result.candidate_work_id) == ("needs_review", candidate.work_id)
+
+
+def test_posthumous_is_no_name_of_a_dance() -> None:
+    result = resolve(
+        extract_features("Waltz, Op.posth"), [_candidate("Waltz, G-flat major, Op. 70, No. 1 (orch)")]
+    )
+    assert result.status == "needs_review"
+
+
+@pytest.mark.parametrize("work", ["Coriolan", "Die schöne Melusine", "Meeresstille und glückliche Fahrt"])
+def test_a_work_that_is_an_overture_itself_may_be_that_overture(work: str) -> None:
+    result = resolve(extract_features(f"{work}: Overture"), [_candidate(work)])
+    assert result.status == "needs_review"

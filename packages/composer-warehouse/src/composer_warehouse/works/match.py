@@ -24,7 +24,7 @@ from dataclasses import dataclass
 from composer_schema.catalogues import is_catalogue_set
 from cydifflib import SequenceMatcher
 
-from .extract import WorkFeatures, forms, name_words, names_a_work
+from .extract import WorkFeatures, excerpts, forms, kinds, name_words, names_a_work, own_names
 
 AUTO_THRESHOLD = 0.90
 REVIEW_THRESHOLD = 0.60
@@ -316,11 +316,81 @@ def _conflict_factor(a: WorkFeatures, b: WorkFeatures) -> float:
         and not (a.instruments <= b.instruments or b.instruments <= a.instruments)
     ):
         factor *= 0.5
+    if _another_excerpt(a, b) or _another_excerpt(b, a) or _unlike_names(a, b)[0]:
+        factor *= 0.5
     if a.musical_key and b.musical_key and a.musical_key != b.musical_key:
         factor *= 0.7
     if _key_notes_differ(a, b):
         factor *= 0.7
     return factor
+
+
+#: Works that are an overture themselves, not the overture to an opera or a play's
+#: music, so that "Coriolan" may be "[Coriolan]: Overture". Their ``name_words``.
+_OWN_OVERTURES = frozenset(
+    frozenset(name.split())
+    for name in (
+        "coriolan", "coriolanus", "weihe hauses", "consecration house", "namensfeier", "hebrides", "hebriden",
+        "fingal cave", "fingals hohle", "ruy blas", "schone melusine", "fair melusine", "meeresstille",
+        "calm sea", "waverley", "waverly", "king lear", "roi lear", "rob roy", "corsaire", "francs juges",
+        "carnaval romain", "roman carnival", "cockaigne", "froissart", "husitska",
+    )
+)  # fmt: skip
+
+
+def _another_excerpt(piece: WorkFeatures, other: WorkFeatures) -> bool:
+    """Whether ``piece`` is a number of a larger work and ``other`` is not that
+    number: the opera itself ("Norma: Aria" / "NORMA"), another number of it
+    ("Norma: Duet") or a title that names no opera ("Lodoïska: Overture" /
+    "Overture in G major"). "Coriolan: Overture" is "Coriolan Overture", and may
+    be "Coriolan"."""
+    if piece.excerpt is None:
+        return False
+    if not own_names(other.words):
+        return True
+    if other.excerpt is not None:
+        return other.excerpt != piece.excerpt
+    if piece.excerpt == "overture" and any(own <= name_words(other.words) for own in _OWN_OVERTURES):
+        return False
+    return piece.excerpt not in excerpts(other.words)
+
+
+#: Two words at least this alike may be one name in two languages or spellings
+#: ("Hebriden" / "Hebrides", "Guillaume" / "William"), and less alike two names
+#: ("signor" / "inganno").
+_SAME_NAME = 0.62
+
+
+#: Names spelt alike that are two places: Gluck wrote an Iphigénie for each.
+_TWO_PLACES = (frozenset({"aulide", "aulis"}), frozenset({"tauride", "tauris"}))
+
+
+def _same_name(a: str, b: str) -> bool:
+    aulis, tauris = _TWO_PLACES
+    if (a in aulis and b in tauris) or (a in tauris and b in aulis):
+        return False
+    return title_ratio(a, b) >= _SAME_NAME
+
+
+def _unlike_names(a: WorkFeatures, b: WorkFeatures) -> tuple[bool, bool]:
+    """For two titles of the same number of an opera, or the same dance: whether
+    no name of one resembles any of the other, and whether each has a name that
+    resembles none of the other's.
+
+    "Overture Jessonda" / "Overture Alruna" and "Sägerlust, polka" / "Neujahrs
+    polka" are alike only in what they are. "Iphigenie in Aulis: Overture" and
+    "Iphigénie en Tauride: Overture" share a name, so a person decides. A shared number or key may still
+    make two names one, so those are left to the other details."""
+    if not kinds(a.words) & kinds(b.words):
+        return False, False
+    same_number = a.number is not None and a.number == b.number
+    if same_number or (a.musical_key is not None and a.musical_key == b.musical_key):
+        return False, False
+    ours, theirs = own_names(a.words), own_names(b.words)
+    if not ours or not theirs:
+        return False, False
+    alike = [(x, y) for x in ours for y in theirs if _same_name(x, y)]
+    return not alike, ours > {x for x, _ in alike} and theirs > {y for _, y in alike}
 
 
 def _set_and_single(a: WorkFeatures, b: WorkFeatures) -> bool:
@@ -362,7 +432,7 @@ def _title_score(a: WorkFeatures, b: WorkFeatures, ratio: float) -> float:
     if a.musical_key and a.musical_key == b.musical_key:
         bonus += 0.05
     value = min(1.0, ratio + bonus)
-    if _one_sided(a, b):
+    if _one_sided(a, b) or _unlike_names(a, b)[1]:
         # the title alone never auto-matches what it does not pin down
         value = min(value, ONE_SIDED_CAP)
     return value
