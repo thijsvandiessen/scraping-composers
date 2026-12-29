@@ -1,5 +1,7 @@
 """The silver quality report: what each check counts, and when one counts as worse."""
 
+from dataclasses import replace
+
 from composer_schema import SourceClaim
 from composer_warehouse.quality import Finding, measure, regressions
 from composer_warehouse.testing import FakeSource, ingest_source, mention, person
@@ -18,9 +20,9 @@ def test_measure_counts_each_defect(session: Session) -> None:
                 # two sources each give a fine lifespan, but of two namesakes:
                 # nothing to refuse at ingest, a conflict once pooled
                 person("Alexander Varlamov", SourceClaim("born_on", value="1904")),
-                person("Bach @organist^, Johann Christoph"),
+                person("Bach [the organist], Johann Christoph"),
                 person("A"),
-                person("x" * 201),
+                replace(person("x" * 201), kind="work"),
                 person(
                     "Bad Dates", SourceClaim("born_on", value="1800"), SourceClaim("died_on", value="1700")
                 ),

@@ -32,7 +32,7 @@ def test_a_run_that_finds_more_fails_until_accepted(
     assert _quality(db_url) == 0
     assert "this one is the baseline" in capsys.readouterr().out
 
-    _add(db_url, "[Senfl, Ludwig](http://x)", "Bach @organist^, Johann Christoph")
+    _add(db_url, "[Senfl, Ludwig](http://x)", "Bach [the organist], Johann Christoph")
     assert _quality(db_url) == 1
     out = capsys.readouterr().out
     assert "labels.person_markup" in out and "WORSE" in out

@@ -29,7 +29,8 @@ PLACEHOLDER_PERSON_KEYS = frozenset(
         "anon", "anonym", "anonyme", "anonimo", "anonymous", "anonymus",
         "traditional", "trad", "folk song",
         "unknown", "unknown artist", "unknown composer", "unknown composer author",
-        "unbekannt", "onbekend", "inconnu", "nn",
+        "unbekannt", "onbekend", "inconnu", "nn", "null", "anonymous anonymous",
+        "unknown soloist", "unknown performer", "unknown conductor",
         # not one person at all
         "various", "various artists", "various composers", "audience",
     }
@@ -58,6 +59,15 @@ _ARRANGER_NOTE = re.compile(r"\s*\((?:arr|arranged|arrangement|nach)\b[^()]*\)\s
 #: ``Jenkins - Jenkins, Karl (Arranger); Häusler, Walter (Arranger)``: a publisher's
 #: credit line, the composer before the " - " and the arrangers and editors after.
 _CREDIT_LINE = re.compile(r"^(.+?) - .*\((?:Arranger|Editor)\)", re.IGNORECASE)
+#: ``Aleksandrov, Anatoly @author^``, ``Frederik VIII @King of Denmark^``: the
+#: note IMSLP tells namesakes apart with, hidden on its own pages.
+_IMSLP_NOTE = re.compile(r"\s*@[^@^]*\^")
+#: ``Bach, J.S.,``: a separator left behind where a list of names was split.
+_TRAILING_SEPARATOR = re.compile(r"[\s,;]+$")
+#: A Markdown heading: a page's section title read as a name.
+_HEADING = re.compile(r"^#{1,6}\s")
+#: More characters than any person's name has; past it a label is a page or a list.
+MAX_PERSON_LABEL = 200
 #: A bare URL (Wikidata's ``.well-known/genid/…`` "unknown value") names no one.
 _URL = re.compile(r"^https?://\S+$")
 #: What should not survive :func:`clean_person_label`; seeing it means a source
@@ -71,10 +81,11 @@ def clean_person_label(label: str) -> str:
     A markdown tag link becomes its text, a bracketed respelling is applied
     (``Bartok [Bartók], Béla`` -> "Bartók, Béla", see
     :mod:`composer_schema.spelling`), a wholly bracketed name becomes its inside,
-    a trailing arranger or "nach" note is dropped, and of a publisher's credit
-    line (``Britten - Tircuit, Heuwell (Arranger)``) only the composer is kept
-    (#457). Bronze keeps snapshots written before a scraper learnt any of this,
-    and a rebuild replays them, so the warehouse applies it to every label.
+    a trailing arranger or "nach" note is dropped, of a publisher's credit line
+    (``Britten - Tircuit, Heuwell (Arranger)``) only the composer is kept
+    (#457), and IMSLP's ``@…^`` note and a trailing comma go (#185). Bronze keeps
+    snapshots written before a scraper learnt any of this, and a rebuild replays
+    them, so the warehouse applies it to every label.
     Each leaves a label
     that shares no key with the plain name: ``[Mozart](…/tag/mozart/)`` is keyed
     "mozarthttpstheclassicreviewcomtagmozart" and collects a year conflict
@@ -85,17 +96,24 @@ def clean_person_label(label: str) -> str:
     cleaned = apply_bracketed_spellings(_MARKDOWN_LINK.sub(r"\1", label))
     cleaned = _BRACKETED.sub(r"\1", cleaned.strip())
     cleaned = _CREDIT_LINE.sub(r"\1", cleaned)
-    cleaned = _ARRANGER_NOTE.sub("", cleaned)
+    cleaned = _ARRANGER_NOTE.sub("", _IMSLP_NOTE.sub("", cleaned))
+    cleaned = _TRAILING_SEPARATOR.sub("", cleaned)
     cleaned = re.sub(r"\s+", " ", cleaned).strip()
     return cleaned or label
 
 
 def is_placeholder_person(label: str) -> bool:
     """Whether ``label`` names no particular person: a placeholder (see
-    :data:`PLACEHOLDER_PERSON_KEYS`) or a bare URL, such as the Wikidata
-    "unknown value" (``…/.well-known/genid/…``) older bronze snapshots carry."""
+    :data:`PLACEHOLDER_PERSON_KEYS`), a bare URL, such as the Wikidata
+    "unknown value" (``…/.well-known/genid/…``) older bronze snapshots carry,
+    or a piece of a page: a Markdown heading, or a whole index read as one name
+    (classicalcomposersposter's was 1,699 characters)."""
     cleaned = clean_person_label(label)
-    return bool(_URL.match(cleaned)) or entity_key("person", cleaned, None) in PLACEHOLDER_PERSON_KEYS
+    return (
+        bool(_URL.match(cleaned) or _HEADING.match(cleaned))
+        or len(cleaned) > MAX_PERSON_LABEL
+        or entity_key("person", cleaned, None) in PLACEHOLDER_PERSON_KEYS
+    )
 
 
 def get_or_create_entity(

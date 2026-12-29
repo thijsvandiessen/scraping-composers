@@ -23,7 +23,7 @@ from composer_schema import SourceClaim
 from sqlalchemy import ColumnElement, case, func, or_, select
 from sqlalchemy.orm import Session
 
-from .ingestion.entities import PLACEHOLDER_PERSON_KEYS
+from .ingestion.entities import MAX_PERSON_LABEL, PLACEHOLDER_PERSON_KEYS
 from .ingestion.validate import (
     DEATH_BEFORE_BIRTH,
     FUTURE_DATE,
@@ -33,8 +33,6 @@ from .ingestion.validate import (
     check_claims,
 )
 
-#: A person label longer than this is a page or a list, not a name.
-MAX_LABEL = 200
 #: A person label this short ("A", "G4") names no one recognisably.
 MIN_PERSON_LABEL = 2
 #: How far a share may rise before it counts as worse: a load of new data
@@ -111,8 +109,8 @@ def _labels(session: Session) -> list[Finding]:
         ),
         Finding(
             "labels.too_long",
-            _count(session, func.length(Entity.label) > MAX_LABEL),
-            f"labels over {MAX_LABEL} characters, of any kind",
+            _count(session, func.length(Entity.label) > MAX_PERSON_LABEL),
+            f"labels over {MAX_PERSON_LABEL} characters, of any kind",
         ),
         Finding(
             "labels.placeholder_person",

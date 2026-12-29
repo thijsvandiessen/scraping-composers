@@ -33,6 +33,10 @@ def _persons(session: Session) -> set[str]:
         ("Britten - Tircuit, Heuwell (Arranger); Davies, Hywel (Arranger)", "Britten"),
         ("Copland - Karr, Gary (Arranger); Kohn, Andrew (Editor)", "Copland"),
         ("Ożelska - Kurzawa, Marta", "Ożelska - Kurzawa, Marta"),  # a hyphenated surname, no credit
+        ("Aleksandrov, Anatoly @author^", "Aleksandrov, Anatoly"),
+        ("Frederik VIII @King of Denmark^", "Frederik VIII"),
+        ("Bach, J.S.,", "Bach, J.S."),
+        ("Smith, John, Jr.", "Smith, John, Jr."),
         # untouched: a parenthesis that is not an arranger note, a bracket inside a name
         ("Tobia (Arrigo Boito) Gorrio", "Tobia (Arrigo Boito) Gorrio"),
         ("Plançon, Pol (Paul-Henri)", "Plançon, Pol (Paul-Henri)"),

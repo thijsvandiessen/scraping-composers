@@ -28,6 +28,11 @@ def _persons(session: Session) -> set[str]:
         "N.N.",
         "onbekend,",
         "Audience",
+        "null",
+        "Anonymous, Anonymous",
+        "Unknown Soloist",
+        "## Alphabetical List of Composers",
+        "Abel (-) Adam de la Halle (-) Adam, A. (-) " * 5,
     ],
 )
 def test_placeholders_are_recognised_in_any_spelling(label: str) -> None:
@@ -35,7 +40,7 @@ def test_placeholders_are_recognised_in_any_spelling(label: str) -> None:
 
 
 @pytest.mark.parametrize(
-    "label", ["Anonymous 4", "Anonymous IV", "Anonymous of Beauvais", "Midori", "Unknown Soloist"]
+    "label", ["Anonymous 4", "Anonymous IV", "Anonymous of Beauvais", "Midori", "Null, Christoph"]
 )
 def test_a_name_merely_containing_one_is_a_person(label: str) -> None:
     """Exact on the whole key: the ensemble Anonymous 4 and the theorist Anonymous IV are real."""
