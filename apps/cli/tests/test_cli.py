@@ -82,6 +82,8 @@ def _ns(**kwargs: object) -> argparse.Namespace:
             "verbose": False,
             "reset": False,
             "recluster_only": False,
+            "dry_run": False,
+            "sample": 30,
             **kwargs,
         }
     )
@@ -466,6 +468,44 @@ def test_cmd_dedupe_persons_reset_lets_the_pass_re_decide(
     out = capsys.readouterr().out
     assert "reset 2 machine match(es)" in out
     assert "auto-linked 1" in out
+
+
+@pytest.mark.parametrize("reset", [False, True])
+def test_cmd_dedupe_persons_dry_run_shows_decisions_and_changes_nothing(
+    reset: bool, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    db_url = f"sqlite:///{tmp_path}/test.db"
+    _ingest_varied_people(db_url)
+    if reset:
+        cmd_dedupe_persons(_ns(database_url=db_url))
+    before = (tmp_path / "test.db").read_bytes()
+    capsys.readouterr()
+
+    assert cmd_dedupe_persons(_ns(database_url=db_url, reset=reset, dry_run=True, sample=1)) == 0
+
+    out = capsys.readouterr().out
+    assert "auto-linked 1" in out
+    assert "1  auto_linked" in out
+    assert "1  needs_review" in out
+    assert "1 of 2 decision(s), at random:" in out
+    assert "dry run: nothing was changed" in out
+    assert (tmp_path / "test.db").read_bytes() == before
+
+
+def test_cmd_dedupe_persons_dry_run_without_new_decisions(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    db_url = f"sqlite:///{tmp_path}/test.db"
+    _ingest_varied_people(db_url)
+    cmd_dedupe_persons(_ns(database_url=db_url))
+    before = (tmp_path / "test.db").read_bytes()
+    capsys.readouterr()
+
+    assert cmd_dedupe_persons(_ns(database_url=db_url, dry_run=True)) == 0
+    assert "at random" not in capsys.readouterr().out
+    assert cmd_dedupe_persons(_ns(database_url=db_url, dry_run=True, recluster_only=True)) == 0
+    assert "dry run: nothing was changed" in capsys.readouterr().out
+    assert (tmp_path / "test.db").read_bytes() == before
 
 
 def test_cmd_dedupe_persons_that_fails_after_a_reset_keeps_the_old_links(

@@ -1,4 +1,5 @@
 import argparse
+import random
 from collections import Counter
 from collections.abc import Callable
 from pathlib import Path
@@ -22,7 +23,8 @@ from composer_warehouse.persons.research.evaluation import (
     write_dataset,
 )
 from composer_warehouse.persons.research.training import TrainingResult
-from sqlalchemy import select
+from sqlalchemy import func, select
+from sqlalchemy.orm import Session
 
 from .from_settings import silver_engine
 
@@ -30,6 +32,8 @@ from .from_settings import silver_engine
 # The negatives run to hundreds of thousands; sampling them keeps the file
 # reviewable, and the recorded weights restore the true balance when scoring.
 EVAL_CAPS = {"year_conflict": 20000, "distinct_musicbrainz": 20000}
+
+DRY_RUN_NOTE = "dry run: nothing was changed"
 
 
 def cmd_dedupe_persons(args: argparse.Namespace) -> int:
@@ -40,15 +44,25 @@ def cmd_dedupe_persons(args: argparse.Namespace) -> int:
             # Scoring is the expensive half and its verdicts are already in
             # person_matches; rebuilding the partition from them is seconds.
             partition = apply_clusters(session)
-            session.commit()
+            if not args.dry_run:
+                session.commit()
             print(_partition_summary(partition))
+            if args.dry_run:
+                print(DRY_RUN_NOTE)
             return 0
+        last_decided = 0
         if args.reset:
             deleted, unlinked = reset_person_links(session)
             print(f"reset {deleted} machine match(es), unlinked {unlinked} entity/ies")
+        if args.dry_run:
+            last_decided = session.scalar(select(func.max(PersonMatch.id))) or 0
         derive_credits(session)
         result = dedupe_persons(session)
-        session.commit()
+        if args.dry_run:
+            # The session closes without a commit, which rolls all of it back.
+            _print_decisions(session, last_decided, args.sample)
+        else:
+            session.commit()
         summary = _partition_summary(result.partition)
     print(
         f"auto-linked {result.auto} duplicate(s) ({result.catalogue} on shared catalogue numbers or titles), "
@@ -65,7 +79,37 @@ def cmd_dedupe_persons(args: argparse.Namespace) -> int:
         f"{resolved.pairwise} pairwise only, {resolved.unresolved} unresolved"
     )
     print(summary)
+    if args.dry_run:
+        print(DRY_RUN_NOTE)
     return 0
+
+
+def _print_decisions(session: Session, after_id: int, sample: int) -> None:
+    """The pairs decided since match ``after_id``: how many per status and
+    method, and a random ``sample`` with the names, which is what shows whether
+    a count is good news ("Wall, Harry <-> Wall, Howard" is not)."""
+    new = PersonMatch.id > after_id
+    count = func.count()
+    for status, method, pairs in session.execute(
+        select(PersonMatch.status, PersonMatch.method, count)
+        .where(new)
+        .group_by(PersonMatch.status, PersonMatch.method)
+        .order_by(PersonMatch.status, count.desc(), PersonMatch.method)
+    ):
+        print(f"{pairs:8d}  {status:<12} {method}")
+    ids = session.scalars(select(PersonMatch.id).where(new)).all()
+    picked = random.sample(ids, min(sample, len(ids)))
+    if not picked:
+        return
+    print(f"\n{len(picked)} of {len(ids)} decision(s), at random:")
+    for match in session.scalars(
+        select(PersonMatch).where(PersonMatch.id.in_(picked)).order_by(PersonMatch.status, PersonMatch.score)
+    ):
+        print(
+            f"  {match.status:<12} {match.score:.3f} {match.method}: "
+            f"{match.entity.label!r} -> {match.canonical.label!r}"
+        )
+    print()
 
 
 def _partition_summary(partition: Partition) -> str:
