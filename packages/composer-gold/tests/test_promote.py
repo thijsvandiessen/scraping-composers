@@ -44,7 +44,7 @@ from composer_warehouse.testing import (
 )
 from composer_warehouse.works.links import link_works
 from sqlalchemy import create_engine, select, update
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, aliased
 
 
 def _seed_silver(session: Session) -> None:
@@ -1680,6 +1680,47 @@ def test_promote_keeps_a_claims_qualifiers_through_the_collapse(session: Session
             select(Claim.qualifiers).where(Claim.subject_id == beethoven.id, Claim.predicate == "student_of")
         ).all()
         assert sorted(q or "" for q in stored) == ['{"subject":"organ"}', '{"subject":"piano"}']
+
+
+def test_a_line_of_teachers_goes_on_past_one_who_never_performed(session: Session, tmp_path: Path) -> None:
+    """Krause is in gold because Mahler names him; his links to Beethoven come
+    along, and his other teacher, whom nobody in gold names, does not."""
+    _seed_silver(session)
+
+    def taught_by(name: str) -> SourceClaim:
+        return SourceClaim("student_of", "person", name)
+
+    lessons = FakeSource(
+        records=(
+            person("Mahler, Gustav", taught_by("Krause, Martin"), external_id="l:m"),
+            person(
+                "Krause, Martin",
+                taught_by("Beethoven, Ludwig van"),
+                taught_by("Nobody, Known"),
+                external_id="l:k",
+            ),
+        ),
+        name="lessons",
+        base_url="https://lessons.example",
+    )
+    ingest_source(session, lessons)
+    gold_path = tmp_path / "gold.db"
+    promote(session, _gold(gold_path))
+
+    with _gold_session(gold_path) as gold:
+        pupil, teacher = aliased(Entity), aliased(Entity)
+        links = gold.execute(
+            select(pupil.label, teacher.label)
+            .select_from(Claim)
+            .join(pupil, pupil.id == Claim.subject_id)
+            .join(teacher, teacher.id == Claim.object_id)
+            .where(Claim.predicate == "student_of")
+        ).all()
+        assert sorted(tuple(link) for link in links) == [
+            ("Gustav Mahler", "Martin Krause"),
+            ("Martin Krause", "Ludwig van Beethoven"),
+        ]
+        assert gold.scalar(select(Entity).where(Entity.label == "Known Nobody")) is None
 
 
 def test_promote_times_its_phases_and_the_callers_into_the_manifest(session: Session, tmp_path: Path) -> None:
