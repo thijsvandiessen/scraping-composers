@@ -19,7 +19,7 @@ import json
 import logging
 import os
 import shutil
-from collections.abc import Iterable, Iterator
+from collections.abc import Iterable, Iterator, Sequence
 from dataclasses import asdict, dataclass, fields, replace
 from datetime import UTC, datetime
 from pathlib import Path
@@ -72,6 +72,10 @@ def _validated_segment(value: str, field: str) -> str:
     return value
 
 
+SKIPPED_KEPT = 100
+"""How many skipped pages a manifest names: enough to see what kind they are."""
+
+
 @dataclass(frozen=True)
 class SnapshotManifest:
     source: str
@@ -86,6 +90,10 @@ class SnapshotManifest:
     #: those say when the source was fetched, which is what staleness checks read.
     compacted_from: tuple[str, ...] | None = None
     compacted_at: str | None = None
+    #: How many pages the fetch gave up on after their retries, and the first
+    #: :data:`SKIPPED_KEPT` of them. None for a run from before this was recorded.
+    skipped_count: int | None = None
+    skipped: tuple[str, ...] | None = None
 
     @classmethod
     def start(cls, source: str, run_id: str) -> SnapshotManifest:
@@ -95,6 +103,10 @@ class SnapshotManifest:
             status="running",
             started_at=datetime.now(UTC).isoformat(),
         )
+
+    def skipping(self, pages: Sequence[str]) -> SnapshotManifest:
+        """This manifest, naming the *pages* the fetch went on without."""
+        return replace(self, skipped_count=len(pages), skipped=tuple(pages[:SKIPPED_KEPT]))
 
     def completed(self, record_count: int) -> SnapshotManifest:
         return replace(
@@ -221,8 +233,9 @@ class LocalBucket:
         # dropped: one such manifest must not fail every listing of the bucket.
         known = {f.name for f in fields(SnapshotManifest)}
         kept = {k: v for k, v in data.items() if k in known}
-        if kept.get("compacted_from") is not None:
-            kept["compacted_from"] = tuple(kept["compacted_from"])  # stored as a JSON list
+        for key in ("compacted_from", "skipped"):
+            if kept.get(key) is not None:
+                kept[key] = tuple(kept[key])  # stored as a JSON list
         return SnapshotManifest(**kept)
 
     def delete_run(self, source: str, run_id: str) -> None:

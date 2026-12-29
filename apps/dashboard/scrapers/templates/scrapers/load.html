@@ -29,7 +29,10 @@
       <span class="sc-badge sc-{{ snapshot.status }}">{{ snapshot.status }}</span>
       {% if snapshot.error %}<div class="sc-error-text">{{ snapshot.error }}</div>{% endif %}
     </td>
-    <td class="sc-num">{{ snapshot.record_count|default_if_none:"—" }}</td>
+    <td class="sc-num">
+      {{ snapshot.record_count|default_if_none:"—" }}
+      {% if snapshot.skipped_count %}<div class="sc-error-text">{{ snapshot.skipped_count }} page{{ snapshot.skipped_count|pluralize }} skipped</div>{% endif %}
+    </td>
     <td class="sc-num">{{ snapshot.size_bytes|filesizeformat }}</td>
     <td>
       {% if snapshot.kind == "documents" %}

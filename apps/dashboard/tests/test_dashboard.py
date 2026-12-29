@@ -50,6 +50,7 @@ SNAPSHOT_PAYLOAD = {
     "record_count": 59301,
     "size_bytes": 80_000_000,
     "error": None,
+    "skipped_count": None,
 }
 
 SCRAPERS_PAYLOAD = [
@@ -373,12 +374,13 @@ def test_load_page_lists_snapshots_with_load_button(
     monkeypatch: pytest.MonkeyPatch, staff_client: Client
 ) -> None:
     failed = {**SNAPSHOT_PAYLOAD, "id": "snap-bad", "status": "failed", "error": "boom"}
-    pages = {**SNAPSHOT_PAYLOAD, "id": "snap-pages", "kind": "pages"}
+    pages = {**SNAPSHOT_PAYLOAD, "id": "snap-pages", "kind": "pages", "skipped_count": 43}
     _install(monkeypatch, StubAPI(snapshots=[SNAPSHOT_PAYLOAD, failed, pages]))
     page = staff_client.get("/admin/load/").content.decode()
     assert SNAPSHOT_PAYLOAD["id"] in page
     assert page.count("Load into DB") == 2  # completed and failed documents snapshots are both loadable
     assert "boom" in page  # failed snapshot's error shown
+    assert page.count("skipped") == 1 and "43 pages skipped" in page
     assert "snap-pages" in page and "not loadable" in page  # raw pages are gated, not loadable
 
 

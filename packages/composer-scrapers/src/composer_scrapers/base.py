@@ -96,6 +96,7 @@ class HttpSourceAdapter[Doc: EntityDocument | WorkMentionDocument](SourceAdapter
 
     def fetch(self, max_pages: int | None = None) -> Iterator[Doc]:
         with self.open_session() as session:
+            self.skipped = session.skipped
             yield from self.scrape(session, max_pages)
             log.info("%s: %s", self.name, session.summary())
 

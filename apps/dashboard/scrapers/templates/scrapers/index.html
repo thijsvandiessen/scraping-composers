@@ -50,7 +50,10 @@
       <div class="sc-error-text">older snapshot {{ stuck.id }} still marked running — it blocks new fetches</div>
       {% endif %}{% endfor %}
     </td>
-    <td class="sc-num">{{ snapshot.record_count|default_if_none:"—" }}</td>
+    <td class="sc-num">
+      {{ snapshot.record_count|default_if_none:"—" }}
+      {% if snapshot.skipped_count %}<div class="sc-error-text">{{ snapshot.skipped_count }} page{{ snapshot.skipped_count|pluralize }} skipped</div>{% endif %}
+    </td>
     {% else %}
     <td class="sc-muted">never fetched</td><td class="sc-num">—</td>
     {% endif %}

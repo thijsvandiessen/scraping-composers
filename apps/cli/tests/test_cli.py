@@ -885,16 +885,20 @@ def test_cmd_performer_names_writes_the_credited_names(
 # ---------------------------------------------------------------------------
 
 
-def test_cmd_fetch_then_load_round_trip(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+def test_cmd_fetch_then_load_round_trip(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
     from composer_scrapers import REGISTRY
 
     db_url = f"sqlite:///{tmp_path}/test.db"
     bucket_path = str(tmp_path / "bucket")
     fake = FakeSource(records=(person("Bach, Johann Sebastian"),), name="fake")
+    fake.skipped = ["page 7", "page 9"]
     monkeypatch.setitem(REGISTRY, "fake", fake)
 
     rc = cmd_fetch(_ns(source="fake", max_pages=None, bucket_path=bucket_path))
     assert rc == 0
+    assert "skipped 2 page(s) that kept failing, page 7 first" in capsys.readouterr().out
     ndjson_files = list((tmp_path / "bucket" / "fake").glob("*/records.ndjson"))
     assert len(ndjson_files) == 1  # raw snapshot on disk before anything touches the DB
     manifest = json.loads((ndjson_files[0].parent / "manifest.json").read_text())

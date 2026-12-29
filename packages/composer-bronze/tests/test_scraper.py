@@ -3,13 +3,14 @@ Scraper.fetch_to_bucket manifest lifecycle, and reading typed docs back."""
 
 import re
 from collections.abc import Iterator
+from contextlib import nullcontext
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from unittest.mock import MagicMock
 
 import composer_bronze.scraper
 import pytest
-from composer_bronze.bucket import LocalBucket, all_document_run_ids
+from composer_bronze.bucket import SKIPPED_KEPT, LocalBucket, all_document_run_ids
 from composer_bronze.compact import compact_source
 from composer_bronze.scraper import (
     Scraper,
@@ -85,6 +86,30 @@ def test_fetch_to_bucket_forwards_max_pages(tmp_path: Path) -> None:
         LocalBucket(tmp_path), max_pages=5
     )
     assert seen == [5]
+
+
+class PatchySource(FakeSource):
+    """A source that goes on without the pages it could not get."""
+
+    def fetch(self, max_pages: int | None = None) -> Iterator[EntityDocument | WorkMentionDocument]:
+        self.skipped = pages = list[str]()
+        for document in super().fetch(max_pages):
+            pages.append(f"page {len(pages)}")
+            yield document
+
+
+@pytest.mark.parametrize("fail_after", [None, 120])
+def test_the_manifest_names_the_pages_a_fetch_went_on_without(tmp_path: Path, fail_after: int | None) -> None:
+    bucket = LocalBucket(tmp_path)
+    records = tuple(person(f"p{n}") for n in range(150))
+    source = PatchySource(records=records, name="patchy", fail_after=fail_after)
+    with pytest.raises(RuntimeError) if fail_after else nullcontext():
+        Scraper(source).fetch_to_bucket(bucket, run_id="run-1")
+
+    manifest = bucket.read_manifest("patchy", "run-1")
+    assert manifest is not None and manifest.skipped is not None
+    assert manifest.skipped_count == (fail_after or 150)
+    assert manifest.skipped == tuple(f"page {n}" for n in range(SKIPPED_KEPT))
 
 
 def test_fetch_to_bucket_failure_writes_failed_manifest_and_reraises(tmp_path: Path) -> None:

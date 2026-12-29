@@ -176,6 +176,8 @@ def compact_source(bucket: Bucket, source: str, *, dry_run: bool = False) -> Com
         started_at=newest.started_at,
         compacted_from=inputs,
         compacted_at=datetime.now(UTC).isoformat(),
+        skipped_count=newest.skipped_count,
+        skipped=newest.skipped,
     )
     bucket.write_manifest(manifest)
     written = 0

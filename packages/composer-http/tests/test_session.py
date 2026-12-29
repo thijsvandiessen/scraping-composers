@@ -255,8 +255,11 @@ def test_try_get_text_answers_none_for_a_page_that_cannot_be_fetched(
 ) -> None:
     site = _Site({URL: httpx.Response(404)})
     session = mock_session(site, cache=cache)
-    assert session.try_get_text(URL, label="x", mirror=True) is None
+    assert session.skipped == []
+    assert session.try_get_text(URL, label="page 1", mirror=True) is None
     assert cache.get(URL) is None  # a failure is never mirrored
+    assert session.skipped == ["page 1"]
+    assert "; 1 skipped; " in session.summary()
 
 
 def test_get_text_raises_once_retries_are_spent(slept: list[float]) -> None:

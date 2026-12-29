@@ -77,6 +77,7 @@ def test_compacted_manifest_keeps_the_newest_fetch_times(tmp_path: Path) -> None
     _run(bucket, T2, [_entity("a", "a")])
     newest = bucket.read_manifest("rco", T2)
     assert newest is not None
+    bucket.write_manifest(newest.skipping(["concert x"]))
 
     result = compact_source(bucket, "rco")
 
@@ -88,6 +89,7 @@ def test_compacted_manifest_keeps_the_newest_fetch_times(tmp_path: Path) -> None
     assert (manifest.started_at, manifest.finished_at) == (newest.started_at, newest.finished_at)
     assert manifest.compacted_from == (T1, T2)
     assert manifest.compacted_at is not None
+    assert (manifest.skipped_count, manifest.skipped) == (1, ("concert x",))
     assert result.run_id.startswith("2026-08-01T10:00:00-compacted-")
 
 

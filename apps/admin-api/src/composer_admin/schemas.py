@@ -24,6 +24,7 @@ class SnapshotOut(BaseModel):
     record_count: int | None
     size_bytes: int
     error: str | None
+    skipped_count: int | None = None  # pages given up on; None before this was recorded
 
 
 class ScraperOut(BaseModel):

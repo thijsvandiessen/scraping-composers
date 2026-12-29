@@ -39,6 +39,7 @@ def snapshot_out(snapshot: Snapshot) -> SnapshotOut:
         record_count=m.record_count,
         size_bytes=snapshot.size_bytes,
         error=m.error,
+        skipped_count=m.skipped_count,
     )
 
 

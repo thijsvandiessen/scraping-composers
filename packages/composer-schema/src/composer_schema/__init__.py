@@ -12,7 +12,7 @@ from __future__ import annotations
 import json
 import re
 from abc import ABC, abstractmethod
-from collections.abc import Iterator
+from collections.abc import Iterator, Sequence
 from dataclasses import asdict, dataclass, field
 from datetime import UTC, datetime, timedelta
 from enum import StrEnum
@@ -257,6 +257,8 @@ class SourceAdapter(ABC):
     name: ClassVar[str]
     base_url: ClassVar[str]
     cadence: ClassVar[RefreshCadence] = RefreshCadence.YEARLY
+    #: What the latest ``fetch`` went on without: a label per page that failed.
+    skipped: Sequence[str] = ()
 
     @abstractmethod
     def fetch(self, max_pages: int | None = None) -> Iterator[EntityDocument | WorkMentionDocument]: ...

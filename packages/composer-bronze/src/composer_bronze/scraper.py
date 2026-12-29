@@ -8,7 +8,7 @@ knowing anything about the source's specific HTTP protocol or data format.
 from __future__ import annotations
 
 import uuid
-from collections.abc import Iterator, Sequence
+from collections.abc import Callable, Iterator, Sequence
 from datetime import UTC, datetime
 from typing import Any
 
@@ -44,6 +44,7 @@ def write_documents(
     source_name: str,
     docs: Iterator[EntityDocument | WorkMentionDocument],
     run_id: str | None = None,
+    skipped: Callable[[], Sequence[str]] = tuple,
 ) -> str:
     """Serialize *docs* into a bucket snapshot with a manifest, returning the run_id.
 
@@ -56,6 +57,8 @@ def write_documents(
     so far before propagating, so the run doesn't stay ``running`` and block the
     next fetch. Only a process killed outright (SIGKILL, a crash) leaves it
     ``running``; the admin API's ``abandon`` route is for that.
+
+    ``skipped`` is asked at the end for the pages *docs* went on without.
     """
     if run_id is None:
         run_id = new_snapshot_id()
@@ -73,9 +76,9 @@ def write_documents(
         bucket.write_records(source_name, run_id, counted())
     # BaseException, not Exception: an interrupted fetch must not stay ``running``.
     except BaseException as exc:
-        bucket.write_manifest(manifest.failed(_failure(exc), record_count=count))
+        bucket.write_manifest(manifest.skipping(skipped()).failed(_failure(exc), record_count=count))
         raise
-    bucket.write_manifest(manifest.completed(record_count=count))
+    bucket.write_manifest(manifest.skipping(skipped()).completed(record_count=count))
     return run_id
 
 
@@ -100,7 +103,13 @@ class Scraper:
         ``load`` CLI command; pass ``run_id`` explicitly to know it up
         front (e.g. to report it before a background fetch finishes).
         """
-        return write_documents(bucket, self.adapter.name, self.adapter.fetch(max_pages), run_id=run_id)
+        return write_documents(
+            bucket,
+            self.adapter.name,
+            self.adapter.fetch(max_pages),
+            run_id=run_id,
+            skipped=lambda: self.adapter.skipped,
+        )
 
 
 def iter_from_bucket(
