@@ -29,6 +29,7 @@ from __future__ import annotations
 import re
 from collections.abc import Iterable
 from dataclasses import dataclass
+from functools import lru_cache
 
 from composer_models.normalize import MAX_KEY_CHARS
 from composer_schema.catalogues import (
@@ -554,6 +555,11 @@ def _excerpt(text: str) -> str | None:
     return _EXCERPTS.get(first.group(1)) if first else None
 
 
+_per_title = lru_cache(maxsize=1 << 16)
+"""For what is asked of a title's words again for every candidate it is compared with."""
+
+
+@_per_title
 def excerpts(words: frozenset[str]) -> frozenset[str]:
     """The kinds of number ``title_words`` name, one spelling each."""
     return frozenset(_EXCERPTS[w] for w in words if w in _EXCERPTS)
@@ -562,12 +568,14 @@ def excerpts(words: frozenset[str]) -> frozenset[str]:
 _POSTHUMOUS = frozenset({"posth", "posthumous"})
 
 
+@_per_title
 def kinds(words: frozenset[str]) -> frozenset[str]:
     """:func:`excerpts` and the dances: what a piece with a name of its own is,
     "polka" in "Sägerlust, polka"."""
     return excerpts(words) | {_DANCES[w] for w in words if w in _DANCES}
 
 
+@_per_title
 def own_names(words: frozenset[str]) -> frozenset[str]:
     """:func:`name_words` without the numbers of an opera and the dances: what a
     title calls the work itself, "norma" in "Norma: Aria"."""
@@ -578,11 +586,13 @@ def own_names(words: frozenset[str]) -> frozenset[str]:
     )
 
 
+@_per_title
 def forms(words: frozenset[str]) -> frozenset[str]:
     """The forms ``title_words`` name, one spelling each ("ouverture" is "overture")."""
     return frozenset(_FORMS[w] for w in words if w in _FORMS)
 
 
+@_per_title
 def name_words(words: frozenset[str]) -> frozenset[str]:
     """``title_words`` without numbers and the words of a kind or scoring."""
     return frozenset(w for w in words if not w.isdigit() and w not in _KIND_WORDS and w not in _FORMS)
