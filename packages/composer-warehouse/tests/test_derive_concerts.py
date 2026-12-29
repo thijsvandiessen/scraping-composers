@@ -4,6 +4,7 @@ from composer_models import ComposerProgramme, Concert, ConcertParticipant, Conc
 from composer_models.normalize import event_uuid
 from composer_schema import SourceClaim
 from composer_warehouse.concerts import derive_concerts
+from composer_warehouse.concerts.payloads import concert_fields
 from composer_warehouse.testing import FakeSource, ensemble, ingest_source, perf_mention, person
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
@@ -531,6 +532,20 @@ def test_a_new_source_in_a_known_format_needs_no_reader(session: Session) -> Non
     concert = session.scalars(select(Concert)).one()
     assert (concert.external_key, concert.date, concert.venue) == ("7", "2024-05-01", "Hall")
     assert [(p.role, p.name) for p in concert.participants] == [("conductor", "Ann Lee")]
+
+
+def test_a_venue_is_tidied_and_a_blank_one_is_none() -> None:
+    def venue(raw: dict[str, object]) -> str | None:
+        fields = concert_fields({"date": "2024-05-01", **raw})
+        assert fields is not None
+        return fields.venue
+
+    assert venue({"concert_id": 7, "venue": "Small Festival Hall,"}) == "Small Festival Hall"
+    assert (
+        venue({"concert_id": 7, "venue": " ", "location": "Albert\u00a0Hall  Arena"}) == "Albert Hall Arena"
+    )
+    assert venue({"programID": 7, "venue": "Avery Fisher Hall", "location": ""}) == "Avery Fisher Hall"
+    assert venue({"_source": "llm", "concert_key": "c", "venue": ""}) is None
 
 
 def test_the_title_of_a_work_is_not_the_concerts_event_type(session: Session) -> None:
