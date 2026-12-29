@@ -324,6 +324,17 @@ def _another_excerpt(piece: WorkFeatures, other: WorkFeatures) -> bool:
 _SAME_NAME = 0.62
 
 
+#: Names spelt alike that are two places: Gluck wrote an Iphigénie for each.
+_TWO_PLACES = (frozenset({"aulide", "aulis"}), frozenset({"tauride", "tauris"}))
+
+
+def _same_name(a: str, b: str) -> bool:
+    aulis, tauris = _TWO_PLACES
+    if (a in aulis and b in tauris) or (a in tauris and b in aulis):
+        return False
+    return title_ratio(a, b) >= _SAME_NAME
+
+
 def _unlike_names(a: WorkFeatures, b: WorkFeatures) -> tuple[bool, bool]:
     """For two titles of the same number of an opera, or the same dance: whether
     no name of one resembles any of the other, and whether each has a name that
@@ -341,7 +352,7 @@ def _unlike_names(a: WorkFeatures, b: WorkFeatures) -> tuple[bool, bool]:
     ours, theirs = own_names(a.words), own_names(b.words)
     if not ours or not theirs:
         return False, False
-    alike = [(x, y) for x in ours for y in theirs if title_ratio(x, y) >= _SAME_NAME]
+    alike = [(x, y) for x in ours for y in theirs if _same_name(x, y)]
     return not alike, ours > {x for x, _ in alike} and theirs > {y for _, y in alike}
 
 

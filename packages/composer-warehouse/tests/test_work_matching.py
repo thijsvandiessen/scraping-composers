@@ -276,9 +276,10 @@ def test_a_number_of_a_work_matches_its_other_wording(title: str, work: str) -> 
     assert resolve(extract_features(title), [candidate]).work_id == candidate.work_id
 
 
-def test_two_operas_that_share_a_name_go_to_review() -> None:
+@pytest.mark.parametrize("title", ["Iphigenie in Aulis: Overture", "Iphigénie en Aulide: Overture"])
+def test_two_operas_that_share_a_name_go_to_review(title: str) -> None:
     candidate = _candidate("Iphigénie en Tauride: Overture")
-    result = resolve(extract_features("Iphigenie in Aulis: Overture"), [candidate])
+    result = resolve(extract_features(title), [candidate])
     assert (result.status, result.candidate_work_id) == ("needs_review", candidate.work_id)
 
 
