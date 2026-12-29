@@ -251,6 +251,7 @@ def test_best_match_compares_few_titles_against_a_large_catalogue(monkeypatch: p
         ("Lodoïska: Overture", "Overture in G major"),
         ("Overture Jessonda", "Overture Alruna"),
         ("Moses: Overture", "Overture: Jocko"),
+        ("Il signor Bruschino: Overture", "L'inganno felice: Overture"),
         ("Sägerlust, polka", "Neujahrs polka"),
     ],
 )
@@ -279,3 +280,10 @@ def test_two_operas_that_share_a_name_go_to_review() -> None:
     candidate = _candidate("Iphigénie en Tauride: Overture")
     result = resolve(extract_features("Iphigenie in Aulis: Overture"), [candidate])
     assert (result.status, result.candidate_work_id) == ("needs_review", candidate.work_id)
+
+
+def test_posthumous_is_no_name_of_a_dance() -> None:
+    result = resolve(
+        extract_features("Waltz, Op.posth"), [_candidate("Waltz, G-flat major, Op. 70, No. 1 (orch)")]
+    )
+    assert result.status == "needs_review"

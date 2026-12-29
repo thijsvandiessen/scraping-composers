@@ -319,8 +319,9 @@ def _another_excerpt(piece: WorkFeatures, other: WorkFeatures) -> bool:
 
 
 #: Two words at least this alike may be one name in two languages or spellings
-#: ("Hebriden" / "Hebrides").
-_SAME_NAME = 0.6
+#: ("Hebriden" / "Hebrides", "Guillaume" / "William"), and less alike two names
+#: ("signor" / "inganno").
+_SAME_NAME = 0.62
 
 
 def _unlike_names(a: WorkFeatures, b: WorkFeatures) -> tuple[bool, bool]:

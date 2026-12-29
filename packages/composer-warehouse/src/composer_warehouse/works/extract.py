@@ -555,6 +555,9 @@ def excerpts(words: frozenset[str]) -> frozenset[str]:
     return frozenset(_EXCERPTS[w] for w in words if w in _EXCERPTS)
 
 
+_POSTHUMOUS = frozenset({"posth", "posthumous"})
+
+
 def kinds(words: frozenset[str]) -> frozenset[str]:
     """:func:`excerpts` and the dances: what a piece with a name of its own is,
     "polka" in "Sägerlust, polka"."""
@@ -564,7 +567,11 @@ def kinds(words: frozenset[str]) -> frozenset[str]:
 def own_names(words: frozenset[str]) -> frozenset[str]:
     """:func:`name_words` without the numbers of an opera and the dances: what a
     title calls the work itself, "norma" in "Norma: Aria"."""
-    return frozenset(w for w in name_words(words) if w not in _EXCERPTS and w not in _DANCES and len(w) > 2)
+    return frozenset(
+        w
+        for w in name_words(words)
+        if w not in _EXCERPTS and w not in _DANCES and w not in _POSTHUMOUS and len(w) > 2
+    )
 
 
 def forms(words: frozenset[str]) -> frozenset[str]:
