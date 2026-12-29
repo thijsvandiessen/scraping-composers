@@ -191,6 +191,47 @@ def test_refresh_derived_folds_before_it_links(session: Session) -> None:
     assert link.target_work_id == work_of(session, "Symphony no. 40 in G minor K. 550").id
 
 
+def test_two_wordings_of_one_title_are_folded_as_a_mention_would_be(session: Session) -> None:
+    ingest(session, "a", mention("[Schelomo]", "Bloch, Ernest", "a1"))
+    ingest(session, "b", mention("SCHELOMO", "Bloch", "b1"), mention("Baal Shem", "Bloch", "b2"))
+    link_person(session, "Bloch", "Bloch, Ernest")
+
+    assert merge_works(session).within_composer == 1
+    assert work_of(session, "SCHELOMO").id == work_of(session, "[Schelomo]").id
+    assert works(session) == 2
+
+
+def test_a_title_two_of_the_duplicates_works_have_is_not_folded(session: Session) -> None:
+    ingest(session, "a", mention("Theme and Variations", "Glazunov, Alexander", "a1"))
+    ingest(
+        session,
+        "b",
+        mention("Theme and Variations, Op. 72", "Glazunov", "b1"),
+        mention("Theme and Variations, Op. 97", "Glazunov", "b2"),
+    )
+    link_person(session, "Glazunov", "Glazunov, Alexander")
+
+    assert merge_works(session).merged == 0
+
+
+def test_the_target_takes_the_opus_of_the_work_folded_into_it(session: Session) -> None:
+    ingest(session, "a", mention("[Swan Lake Suite]", "Tchaikovsky, Pyotr", "a1"))
+    ingest(
+        session,
+        "b",
+        mention("Swan Lake Suite, Op. 20a", "Tchaikovsky", "b1"),
+        mention("Iolanta", "Tchaikovsky", "b2"),
+    )
+    ingest(session, "c", mention("Swan Lake Suite, Op. 99", "Tschaikowsky", "c1"))
+    link_person(session, "Tchaikovsky", "Tchaikovsky, Pyotr")
+    link_person(session, "Tschaikowsky", "Tchaikovsky, Pyotr")
+
+    assert merge_works(session).within_composer == 1  # the other opus is another work
+    assert work_of(session, "[Swan Lake Suite]").opus_number == "20a"
+    assert work_of(session, "Swan Lake Suite, Op. 99").opus_number == "99"
+    assert merge_works(session).merged == 0
+
+
 def test_a_target_folded_in_a_later_round_takes_its_folded_works_along(session: Session) -> None:
     ingest(
         session,
