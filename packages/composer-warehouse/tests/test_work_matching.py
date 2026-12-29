@@ -288,3 +288,9 @@ def test_posthumous_is_no_name_of_a_dance() -> None:
         extract_features("Waltz, Op.posth"), [_candidate("Waltz, G-flat major, Op. 70, No. 1 (orch)")]
     )
     assert result.status == "needs_review"
+
+
+@pytest.mark.parametrize("work", ["Coriolan", "Die schöne Melusine", "Meeresstille und glückliche Fahrt"])
+def test_a_work_that_is_an_overture_itself_may_be_that_overture(work: str) -> None:
+    result = resolve(extract_features(f"{work}: Overture"), [_candidate(work)])
+    assert result.status == "needs_review"

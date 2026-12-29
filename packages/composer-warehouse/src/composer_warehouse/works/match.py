@@ -15,6 +15,7 @@ so they can be tuned and re-applied via ``rematch``.
 
 from __future__ import annotations
 
+import re
 import uuid
 from collections import Counter
 from collections.abc import Iterable
@@ -210,7 +211,9 @@ def _opus_score(a: WorkFeatures, b: WorkFeatures) -> tuple[float, str] | None:
     # form, and an overture before the opera it is from
     if name_words(a.words) & name_words(b.words):
         return (0.93 if _one_extract(a, b) else 0.94), "opus"
-    return (0.93 if forms(a.words) & forms(b.words) else 0.92), "opus"
+    if forms(a.words) & forms(b.words):
+        return 0.93, "opus"
+    return 0.92, "opus"
 
 
 #: Works that are a suite themselves, so that "Karelia" and "Karelia Suite" are
@@ -222,16 +225,24 @@ _OWN_SUITES = frozenset(
         "planets", "planeten", "planetes", "karelia", "scheherazade", "dolly", "children corner",
         "lieutenant kije", "leutnant kije", "masques bergamasques", "pelleas melisande",
         "tombeau couperin", "carnival animals", "carnaval animaux", "karneval tiere", "caucasian sketches",
-        "scenes pittoresques", "scenes alsaciennes", "jeux enfants",
+        "scenes pittoresques", "scenes alsaciennes", "jeux enfants", "holberg time", "holbergs time",
+        "holbergs zeit", "holbergs tid", "shylock", "kyllikki", "king christian", "kung kristian",
+        "belshazzar feast", "rakastava", "lemminkainen", "summer day", "beni mora",
     )
 )  # fmt: skip
 #: "Scheherazade, symphonic suite": the kind of work it is, not an extract.
 _SYMPHONIC = frozenset({"symphonic", "symphonique", "symphonische", "sinfonische"})
 
 
+#: "Valse triste aus der Suite Kuolema": a piece from a suite, not a suite.
+_FROM_A_SUITE = re.compile(r"^(?:(?!suite).)*\w\s+(?:aus|from)\b.*\bsuite")
+
+
 def _names_a_suite(features: WorkFeatures) -> bool:
-    """Whether a title says suite, German compounds ("Konzertsuite") included."""
-    return any(word.endswith(("suite", "suiten", "suites")) for word in features.words)
+    """Whether a title is of a suite, German compounds ("Konzertsuite") included."""
+    return not _FROM_A_SUITE.match(features.normalized_title) and any(
+        word.endswith(("suite", "suiten", "suites")) for word in features.words
+    )
 
 
 def _suite_conflict(a: WorkFeatures, b: WorkFeatures) -> tuple[float, str] | None:
@@ -250,12 +261,22 @@ def _suite_conflict(a: WorkFeatures, b: WorkFeatures) -> tuple[float, str] | Non
     return 0.15, "suite_conflict"
 
 
+def _piece_conflict(a: WorkFeatures, b: WorkFeatures) -> tuple[float, str] | None:
+    """One piece of a work is not that work: "[Lady Macbeth of Mtsensk]:
+    Interlude" / "Lady Macbeth of Mtsensk". Not for an overture, since
+    "[Coriolan]: Overture" is "Coriolan"."""
+    for piece, whole in ((a, b), (b, a)):
+        if piece.piece_of and piece.piece_of == whole.words and "overture" not in forms(piece.words):
+            return 0.15, "piece_conflict"
+    return None
+
+
 def _identifier_score(a: WorkFeatures, b: WorkFeatures) -> tuple[float, str] | None:
-    """The score decided by hard identifiers, or by one title naming a suite
-    from the other's work; None when neither settles it."""
+    """The score decided by hard identifiers, or by one title naming a suite or
+    a piece from the other's work; None when nothing settles it."""
     if a.derivation is not None or b.derivation is not None:
         return _derivation_score(a, b)
-    return _strong_id_score(a, b) or _suite_conflict(a, b) or _opus_score(a, b)
+    return _strong_id_score(a, b) or _suite_conflict(a, b) or _opus_score(a, b) or _piece_conflict(a, b)
 
 
 def _conflict_factor(a: WorkFeatures, b: WorkFeatures) -> float:
@@ -304,17 +325,33 @@ def _conflict_factor(a: WorkFeatures, b: WorkFeatures) -> float:
     return factor
 
 
+#: Works that are an overture themselves, not the overture to an opera or a play's
+#: music, so that "Coriolan" may be "[Coriolan]: Overture". Their ``name_words``.
+_OWN_OVERTURES = frozenset(
+    frozenset(name.split())
+    for name in (
+        "coriolan", "coriolanus", "weihe hauses", "consecration house", "namensfeier", "hebrides", "hebriden",
+        "fingal cave", "fingals hohle", "ruy blas", "schone melusine", "fair melusine", "meeresstille",
+        "calm sea", "waverley", "waverly", "king lear", "roi lear", "rob roy", "corsaire", "francs juges",
+        "carnaval romain", "roman carnival", "cockaigne", "froissart", "husitska",
+    )
+)  # fmt: skip
+
+
 def _another_excerpt(piece: WorkFeatures, other: WorkFeatures) -> bool:
     """Whether ``piece`` is a number of a larger work and ``other`` is not that
     number: the opera itself ("Norma: Aria" / "NORMA"), another number of it
     ("Norma: Duet") or a title that names no opera ("Lodoïska: Overture" /
-    "Overture in G major"). "Coriolan: Overture" is "Coriolan Overture"."""
+    "Overture in G major"). "Coriolan: Overture" is "Coriolan Overture", and may
+    be "Coriolan"."""
     if piece.excerpt is None:
         return False
     if not own_names(other.words):
         return True
     if other.excerpt is not None:
         return other.excerpt != piece.excerpt
+    if piece.excerpt == "overture" and any(own <= name_words(other.words) for own in _OWN_OVERTURES):
+        return False
     return piece.excerpt not in excerpts(other.words)
 
 

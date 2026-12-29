@@ -322,12 +322,32 @@ def test_a_suite_is_not_the_work_it_is_drawn_from(whole: str, suite: str) -> Non
         ("The Planets, op. 32", "The Planets, suite for large orchestra, op. 32"),
         ("Pelléas et Mélisande, op. 80", "PELLÉAS ET MÉLISANDE, SUITE, OP.80"),
         ("Antar, op. 9", "Antar, suite symphonique, op. 9"),
+        (
+            "From Holbergs Time for String Orchestra op. 40",
+            "From Holberg's Time, Suite in the old style op. 40",
+        ),
+        ("Shylock op. 57", "Shylock, suite, Op.57"),
+        ("Kung Kristian II, op.27", "King Christian II (suite), Op.27"),
+        # a piece from a suite is no suite
+        ("[Valse triste], op. 44", "Valse triste aus der Suite Kuolema, op. 44"),
         # no name in common: a translation, as for any other title of one opus
         ("Aus Holbergs Zeit, op. 40", "Holberg Suite, op. 40"),
     ],
 )
 def test_a_work_that_is_a_suite_matches_with_and_without_the_word(a: str, b: str) -> None:
     assert _decision(a, b) == _decision(b, a) == "auto_matched"
+
+
+def test_a_piece_of_a_work_is_not_that_work() -> None:
+    piece = "[The Love for Three Oranges]: March"
+    whole = "The Love for Three Oranges"
+    assert score(extract_features(piece), extract_features(whole)) == (0.15, "piece_conflict")
+    assert score(extract_features(whole), extract_features(piece)) == (0.15, "piece_conflict")
+    # the whole gets a work of its own, which its other wordings then find
+    works = _candidates(piece, whole)
+    for title in ("Opera `The Love for Three Oranges` (1919)", "The Love For Three Oranges. Op.33"):
+        assert resolve(extract_features(title), works).work_id == works[1].work_id
+    assert _decision("[Coriolan]: Overture", "Coriolan") == "needs_review"
 
 
 def test_a_shared_identifier_outweighs_the_word_suite() -> None:

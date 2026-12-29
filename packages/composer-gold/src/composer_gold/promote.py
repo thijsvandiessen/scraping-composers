@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import logging
 from contextlib import AbstractContextManager, nullcontext
-from dataclasses import dataclass, field
+from dataclasses import asdict, dataclass, field
 
 from composer_build import BuildTarget, Phases, run_build, schema_read_lock
 from composer_models import Base, refresh_composer_programmes
@@ -33,12 +33,15 @@ from ._copy import (
 from ._programmed import add_programmed_works
 from ._rule1_config import Rule1Config
 from ._selection import GoldBuild
+from .quality import GoldQuality, measure
 
 log = logging.getLogger(__name__)
 
 
 @dataclass(frozen=True)
-class PromoteStats:
+class PromoteStats(GoldQuality):
+    """What a promote did, after the quality of the gold it built."""
+
     persons_kept: int = 0
     persons_dropped: int = 0
     persons_kept_by_appearances: int = 0
@@ -126,8 +129,9 @@ def _silver_read_lock(silver: Session) -> AbstractContextManager[None]:
     return schema_read_lock(url, pinned_schema(silver))
 
 
-def _stats(build: GoldBuild) -> PromoteStats:
+def _stats(build: GoldBuild, quality: GoldQuality) -> PromoteStats:
     return PromoteStats(
+        **asdict(quality),
         persons_kept=len(build.kept_roots),
         persons_dropped=len(build.all_persons) - len(build.kept_members),
         persons_kept_by_appearances=len(build.appearance_roots),
@@ -195,9 +199,12 @@ def _build(silver: Session, engine: Engine, config: PromoteConfig, phases: Phase
         with phases.phase("analyze"):
             _analyze(engine)
 
+    with phases.phase("quality"), engine.connect() as gold:
+        quality = measure(gold)
+
     # The engine belongs to the build target, which disposes it as part of the
     # swap; closing it here would pull the file handle out from under it.
-    return _stats(build)
+    return _stats(build, quality)
 
 
 def _analyze(engine: Engine) -> None:
