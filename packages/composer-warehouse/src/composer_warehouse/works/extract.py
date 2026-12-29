@@ -224,6 +224,7 @@ _SAME_WORDS: dict[str, str] = {
     **dict.fromkeys(("quartett", "quatuor"), "quartet"),
     "quintett": "quintet",
     "leonora": "leonore",
+    **dict.fromkeys(("orchestersuite", "konzertsuite", "ballettsuite"), "suite"),
 }
 # The words of a work's kind and scoring. A title of nothing else ("String
 # Quartet in D", "Impromptu for piano") names no one work of its composer.
