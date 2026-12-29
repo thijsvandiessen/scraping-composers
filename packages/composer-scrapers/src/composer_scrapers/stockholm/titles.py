@@ -5,27 +5,9 @@ from __future__ import annotations
 
 import re
 
+from .._operas import OPERA_NAMES
 from .._titles import Rewrites, rewrite
 
-#: Operas on these programmes under a Swedish name another title doesn't lead to,
-#: in the spellings the database uses.
-_OPERAS = {
-    r"barberaren i sevill?i?a": "Il barbiere di Siviglia",
-    r"cornevilles klockor": "Les cloches de Corneville",
-    r"den hvita frun": "La dame blanche",
-    r"den stumma(?: från portici| från pontici)?": "La muette de Portici",
-    r"figaros bröllop": "Le nozze di Figaro",
-    r"friskytten": "Der Freischütz",
-    r"hugu?enotterna": "Les Huguenots",
-    r"judinnan": "La Juive",
-    r"läderlappen": "Die Fledermaus",
-    r"muntra fruarna i win?d?sor": "Die lustigen Weiber von Windsor",
-    r"mästersångar(?:en|ne|na)": "Die Meistersinger von Nürnberg",
-    r"regementets dotter": "La fille du régiment",
-    r"trollflöjten": "Die Zauberflöte",
-    r"vattendragaren": "Les deux journées",
-    r"wilhelm tell": "Guillaume Tell",
-}
 _FORMS = {
     r"stråk[kq][uv]artett?": "String Quartet",
     r"pianok[uv]intett?": "Piano Quintet",
@@ -56,6 +38,9 @@ _FORMS = {
     r"recitativ": "Recitative",
     r"suit": "Suite",
     r"fantasi": "Fantasia",
+    r"vals": "Waltz",
+    r"ballett?": "Ballet Music",
+    r"galopp": "Galop",
 }
 #: Only when they are the whole title: "Kärlekens sång" is a name.
 _WHOLE_TITLES = {
@@ -89,7 +74,13 @@ _REWRITES: Rewrites = (
     # "Aria ur op. Norma" as "Norma: Aria". "Aria (from Norma)" would lose the name
     # again: the matcher sets such a parenthesis aside, and Bellini's arias merge.
     (_re(rf"^(?!{_ON_THEMES})([^:]+?)\W+ur\s*(?:op(?:eran|\.)?\s|oratoriet\s)?\s*(.+?){_END}"), r"\2: \1"),
-    *((_re(rf"\b{swedish}\b"), own) for swedish, own in _OPERAS.items()),
+    # what the piece is, before its name: "orat. Messias: Aria"
+    (_re(r"^(?:op(?:eran|eretten)?|orat(?:oriet)?|balletten|skådespelet)\b\.?\s*(?=[^\W\d])"), ""),
+    *OPERA_NAMES,
+    (_re(r"^serenade?, vals$"), "La sérénade, Valse espagnole"),  # Métra's
+    # "Vårt land, kör" is the song "Vårt land", whoever sang it
+    (_re(r"(?<=\w{4}),\s*(?:(?:solo|duett?) och )?(?:solo)?(?:sång|kör(?:sång)?)$"), ""),
+    (_re(r"\[piano\]"), "for piano"),
     *((_re(rf"\b(?:{swedish})\b"), english) for swedish, english in _FORMS.items()),
     *((_re(rf"^\s*(?:{swedish})\s*$"), english) for swedish, english in _WHOLE_TITLES.items()),
     (_re(r"\bför\b"), "for"),

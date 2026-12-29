@@ -90,6 +90,9 @@ class WorkFeatures:
     other_opus: str | None = None
     # ``words`` with the forms in the title's own language.
     words_as_written: frozenset[str] = frozenset()
+    # The kind of number a title names of a larger work after a colon: "aria" in
+    # "Norma: Aria", "overture" in "[Candide]: Overture".
+    excerpt: str | None = None
 
 
 # A part names its parent in a parenthesis: "(from ...)", "(aus ...)". Dvořák's
@@ -204,6 +207,7 @@ _STOPWORDS = frozenset(
         "de", "la", "le", "les", "l", "d", "du", "des", "et",
         "der", "die", "das", "den", "dem", "und", "fur", "aus", "von", "zu", "zum", "zur", "im",
         "il", "lo", "gli", "e", "di", "del", "della", "per", "en", "y", "el", "los", "las",
+        "het", "een", "van", "voor", "met", "uit", "och", "av", "ur",
         "op", "no", "nr",
     }
 )  # fmt: skip
@@ -510,6 +514,59 @@ _FORMS: dict[str, str] = {
 }  # fmt: skip
 
 
+#: Word to kind: the numbers of an opera or oratorio.
+_EXCERPTS: dict[str, str] = {
+    **dict.fromkeys(("aria", "arie", "air"), "aria"),
+    **dict.fromkeys(("cavatina", "cavatine"), "cavatina"),
+    **dict.fromkeys(("duet", "duo", "duett", "duetto", "duettino"), "duet"),
+    **dict.fromkeys(("trio", "terzett", "terzetto"), "trio"),
+    **dict.fromkeys(("quartet", "quartett", "quatuor"), "quartet"),
+    **dict.fromkeys(("quintet", "quintett"), "quintet"),
+    **dict.fromkeys(("sextet", "sextett", "sextuor"), "sextet"),
+    **dict.fromkeys(("chorus", "choeur", "chor", "koor"), "chorus"),
+    **dict.fromkeys(("overture", "ouverture"), "overture"),
+    **dict.fromkeys(("finale", "final"), "finale"),
+    "potpourri": "potpourri",
+}
+
+#: Word to kind: the dances and marches a title names after its own name.
+_DANCES: dict[str, str] = {
+    **dict.fromkeys(("waltz", "waltzes", "walzer", "valse", "vals"), "waltz"),
+    **dict.fromkeys(("galop", "galopp"), "galop"),
+    **dict.fromkeys(("march", "marsch"), "march"),
+    "polka": "polka",
+    "mazurka": "mazurka",
+    "quadrille": "quadrille",
+}
+
+
+def _excerpt(text: str) -> str | None:
+    """The kind of number ``text`` names after a colon, when what stands before
+    it is a name ("Overture: Egmont" is not a piece of an overture)."""
+    parent, colon, piece = text.partition(":")
+    if not colon or not name_words(title_words(normalize_title(parent))):
+        return None
+    first = re.match(r"\W*([a-z]+)", piece)
+    return _EXCERPTS.get(first.group(1)) if first else None
+
+
+def excerpts(words: frozenset[str]) -> frozenset[str]:
+    """The kinds of number ``title_words`` name, one spelling each."""
+    return frozenset(_EXCERPTS[w] for w in words if w in _EXCERPTS)
+
+
+def kinds(words: frozenset[str]) -> frozenset[str]:
+    """:func:`excerpts` and the dances: what a piece with a name of its own is,
+    "polka" in "Sägerlust, polka"."""
+    return excerpts(words) | {_DANCES[w] for w in words if w in _DANCES}
+
+
+def own_names(words: frozenset[str]) -> frozenset[str]:
+    """:func:`name_words` without the numbers of an opera and the dances: what a
+    title calls the work itself, "norma" in "Norma: Aria"."""
+    return frozenset(w for w in name_words(words) if w not in _EXCERPTS and w not in _DANCES and len(w) > 2)
+
+
 def forms(words: frozenset[str]) -> frozenset[str]:
     """The forms ``title_words`` name, one spelling each ("ouverture" is "overture")."""
     return frozenset(_FORMS[w] for w in words if w in _FORMS)
@@ -603,4 +660,5 @@ def extract_features(
         opus_letter=opus_letter,
         number_in_opus=number_in_opus,
         other_opus=other_opus,
+        excerpt=_excerpt(text),
     )

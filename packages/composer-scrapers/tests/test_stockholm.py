@@ -32,7 +32,10 @@ def records() -> dict[str, SourceRecord]:
         ("Violinkonsert n:o 2", "Violin Concerto No. 2"),
         ("Konsert för piano", "Concerto for piano"),
         ("Ouvertyr till op. Friskytten", "Der Freischütz: Overture"),
-        ("Ouvertyren till Hebriderna (konsertouvertyr)", "Hebriderna: Overture (Concert Overture)"),
+        (
+            "Ouvertyren till Hebriderna (konsertouvertyr)",
+            "The Hebrides (Fingal's Cave): Overture (Concert Overture)",
+        ),
         ("Egmontouvertyren", "Egmont: Overture"),
         ("Aria ur op. Figaros bröllop", "Le nozze di Figaro: Aria"),
         ("Bajaderdans urop. Philemon och Baucis", "Philemon och Baucis: Bajaderdans"),
@@ -46,6 +49,13 @@ def records() -> dict[str, SourceRecord]:
         ("Kärlekens sång", "Kärlekens sång"),
         ("Pianostycke", "Piece"),
         (" ", None),
+        ("Wiener Blut, vals", "Wiener Blut, Waltz"),
+        ("Serenade, vals", "La sérénade, Valse espagnole"),
+        ("Vårt land, kör", "Vårt land"),
+        ("Davids 28e psalm, solo och kör", "Davids 28e psalm"),
+        ("Mazurka [piano]", "Mazurka for piano"),
+        ("Aria ur orat. Skapelsen", "Die Schöpfung: Aria"),
+        ("Ouvertyr till op. Iphigenie i Auliden", "Iphigenie in Aulis: Overture"),
     ],
 )
 def test_a_title_in_the_matchers_words(printed: str, expected: str | None) -> None:

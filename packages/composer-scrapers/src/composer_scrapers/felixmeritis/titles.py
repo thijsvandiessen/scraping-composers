@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import re
 
+from .._operas import OPERA_NAMES
 from .._titles import Rewrites, rewrite
 
 _INSTRUMENTS = {
@@ -33,18 +34,28 @@ _END = r"(?=\s*(?:,|\(|\[|:|\bvoor\b|\bmet\b|\bgearrangeerd\b|$))"
 
 _UNKNOWN = re.compile(r"\[(?:\.\.\.|\?)\]|\b(?:boven)?genoemde?\b", re.IGNORECASE)
 
+_PLAY = r"(?:treur|blij|too?neel)spel"
+#: What follows "Overture" without being what it is the overture to.
+_NO_NAME = (
+    rf"for\b(?! {_PLAY})|(?:in|op|no|sur|over|en|et|by|van|te|der cantate|opgedragen|gecomponeerd)\b"
+    r"|[a-h][ies]*-(?:dur|moll)"
+)
+_ORDINALS = {"eerste": 1, "tweede": 2, "derde": 3, "vierde": 4, "vijfde": 5, "zesde": 6, "zevende": 7}
+
 
 def _re(pattern: str) -> re.Pattern[str]:
     return re.compile(pattern, re.IGNORECASE)
 
 
 _REWRITES: Rewrites = (
-    (_re(r"\([^()]*\buitvoering\)|\(manuscript\)"), " "),
+    (_re(r"\([^()]*\buitvoering\)|\(manuscript\)|\(?\bop verzoek\b\)?:?"), " "),
     (_re(r"''|[\"“”]"), " "),
     (_re(r"[\[\]]"), ""),  # letters and words the editors supplied
     (_re(r"\bop(?:era|us)?\b[.:]?\s*(\d+)"), r"Op. \1"),
     (_re(r"\bno?\b[.:]?\s*(\d+)"), r"No. \1"),
     (_re(rf"\b(\d+)(?:ste|de|e)\s+({_FORMS})\b"), r"\2 No. \1"),
+    *((_re(rf"\b{word}\s+({_FORMS})\b"), rf"\1 No. {n}") for word, n in _ORDINALS.items()),
+    (_re(r"\buit (?=[a-h](?:is|es|s)?\b(?!'))"), "in "),
     (_re(r"\b([a-h](?:is|es|s)?)[- ](dur|mol)l?\b"), r"\1-\2"),
     (_re(r"-mol\b"), "-moll"),
     # "Aria uit de Opera Norma" as "Norma: Aria". "Aria (from Norma)" would lose the
@@ -54,7 +65,11 @@ _REWRITES: Rewrites = (
     *((_re(rf"\b(?:{dutch})\b"), name) for name, dutch in _INSTRUMENTS.items()),
     (_re(r"\bvoor (?:de |het |een )?"), "for "),
     (_re(rf"\b(concert|romance|fantaisie|fuga|sonate|solo) ({'|'.join(_INSTRUMENTS)})\b"), r"\1 for \2"),
+    # "Overture Euryanthe", "Overture for Treurspel Athalia" as "Euryanthe: Overture"
+    (_re(rf"^ouverture\W+(?!{_NO_NAME})(?:for {_PLAY} )?([^\W\d][^,()\[:]{{2,}})\)?"), r"\1: Overture"),
+    *OPERA_NAMES,
     (_re(r"\bouverture\b"), "Overture"),
+    (_re(r"\b(?:duo|duett?|duettino)\b"), "Duet"),
     (_re(r"\b(?:sinfonie|symphonie|sinfonia)\b"), "Symphony"),
     # a "Concert-Ouverture" or a "Caprice de Concert" is no concerto
     (_re(r"(?<!de )\bconcert\b(?=\s*(?:$|[,(]|(?:for|in|no|op|[a-h][ies]*-(?:dur|moll))\b))"), "Concerto"),
@@ -63,6 +78,8 @@ _REWRITES: Rewrites = (
     (_re(r"\bvariati[eë]n\b"), "Variations"),
     (_re(r"\brecitatief\b"), "Recitative"),
     (_re(r"\bliederen\b"), "Songs"),
+    (_re(r"\bfanta(?:i?sie|isie)\b"), "Fantasia"),
+    (_re(r"\bkoor\b"), "Chorus"),
     (_re(r"\bfuga\b"), "Fugue"),
 )  # fmt: skip
 

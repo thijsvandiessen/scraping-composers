@@ -24,20 +24,21 @@ To compare again after a new version (`apt-get install mdbtools`): `mdb-export s
 
 ## What is kept
 
-The file has 2,583 events, 1,224 of them with works, and 9,871 performances of a work. 7,195 are kept, at 1,050 concerts.
+The file has 2,583 events, 1,224 of them with works, and 9,871 performances of a work. 7,192 are kept, at 1,050 concerts.
 Left out are:
 
 - **1,741 without an identified composer**: none given, a surname and nothing else (`Strauss`), or initials and
   asterisks.
-- **474 whose title does not say which work it was**: `Sång` (205 times), `Pianostycke`, `Ouvertyr`.
+- **477 whose title does not say which work it was**: `Sång` (205 times), `Pianostycke`, `Ouvertyr`.
 - **461 at something other than a concert** (`NOT_CONCERTS`): balls, dances, lectures and dinners.
 
 ## Works
 
 The titles are mostly Swedish. As with [felixmeritis](felixmeritis.md), `titles.py` puts the form, number, key and opus
 into English, and a number from an opera behind the opera's name: `Aria ur op. Figaros bröllop` is
-`Le nozze di Figaro: Aria`. Fifteen operas played often under a Swedish name get their own (`Friskytten`, `Vattendragaren`).
-The rest keep theirs, so `Skapelsen` is not yet Haydn's `Die Schöpfung`. The original stays in `raw["printed_title"]`.
+`Le nozze di Figaro: Aria`. Operas and oratorios played often under a Swedish name get their own (`Friskytten`,
+`Skapelsen`), from the list in `_operas.py`; the rest keep theirs, so `Kronjuvelerna` is not yet Auber's `Les diamants de la
+couronne`. A song's `, sång` or `, kör` is left off. The original stays in `raw["printed_title"]`.
 
 ## People
 

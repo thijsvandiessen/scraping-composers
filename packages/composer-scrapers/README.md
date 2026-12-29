@@ -274,7 +274,8 @@ Most sources are tested in three layers, one file each:
 | `wikidata_catalogue` | `test_wikidata_catalogue.py` covers all three, including a P528 statement with no value | | |
 | `wikidata_instrumentation` | `test_wikidata_instrumentation.py` covers all three: a symphony's parts with counts only included, a concerto's soloist and orchestra, a soloist role, a short list of forces, an ensemble and its members, combination categories, the three parts-list signals, unknown labels kept, quantities, collaborations, unnameable works | | |
 
-`test_titles.py` covers the title helpers `felixmeritis` and `stockholm` share.
+`test_titles.py` covers the title helpers `felixmeritis` and `stockholm` share, and
+`test_operas.py` the opera names they both put into one form.
 `test_base.py` covers what every source shares: the session carries the
 adapter's manners (including its pacing floor), the mirror's lifetime follows the cadence and its place
 the options, no session opens without a contact email, `configured` leaves the registry alone, every

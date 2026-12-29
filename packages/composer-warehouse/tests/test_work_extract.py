@@ -232,3 +232,20 @@ def test_a_key_after_a_comma() -> None:
     assert extract_features("SYMPHONY NO. 7, E MAJOR").musical_key == "e major"
     assert extract_features("SYMPHONY NO. 3, E FLAT MAJOR, OP.55").musical_key == "e flat major"
     assert extract_features("Elegy, a minor masterpiece").musical_key is None
+
+
+@pytest.mark.parametrize(
+    ("title", "excerpt"),
+    [
+        ("Norma: Aria", "aria"),
+        ("Norma: Cavatine", "cavatina"),
+        ("Jessonda: Duo, met Koor", "duet"),
+        ("[Candide]: Overture", "overture"),
+        ("Overture: Egmont", None),  # nothing named before the colon
+        ("Symphony No. 5: Finale", None),
+        ("Peter and the Wolf: A Symphonic Tale", None),
+        ("Norma", None),
+    ],
+)
+def test_the_number_of_a_larger_work_a_title_names(title: str, excerpt: str | None) -> None:
+    assert extract_features(title).excerpt == excerpt
