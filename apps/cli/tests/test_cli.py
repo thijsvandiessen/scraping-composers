@@ -1499,13 +1499,8 @@ def test_main_routes_load_and_its_old_name(
 def _fetch_twice(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> str:
     """Fetch a fake source twice into a bucket, the second time with a new
     version of one record and without the other; returns the bucket path."""
-    import composer_bronze.scraper
     from composer_scrapers import REGISTRY
 
-    # Pinned: snapshot ids have one-second resolution, and two fetches within
-    # one second would otherwise sort by their random suffix.
-    run_ids = iter(["2026-07-01T10:00:00-aaaaaaaa", "2026-08-01T10:00:00-bbbbbbbb"])
-    monkeypatch.setattr(composer_bronze.scraper, "new_snapshot_id", lambda: next(run_ids))
     bucket_path = str(tmp_path / "bucket")
     for records in (
         (person("Bach, Johann Sebastian", external_id="p1"), person("Purcell, Henry", external_id="p2")),

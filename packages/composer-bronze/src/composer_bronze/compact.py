@@ -51,7 +51,7 @@ log = logging.getLogger(__name__)
 
 COMPACTED_MARKER = "compacted"
 
-_TIMESTAMP_PREFIX = re.compile(r"\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}")
+_TIMESTAMP_PREFIX = re.compile(r"\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?")
 
 type _Key = tuple[Any, Any]
 type _Position = tuple[int, int]

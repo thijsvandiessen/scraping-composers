@@ -3,8 +3,11 @@ Scraper.fetch_to_bucket manifest lifecycle, and reading typed docs back."""
 
 import re
 from collections.abc import Iterator
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
+from unittest.mock import MagicMock
 
+import composer_bronze.scraper
 import pytest
 from composer_bronze.bucket import LocalBucket, all_document_run_ids
 from composer_bronze.compact import compact_source
@@ -24,8 +27,23 @@ from composer_schema.testing import FakeSource, mention, person
 
 def test_new_snapshot_id_shape_and_uniqueness() -> None:
     sid = new_snapshot_id()
-    assert re.fullmatch(r"\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}-[0-9a-f]{8}", sid)
+    assert re.fullmatch(r"\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{6}-[0-9a-f]{8}", sid)
     assert new_snapshot_id() != new_snapshot_id()
+
+
+def test_snapshot_ids_within_one_second_sort_in_the_order_they_were_taken(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    second = datetime(2026, 8, 19, 19, 45, 14, tzinfo=UTC)
+    clock = MagicMock()
+    clock.now.side_effect = [second + timedelta(microseconds=n) for n in range(20)]
+    monkeypatch.setattr(composer_bronze.scraper, "datetime", clock)
+
+    ids = [new_snapshot_id() for _ in range(20)]
+
+    assert ids == sorted(ids)
+    # The ids written before the fraction was added
+    assert "2026-08-19T19:45:14-ffffffff" < ids[0]
 
 
 def test_fetch_yields_adapter_documents() -> None:

@@ -24,8 +24,13 @@ from .bucket import Bucket, SnapshotManifest
 
 
 def new_snapshot_id() -> str:
-    """A sortable snapshot id: ISO-8601 UTC timestamp plus a short random suffix."""
-    return datetime.now(UTC).strftime("%Y-%m-%dT%H:%M:%S") + "-" + uuid.uuid4().hex[:8]
+    """A sortable snapshot id: ISO-8601 UTC timestamp plus a short random suffix.
+
+    To the microsecond, so two runs started within one second still sort, and
+    replay, in the order they ran (#511). An older id without the fraction sorts
+    before every run later in its second, as ``-`` sorts before ``.``.
+    """
+    return datetime.now(UTC).strftime("%Y-%m-%dT%H:%M:%S.%f") + "-" + uuid.uuid4().hex[:8]
 
 
 def _failure(exc: BaseException) -> str:
