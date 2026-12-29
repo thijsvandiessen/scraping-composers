@@ -61,9 +61,9 @@ latest completed run would have lost records in 11 sources.
   stays newer. The manifest keeps the newest input's `started_at` and
   `finished_at` (the admin API's staleness check reads them), and adds
   `compacted_from` and `compacted_at`.
-- One thing is lost: a claim that only an *older version* of a record made.
-  Replaying every run adds claims from each version, while the compacted run
-  holds only the newest.
+- A claim that only an *older version* of a record made is gone, which is what a
+  replay of every run ends with too: the newest version's claims replace the
+  older ones'.
 
 Don't compact a source while a `load` or `rebuild-silver` is reading it.
 

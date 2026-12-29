@@ -34,7 +34,8 @@ from .mentions import (
     ingest_mention,
     resolve_mention,
 )
-from .state import IngestCaches, IngestState, content_hash, load_state
+from .retract import note_statement, retract_shared, retract_superseded
+from .state import BOOKKEEPING, ClaimKey, IngestCaches, IngestState, Stated, content_hash, load_state
 from .validate import check_claims
 
 log = logging.getLogger(__name__)
@@ -113,7 +114,8 @@ def _add_record_claims(
     skipping any already present for this source. Called for brand-new records
     and re-sighted ones alike: the ``existing_claims`` membership check makes
     it a no-op (no write) for any claim already stored, so it's safe to call
-    unconditionally on re-sighted records.
+    unconditionally on re-sighted records. What the record no longer claims is
+    retracted when the batch is written (see :mod:`.retract`).
 
     ``stored`` is the record's row, or its id when it was written before this
     batch: a new row has no id yet, so its claims get theirs when both are flushed.
@@ -123,7 +125,8 @@ def _add_record_claims(
     ``rejected_claims`` with its reason instead, once per source."""
     provenance = {"record_id": stored} if isinstance(stored, int) else {"record": stored}
     mention_url = record.url or state.source.base_url
-    mention_key = (entity_id, "mentioned_in", None, mention_url, None)
+    mention_key: ClaimKey = (entity_id, "mentioned_in", None, mention_url, None)
+    stated = Stated(claims={mention_key})
     if mention_key not in state.existing_claims:
         state.session.add(
             Claim(
@@ -152,8 +155,9 @@ def _add_record_claims(
             else None
         )
         qualifiers = encode_qualifiers(claim.qualifiers)
-        claim_key = (entity_id, claim.predicate, object_id, claim.value, qualifiers)
+        claim_key: ClaimKey = (entity_id, claim.predicate, object_id, claim.value, qualifiers)
         if reason is not None:
+            stated.refused.add(claim_key)
             if claim_key not in state.existing_rejections:
                 state.session.add(
                     RejectedClaim(
@@ -169,6 +173,7 @@ def _add_record_claims(
                 )
                 state.existing_rejections.add(claim_key)
             continue
+        stated.claims.add(claim_key)
         if claim_key not in state.existing_claims:
             state.session.add(
                 Claim(
@@ -182,7 +187,9 @@ def _add_record_claims(
                 )
             )
             state.existing_claims.add(claim_key)
-            state.edited_entity_ids.add(entity_id)
+            if claim.predicate not in BOOKKEEPING:
+                state.edited_entity_ids.add(entity_id)
+    note_statement(state, record.id, entity_id, stated)
 
 
 def _create_entity_record(state: IngestState, record: EntityDocument) -> None:
@@ -213,17 +220,18 @@ def _create_entity_record(state: IngestState, record: EntityDocument) -> None:
     state.new += 1
     if entity_id is not None:
         state.seen_entity_ids.add(entity_id)
+        state.records_per_entity[entity_id] += 1
         _add_record_claims(state, record, db_record, entity_id)
 
 
 def _ingest_entity_record(state: IngestState, record: EntityDocument, now: datetime) -> None:
     if record.id in state.unflushed_records:
         state.settle()
-    existing_entry = state.existing_records.get(record.id)
-    if existing_entry is None:
+    existing = state.existing_records.get(record.id)
+    if existing is None:
         _create_entity_record(state, record)
         return
-    existing_id, existing_entity_id, existing_hash = existing_entry
+    existing_entity_id = existing.entity_id
     raw_json = json.dumps(record.raw, ensure_ascii=False)
     new_hash = content_hash(record.name, record.url, raw_json)
     # language outside the hash, as for mentions (see _ingest_work_mention)
@@ -231,10 +239,13 @@ def _ingest_entity_record(state: IngestState, record: EntityDocument, now: datet
         "last_seen_at": now,
         "language": record.language,
     }
-    if new_hash != existing_hash:
+    if new_hash != existing.fingerprint:
         values.update(name=record.name, url=record.url, raw=raw_json)
-        state.existing_records[record.id] = (existing_id, existing_entity_id, new_hash)
-        if existing_entity_id is not None:
+        state.existing_records[record.id] = existing._replace(fingerprint=new_hash, name=record.name)
+        # Only for a new name: Wikidata's popularity counts change the payload of
+        # nearly every person on every fetch, which is no edit of the person, and
+        # rewriting the label then undid another source's better one (#529).
+        if existing_entity_id is not None and record.name != existing.name:
             # Cosmetic rename only: dedup_key/id are derived from the label at
             # creation time (see composer_models.normalize.entity_uuid), so
             # updating them here would desync id from dedup_key and break
@@ -252,14 +263,15 @@ def _ingest_entity_record(state: IngestState, record: EntityDocument, now: datet
             state.session.execute(update(Entity).where(Entity.id == existing_entity_id).values(**renamed))
             state.edited_entity_ids.add(existing_entity_id)
             state.caches.renamed_entities.add(existing_entity_id)
-    state.session.execute(update(EntityRecord).where(EntityRecord.id == existing_id).values(**values))
+    state.session.execute(update(EntityRecord).where(EntityRecord.id == existing.id).values(**values))
     if existing_entity_id is not None:
         state.seen_entity_ids.add(existing_entity_id)
-        _add_record_claims(state, record, existing_id, existing_entity_id)
+        _add_record_claims(state, record, existing.id, existing_entity_id)
 
 
 def _flush_batch(state: IngestState, now: datetime) -> None:
     state.settle()
+    retract_superseded(state)
     flush_entity_timestamps(state.session, state.seen_entity_ids, state.edited_entity_ids, now)
     state.seen_entity_ids.clear()
     state.edited_entity_ids.clear()
@@ -293,6 +305,9 @@ def run_ingest_records(
                 _ingest_entity_record(state, item, now)
             if state.seen % COMMIT_BATCH == 0:
                 _flush_batch(state, now)
+        state.settle()
+        retract_superseded(state)
+        retract_shared(state)
     except Exception as exc:
         state.caches.stale = True
         try:
@@ -304,5 +319,7 @@ def run_ingest_records(
 
     if state.seen_entity_ids or state.edited_entity_ids:
         flush_entity_timestamps(session, state.seen_entity_ids, state.edited_entity_ids, utcnow())
+    if state.retracted:
+        log.info("%d superseded claims retracted", state.retracted)
 
     return state.seen, state.new

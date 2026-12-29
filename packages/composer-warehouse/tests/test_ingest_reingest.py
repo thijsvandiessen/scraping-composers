@@ -3,6 +3,7 @@
 Split out of test_ingest.py to keep each module to one concern.
 """
 
+import dataclasses
 import json
 from datetime import UTC, datetime
 
@@ -84,7 +85,8 @@ def test_reingest_with_changed_content_updates_record(session: Session) -> None:
     claims = session.scalars(select(Claim).where(Claim.record_id == record.id)).all()
     facts = {(c.predicate, c.object.label if c.object else c.value) for c in claims}
     assert ("died_in", "Vienna") in facts  # the new claim was persisted
-    assert ("born_in", "Salzburg") in facts  # the old claim still coexists
+    assert ("born_in", "Salzburg") in facts  # restated, so kept
+    assert ("mentioned_in", "https://example.com/old") not in facts
 
 
 def test_reingest_with_unchanged_content_adds_no_duplicate_claims(session: Session) -> None:
@@ -154,6 +156,31 @@ def test_reingest_with_changed_name_advances_last_edited_at(session: Session) ->
     session.expire(entity)
 
     assert entity.last_edited_at > edited_after_first
+
+
+def _counted(statements: int, version: int, name: str = "Old Name") -> EntityDocument:
+    doc = _named_doc(name, version)
+    return dataclasses.replace(doc, claims=(SourceClaim("statement_count", value=str(statements)),))
+
+
+def test_new_popularity_counts_are_no_edit_of_the_entity(session: Session) -> None:
+    """Wikidata's counts change for nearly every person between two fetches
+    (#529): the record and its claim follow, the entity is only seen."""
+    ingest_source(session, FakeSource(records=(_counted(10, 1),)))
+    entity = session.scalars(select(Entity)).one()
+    edited = entity.last_edited_at
+    entity.label = "A better name from another source"
+    session.commit()
+
+    ingest_source(session, FakeSource(records=(_counted(11, 2),)))
+    session.expire_all()
+
+    assert json.loads(session.scalars(select(EntityRecord)).one().raw) == {"version": 2}
+    assert {c.value for c in session.scalars(select(Claim).where(Claim.predicate == "statement_count"))} == {
+        "11"
+    }
+    assert entity.label == "A better name from another source"
+    assert entity.last_edited_at == edited
 
 
 def test_reingest_updates_last_ingested_at(session: Session) -> None:

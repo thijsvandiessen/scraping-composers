@@ -26,6 +26,16 @@ source's protocol.
      elsewhere leaves its previous work behind for the dedupe pass to fold in).
      An unchanged re-sighting costs no extra write beyond the timestamp bump,
      which is what makes re-ingesting idempotent.
+   - A re-sighted record's claims **replace** what it claimed before
+     (`ingestion/retract.py`, #531): a claim it no longer makes is deleted, so a
+     restated count or a birthplace re-keyed on its QID does not stay beside
+     the new one. A claim that another record of the same entity in this source
+     still makes moves to that record, and one is kept while some of those
+     records were not in the run.
+   - An entity's `last_edited_at` moves when one of its claims comes or goes or a
+     record's name changes. The bookkeeping predicates (Wikidata's statement,
+     identifier, sitelink and work counts) don't count, as they change on
+     nearly every fetch (#529).
    - A new `EntityDocument` is attached to a canonical `Entity` via its
      normalized `(kind, dedup_key)` (created if the label is new) and stored
      verbatim as an `entity_records` row; its `SourceClaim`s, plus a
@@ -741,7 +751,8 @@ factories) come from `composer_warehouse.testing`.
 | --- | --- |
 | `test_ingest.py` | Entities, records and claims from a fake source, the surname-first person labelled in natural order with its name split under the printed label's key; a second source attaching to the same entity; claim objects as deduplicated entities; QID-pinned claims; a claim's qualifiers stored with it, and one edge with two sets of qualifiers stored as two claims, neither twice on re-ingest; a venue keyed on its QID; `mentioned_in` URLs; 1000-record batch commits; a failing source marking the run failed; ensemble-named credits landing as ensembles. |
 | `test_ingest_confirm.py` | `last_run_id` advancing only on completion: a run failing partway leaves re-sighted rows on the last completed run and flags the rows it created, a later completed run confirms them, a row no completed run sees again stays flagged, confirmation stays within its source, and the same on Postgres. |
-| `test_ingest_reingest.py` | Re-sighted entity records: idempotency, content changes, label updates, the `last_*` timestamps, a record repeated within one batch, and a new record's stored and refused claims pointing at it. |
+| `test_ingest_reingest.py` | Re-sighted entity records: idempotency, content changes, label updates, the `last_*` timestamps (new popularity counts being no edit), a record repeated within one batch, and a new record's stored and refused claims pointing at it. |
+| `test_ingest_retract.py` | Retraction: a restated value and a re-keyed object replacing the old claims, a retraction counting as an edit and being reversible, other sources and unseen records left alone, a claim that another record of the entity still makes moving to it, a run that saw only some of an entity's records keeping the claim, a corrected date moving between `claims` and `rejected_claims`, several versions in one run; and as a Hypothesis property, a second load leaving the claims loading it alone would. |
 | `test_ingest_validate.py` | The life-date checks: reading a year from each shape sources write (a partial date, three digits, a negative year, "c."), a death before birth (BC without a sign, swapped years), a lifespan over 122 years, a future or unreadable date, only the alternative that fits nothing refused, a lone date passing; and ingest storing a refused claim in `rejected_claims` instead of `claims`, once across re-sightings. |
 | `test_ingest_shared_caches.py` | Cross-source caches shared by runs in a row (#136): after each run they hold what a fresh load would (a work's mention-built features re-read from its stored title and identifiers, a renamed composer's works re-read for the new label), the next source matches a work an earlier one created, and a failed run leaves them to be reloaded. |
 | `test_ingest_premieres.py` | A mention's world premiere carried onto its work: a new work, a later source backfilling a NULL, an earlier date winning across sources and within one run, a later one not, a full date refining a year, a corrected mention, the winning source recorded, and house premieres ignored. |
