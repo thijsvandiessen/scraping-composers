@@ -33,6 +33,8 @@ everything after that (bucket, ingest, matching) is shared.
 | `berlinphil` | Berliner Philharmoniker Digital Concert Hall archive | static | |
 | `wienerphil` | Vienna Philharmonic concert archive | static | |
 | `carnegiehall` | Carnegie Hall performance history: concerts and recitals since 1891 | yearly | one CC0 download (about 30 seconds); without the concerts `nyphil`, `wienerphil` and `concertgebouw_archive` already hold; [carnegiehall](docs/carnegiehall.md) |
+| `felixmeritis` | Felix Meritis, Amsterdam: the society's concert programmes, 1832–1889 | static | one CC0 download (a few seconds); [felixmeritis](docs/felixmeritis.md) |
+| `stockholm` | Stockholm Concert Database: the city's concerts in every tenth year, 1848–1908 | static | one CC BY 4.0 download (a few seconds), so publishing its concerts asks for attribution; [stockholm](docs/stockholm.md) |
 | `laphil` | Los Angeles Philharmonic concert programmes | yearly | a walk over the event and person pages, seeded from the home page: robots.txt disallows the files `sitemap.xml` indexes |
 | `roh` | Royal Opera House Collections performance database | static | [roh](docs/roh.md) |
 | `decca` | Decca Classics recorded catalogue | yearly | reads Universal Music's GraphQL API (shared with `dg`, in `universal/`); [dg](docs/dg.md) |
@@ -247,6 +249,7 @@ Most sources are tested in three layers, one file each:
 | `concertgebouw_archive` | `test_concertgebouw.py` | — | `test_concertgebouw_fetch.py` |
 | `decca` | ✓ (the shared `universal/` reading) | ✓ | ✓ (the shared GraphQL layer) |
 | `dg` | `test_dg.py` (the DG host's URLs and sitemap) | ✓ (Decca's families left out) | ✓ (its own sitemap and mirror keys) |
+| `felixmeritis` | ✓ (a dump built by `felixmeritis_dump.py`: its rows, the Dutch titles, works and people) | ✓ | ✓ |
 | `harant` | ✓ (pages built by `harant_pages.py`, dates also as properties) | ✓ | ✓ |
 | `harmoniamundi` | ✓ | ✓ | ✓ |
 | `henle` | ✓ | ✓ | ✓ |
@@ -260,6 +263,7 @@ Most sources are tested in three layers, one file each:
 | `pianist_genealogy` | ✓ (pages built by `pianist_genealogy_pages.py`) | ✓ | ✓ |
 | `rco` | ✓ | — | `test_rco_fetch.py` (calendar slugs only) |
 | `roh` | ✓ | ✓ | ✓ |
+| `stockholm` | ✓ (tables in `stockholm_tables.py`: the Swedish titles, works and people), `test_stockholm_access.py` (reading an Access file, over files `access_file.py` writes) | ✓ | ✓ |
 | `wienerphil` | `test_wienerphil.py`, `test_wienerphil_details.py` | ✓ | ✓ |
 | `wikidata` | `test_wikidata.py` covers all three, including the SPARQL mirror, dates at their recorded precision (vaguer than a year left out), QID-pinned place claims, the family and given names (ordered, unlabelled and unknown-value names left out, no label query for a page without names, in the raw record and not as claims, carried through a fetch), and the composer + conductor population (composers paged first, one id query per occupation, an empty occupation failing the run, professions claimed per record) | | |
 | `wikidata_places` | `test_wikidata_places.py` covers all three: type precedence, parent rounds, coordinates | | |
@@ -270,6 +274,7 @@ Most sources are tested in three layers, one file each:
 | `wikidata_catalogue` | `test_wikidata_catalogue.py` covers all three, including a P528 statement with no value | | |
 | `wikidata_instrumentation` | `test_wikidata_instrumentation.py` covers all three: a symphony's parts with counts only included, a concerto's soloist and orchestra, a soloist role, a short list of forces, an ensemble and its members, combination categories, the three parts-list signals, unknown labels kept, quantities, collaborations, unnameable works | | |
 
+`test_titles.py` covers the title helpers `felixmeritis` and `stockholm` share.
 `test_base.py` covers what every source shares: the session carries the
 adapter's manners (including its pacing floor), the mirror's lifetime follows the cadence and its place
 the options, no session opens without a contact email, `configured` leaves the registry alone, every

@@ -40,7 +40,15 @@ from composer_scrapers.wikidata.query import SPARQL_URL
 CONTACT = "test-contact@example.com"
 
 #: The sources that hold a record of things already given: scraped once.
-ARCHIVES = {"wienerphil", "roh", "concertgebouw_archive", "berlinphil", "nyphil"}
+ARCHIVES = {
+    "wienerphil",
+    "roh",
+    "concertgebouw_archive",
+    "berlinphil",
+    "nyphil",
+    "felixmeritis",
+    "stockholm",
+}
 
 
 class _Probe(HttpSourceAdapter[EntityDocument]):
