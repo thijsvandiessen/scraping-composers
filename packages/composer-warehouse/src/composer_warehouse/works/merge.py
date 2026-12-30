@@ -13,9 +13,14 @@ done had the persons been linked from the start:
   cluster are matched as one catalogue. The canonical entity's works are the
   base (or, when it has none, the works of the entity with the most); each
   work of the others is matched against what is there so far (the base's
-  works plus the ones already added), with :func:`~.match.best_match` and the
-  auto-match threshold, exactly as a mention would be. A match folds the work
-  into its target; anything else joins the pool unchanged.
+  works plus the ones already added) by the rules a mention is matched by:
+  :func:`~.match.best_match` and the auto-match threshold, then
+  :func:`~.match.same_title`, so "Bolero" by "Ravel" folds into "[Boléro]" by
+  "Maurice Ravel". Here both catalogues are complete, so two works of one title
+  must be the only ones of it on either side: "Elegy, Op. 17" and "Elegy, Op.
+  105" both stay apart from an "Elegy". A match folds the work into its
+  target, which takes over its opus number when it has none; anything else
+  joins the pool unchanged.
 - **A work with no composer.** A title such as "Symfonie nr. 40 in g kl.t.,
   KV 550" whose source named no composer still carries a number that belongs
   to one: Köchel is Mozart's. Such a work is matched against the composer that
@@ -41,8 +46,9 @@ from composer_schema.premiere import supersedes
 from sqlalchemy import delete, or_, select, update
 from sqlalchemy.orm import Session
 
-from . import Candidate, candidate_rows, composer_canonicals, refresh_candidate
-from .match import best_match, classify
+from . import Candidate, candidate_rows, composer_canonicals, refresh_candidate, with_opus
+from .extract import extract_features
+from .match import best_match, classify, same_title
 from .schemes import is_composer_scoped
 
 #: The share of a scheme's numbers one composer must hold to own the scheme.
@@ -66,6 +72,31 @@ def _order(candidates: list[Candidate]) -> list[Candidate]:
     return sorted(candidates, key=lambda c: (c.features.normalized_title, str(c.work_id)))
 
 
+def _target(cand: Candidate, own: list[Candidate], pool: list[Candidate]) -> uuid.UUID | None:
+    """The work of ``pool`` that ``cand``, one of its composer entity's ``own``
+    works, is another record of, if any."""
+    value, _method, best = best_match(cand.features, pool)
+    if best is not None and classify(value) == "auto_matched":
+        return best
+    same = same_title(cand.features, pool)
+    if same is None:
+        return None
+    named = next(c for c in pool if c.work_id == same)
+    return same if same_title(named.features, own) == cand.work_id else None
+
+
+def _take_opus(pool: list[Candidate], target: uuid.UUID, folded: Candidate) -> None:
+    """Give ``target`` the opus of the work folded into it, when it has none, so
+    the next work with another opus conflicts with it."""
+    features = folded.features
+    if features.opus_number is None:
+        return
+    for i, cand in enumerate(pool):
+        if cand.work_id == target and cand.features.opus_number is None:
+            opus = features.opus_number + (features.opus_letter or "")
+            pool[i] = Candidate(target, with_opus(cand.features, opus))
+
+
 def _fold_round(
     composers: list[uuid.UUID],
     by_composer: dict[uuid.UUID, list[Candidate]],
@@ -74,11 +105,12 @@ def _fold_round(
     """One pass over a canonical composer's entities, base first; the pool left."""
     pool = list(by_composer.get(composers[0], []))
     for composer in composers[1:]:
-        for cand in _order(by_composer.get(composer, [])):
-            value, _method, target = best_match(cand.features, pool)
-            if target is not None and classify(value) == "auto_matched":
+        own = by_composer.get(composer, [])
+        for cand in _order(own):
+            if (target := _target(cand, own, pool)) is not None:
                 merges[cand.work_id] = target
                 refresh_candidate(pool, target, cand.features.identifiers)
+                _take_opus(pool, target, cand)
             else:
                 pool.append(cand)
     return pool
@@ -209,9 +241,18 @@ def _move_rows(session: Session, merges: dict[uuid.UUID, uuid.UUID], chunk: list
     session.execute(delete(WorkEntity).where(WorkEntity.work_id.in_(chunk)))
 
 
+def _stated_opus(work: Work) -> str | None:
+    """A work's opus with the letter its title gives it: the column of a work
+    created from "Suite, Op. 66a" holds just "66"."""
+    features = extract_features(work.canonical_title)
+    if features.opus_number is not None and features.opus_number == work.opus_number:
+        return features.opus_number + (features.opus_letter or "")
+    return work.opus_number
+
+
 def _fold_works(session: Session, merges: dict[uuid.UUID, uuid.UUID], chunk: list[uuid.UUID]) -> None:
-    """Carry each folded work's premiere and ingest times onto its target, then
-    delete it."""
+    """Carry each folded work's premiere, opus and ingest times onto its target,
+    then delete it."""
     works = {
         work.id: work
         for work in session.scalars(select(Work).where(Work.id.in_([*chunk, *{merges[s] for s in chunk}])))
@@ -222,6 +263,8 @@ def _fold_works(session: Session, merges: dict[uuid.UUID, uuid.UUID], chunk: lis
             new.premiere_date = old.premiere_date
             new.premiere_place = old.premiere_place
             new.premiere_source_id = old.premiere_source_id
+        if new.opus_number is None:
+            new.opus_number = _stated_opus(old)
         new.first_ingested_at = min(new.first_ingested_at, old.first_ingested_at)
         new.last_ingested_at = max(new.last_ingested_at, old.last_ingested_at)
     session.flush()

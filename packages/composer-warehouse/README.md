@@ -283,11 +283,13 @@ surname-only "Mozart" is matched against the works of every entity
 person is linked, so `works/merge.py` (`merge_works`, run in `refresh_derived`)
 folds what the replay split apart: the works of one person cluster are matched
 as one catalogue (the canonical entity's works first, then each other entity's
-against them, at the auto-match threshold, repeated until nothing more folds), and a composerless work folds into
+against them, by the rules a mention is matched by, repeated until nothing more
+folds). Two wordings of one title ("Bolero", "[Boléro]") fold only when neither
+side has another work of that title. A composerless work folds into
 the composer that owns its scheme (holds more than half of its numbers, as
 Mozart does Köchel) when that composer holds the same number. Folding moves the
-mentions, titles and identifiers onto the target, keeps the earlier premiere,
-and deletes the duplicate.
+mentions, titles and identifiers onto the target, gives it the opus number when
+it has none, keeps the earlier premiere, and deletes the duplicate.
 
 **Parts, arrangements and versions** share their parent's number without being
 it. A title cue — `(from …)`/`(aus …)`, `arr.`/`Bearb.`/`transcr.`,
@@ -762,7 +764,7 @@ factories) come from `composer_warehouse.testing`.
 | `test_work_matching_properties.py` | Property-based (Hypothesis) over generated titles: the title ratio and the score the same whichever side is the mention, so ingest order can't decide a match (difflib's own ratio is not symmetric); the compiled ratio equal to difflib's; scores in [0, 1]; every work auto-matching itself; the pruned search equal to a full scan, first of equal best scores winning; and `resolve` following the best score, unless `same_title` names the one work of the same words. |
 | `test_work_identity.py` | Identity end to end (#351): the four Mozart No. 40 titles resolving to one work plus a version linked to it, a Brandenburg movement and arrangement linked to BWV 1048 without merging, an ambiguous parent left unlinked, IMSLP's structured catalogue field and a shared Wikidata item as strong keys (a `wikidata_instrumentation` mention matching on its item too, any source's payload read by its keys, and another source's `item` text not taken for a QID), stored identifiers matching in the next run, Wikidata ids normalised, Wikidata codes read by their catalogue item (Terry's `238/3`, a `wd:<QID>` fallback two items match on, #361), P361 links, `link_works` rebuilding rather than accumulating, and catalogue ranges (#358): pieces linked `part_of` their range rather than merged into it, IMSLP's structured range kept apart from its first piece, a number inside nested sets linked to the smallest, one inside overlapping sets left unlinked, only known catalogue schemes with bounded ranges expanded (#378), and a title listing several concertos not joining them. |
 | `test_work_entities.py` | Work entities linked to their work: through a mention under the same id, through a Wikidata mention per composer (`Q1:Q7294`) to every work it resolved, not through an anthology item or another source's id, nothing for an unmatched mention, the link following a re-matched mention and rebuilt rather than kept, one entity two sources share linked once per source, and a folded work's links removed by `merge_works` and restored on the merged work by `refresh_derived`. |
-| `test_work_merge.py` | Works across a composer's duplicate entities (#362): KV 550 by "Mozart" and "Wolfgang Amadeus Mozart" folded into one work once the persons are linked (the version still linked to it), composerless works folded into the owner of their catalogue but not into an arranger's or a per-composer scheme's, a shared letter (Chopin's and Dvořák's `B`, Helm's and Holst's `H`) owned per composer (#456), nothing folded without a person link, mentions, identifiers and the earlier premiere moved, idempotent re-runs, a work folded in a later round taking the works it absorbed along, ingest matching a duplicate's mention against its canonical, and `refresh_derived` folding before it links. |
+| `test_work_merge.py` | Works across a composer's duplicate entities (#362): KV 550 by "Mozart" and "Wolfgang Amadeus Mozart" folded into one work once the persons are linked (the version still linked to it), composerless works folded into the owner of their catalogue but not into an arranger's or a per-composer scheme's, a shared letter (Chopin's and Dvořák's `B`, Helm's and Holst's `H`) owned per composer (#456), nothing folded without a person link, mentions, identifiers and the earlier premiere moved, idempotent re-runs, a work folded in a later round taking the works it absorbed along, two wordings of one title folded unless either side has two works of it, the target taking the folded work's opus, ingest matching a duplicate's mention against its canonical, and `refresh_derived` folding before it links. |
 
 **People**
 
