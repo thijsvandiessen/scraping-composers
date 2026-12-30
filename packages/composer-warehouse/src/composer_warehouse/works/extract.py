@@ -218,7 +218,12 @@ _STOPWORDS = frozenset(
 # What labels a title rather than names it: "Opera `Tosca`", "Song
 # `Mondnacht`", "Music of Changes, pf", "Barcarolle for piano". Overture,
 # suite and aria are not among them: "[Candide]: Overture" is a part.
-_LABELS = frozenset({"opera", "operetta", "oper", "ballet", "ballett", "song", "lied", "pf", "satb"})
+_LABELS = frozenset(
+    {
+        "opera", "operetta", "oper", "oratorio", "oratorium", "ballet", "ballett", "song", "lied",
+        "pf", "satb",
+    }
+)  # fmt: skip
 _FOR_PIANO = re.compile(r"\bfor\s+(?:the\s+)?(?:solo\s+)?piano(?:forte)?(?:\s+solo)?\b")
 # "Passacaglia for Orchestra"; a concerto for orchestra is named by it.
 _FOR_ORCHESTRA = re.compile(r"(?<!concerto )(?<!konzert )\b(?:for|fur)\s+(?:orchestra|orchester|orch)\b")

@@ -702,8 +702,20 @@ def resolve(features: WorkFeatures, candidates: list[Candidate]) -> MatchResult:
     return decide(features, candidates, search(features, candidates, range(len(candidates)), Best()))
 
 
+def _brings_a_number(features: WorkFeatures, near: WorkFeatures, method: str) -> bool:
+    """Whether a title gives its number and ``near``, the closest work by title
+    alone, has none. Two numbers in different schemes ("Op. 32" / "D. 550") may
+    still name one work, so those stay in review."""
+    return method == "title_fuzzy" and _numbered(features) and not _numbered(near)
+
+
 def decide(features: WorkFeatures, candidates: list[Candidate], best: Best) -> MatchResult:
-    """What to do with a mention whose best candidate is ``best``."""
+    """What to do with a mention whose best candidate is ``best``.
+
+    A catalogue or opus number that none of the works has is a new work, however
+    much the title is like an unnumbered one. In review the number would have no
+    work, so every later mention of it would land in review too: "BWV 1042"
+    beside "Violin Concerto No. 2 in E", over and over."""
     best_score, method = best.score, best.method
     work_id = candidates[best.index].work_id if best.index != -1 else None
     status = classify(best_score)
@@ -711,6 +723,6 @@ def decide(features: WorkFeatures, candidates: list[Candidate], best: Best) -> M
         return MatchResult(status, best_score, method, work_id, work_id)
     if (same := same_title(features, candidates)) is not None:
         return MatchResult("auto_matched", best_score, "same_title", same, same)
-    if status == "needs_review":
+    if status == "needs_review" and not _brings_a_number(features, candidates[best.index].features, method):
         return MatchResult(status, best_score, method, None, work_id)
     return MatchResult("created", best_score, "new", None, None)

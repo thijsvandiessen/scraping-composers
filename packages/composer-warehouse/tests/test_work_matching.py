@@ -12,6 +12,7 @@ from composer_warehouse.works.match import (
     REVIEW_THRESHOLD,
     Candidate,
     best_match,
+    classify,
     resolve,
     score,
 )
@@ -69,6 +70,42 @@ def test_similar_title_without_hard_identifier_needs_review() -> None:
     assert result.work_id is None
     assert result.candidate_work_id == cand.work_id
     assert REVIEW_THRESHOLD <= result.score < AUTO_THRESHOLD
+
+
+@pytest.mark.parametrize(
+    ("title", "near", "later"),
+    [
+        (
+            "Vioolconcert in E gr.t., BWV 1042",
+            "Violin Concerto No.2 in E-dur (ca. 1718-20?)",
+            "CON., VIOLIN, E MAJOR, BWV 1042",
+        ),
+        ("SYMPHONIE ESPAGNOLE, OP. 21", "Symphonie Espagnole for Violin & Orchestra", "Symphonie, op. 21"),
+    ],
+)
+def test_a_number_no_work_has_makes_a_work(title: str, near: str, later: str) -> None:
+    """In review it would have no work, and every later mention of the number
+    would land there too."""
+    unnumbered, numbered = _candidate(near), extract_features(title)
+    assert classify(score(numbered, unnumbered.features)[0]) == "needs_review"
+    result = resolve(numbered, [unnumbered])
+    assert (result.status, result.method, result.candidate_work_id) == ("created", "new", None)
+
+    created = _candidate(title)
+    assert resolve(extract_features(later), [unnumbered, created]).work_id == created.work_id
+
+
+def test_a_number_in_another_scheme_goes_to_review() -> None:
+    composer = "Schubert, Franz"  # whose catalogue D is
+    near = Candidate(uuid.uuid4(), extract_features("Forelle, D. 550", composer=composer))
+    result = resolve(extract_features("Die Forelle, op. 32", composer=composer), [near])
+    assert (result.status, result.candidate_work_id) == ("needs_review", near.work_id)
+
+
+def test_an_oratorio_label_is_no_part_of_the_name() -> None:
+    work = _candidate("Oratorio `Solomon` (1749)")
+    result = resolve(extract_features("Solomon, HWV 67"), [work])
+    assert (result.method, result.work_id) == ("same_title", work.work_id)
 
 
 MOZART = "Mozart, Wolfgang Amadeus"
