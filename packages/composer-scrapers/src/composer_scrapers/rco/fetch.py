@@ -10,7 +10,6 @@ The listings stay live; each concert's JSON detail is mirrored.
 from __future__ import annotations
 
 import json
-import logging
 import re
 from collections.abc import Iterator
 from typing import Any
@@ -29,8 +28,6 @@ PAGE_SIZE = 50
 
 # Slugs end with an ISO date: e.g. vikingur-olafsson-...-2026-08-26
 _SLUG_RE = re.compile(r'href="/en/calendar/([a-z0-9][a-z0-9-]*-\d{4}-\d{2}-\d{2})/"')
-
-log = logging.getLogger(__name__)
 
 
 def _is_json(text: str) -> bool:
@@ -75,7 +72,7 @@ def iter_concerts(session: SourceSession, max_pages: int | None = None) -> Itera
             try:
                 concert = _get_json(session, detail_url, f"concert {slug}", mirror=True)
             except httpx.HTTPError as exc:
-                log.warning("skipping concert %s: %s", slug, exc)
+                session.skip(f"concert {slug}", exc)
                 continue
             yield concert
             count += 1

@@ -51,6 +51,8 @@ class FetchOptions:
     page_cache_path: Path | None = None
     #: The names the ``wikidata_performers`` source looks up, one per line.
     performer_names_path: Path | None = None
+    #: The Wikidata query endpoint; None is the one the queries were written for.
+    wikidata_sparql_url: str | None = None
 
 
 class HttpSourceAdapter[Doc: EntityDocument | WorkMentionDocument](SourceAdapter):
@@ -94,6 +96,7 @@ class HttpSourceAdapter[Doc: EntityDocument | WorkMentionDocument](SourceAdapter
 
     def fetch(self, max_pages: int | None = None) -> Iterator[Doc]:
         with self.open_session() as session:
+            self.skipped = session.skipped
             yield from self.scrape(session, max_pages)
             log.info("%s: %s", self.name, session.summary())
 

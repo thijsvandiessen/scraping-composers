@@ -53,11 +53,16 @@ A Wikidata date is stored at the precision Wikidata gives it: `1756-01-27`,
 century is left out, because Wikidata writes "20th century" as 2000 and a bare
 `2000` would read as a birth in that year (#565). The bronze records don't hold
 the precision, so records fetched before this rule keep the wrong year until
-`fetch wikidata` runs again; `composer-ingest compact wikidata` then drops the
-old version, whose claims `rebuild-silver` would otherwise replay too (#531).
+`fetch wikidata` runs again; loading that replaces the wrong claims.
+
+The Wikidata adapters ask for up to 500 items a page and mirror each answer
+under its query text. The pages are cut at places the items themselves decide
+(`pages` in `wikidata/query.py`), not every 500 items: one person more or less
+then changes one page instead of every page after it, and only that page is
+asked again (#528). Pages are about 80% full for it.
 
 `wikidata_ensembles` is paged like `wikidata`: three live id queries, then a
-mirrored detail query and a mirrored multi-valued query per 500 items, the
+mirrored detail query and a mirrored multi-valued query per page, the
 detail page checked for coverage. The id queries are the population classes'
 instances (about 10,700), the direct instances of musical group or musical
 ensemble with a genre under classical music, opera or choral music (about
@@ -112,6 +117,29 @@ instrument with a solo role are `written_for`; the other instruments are
 orchestra"), and only `includes_instrument` once the list carries a count, an
 orchestral section ("string section") or more than four instruments, which is
 an orchestra's parts: Brahms's Second is not a work for flute.
+
+### The Wikidata query service
+
+Every `wikidata*` source posts SPARQL to v1 of the Wikidata Query Service
+(`https://query.wikidata.org/sparql`, Blazegraph). Wikimedia replaces it with v2
+(QLever, `https://query-next.wikidata.org/sparql`): v1 may get slower from
+February 2027 and stops after June 2027 (#520). `WIKIDATA_SPARQL_URL` points the
+sources at another endpoint, to try v2 before the default changes:
+
+```bash
+COMPOSER_TEST_WIKIDATA_URL=https://query-next.wikidata.org/sparql mise run test:wikidata
+```
+
+That fetches the first page of every source. None has been run on v2 yet. What
+to expect:
+
+- `wikidata_ensembles` cannot run there: v2 has no `SERVICE wikibase:mwapi`,
+  which `NAME_GROUP_ID_QUERY` uses to search names. It needs the search API
+  itself (`www.wikidata.org/w/api.php`) instead.
+- `hint:Query` does nothing on v2, and the queries that carry it are ordered by
+  hand for Blazegraph's planner.
+- The mirror is keyed by endpoint, so the first fetch from another one asks
+  everything again.
 
 ## Adding a source
 
@@ -265,7 +293,7 @@ Most sources are tested in three layers, one file each:
 | `roh` | ✓ | ✓ | ✓ |
 | `stockholm` | ✓ (tables in `stockholm_tables.py`: the Swedish titles, works and people), `test_stockholm_access.py` (reading an Access file, over files `access_file.py` writes) | ✓ | ✓ |
 | `wienerphil` | `test_wienerphil.py`, `test_wienerphil_details.py` | ✓ | ✓ |
-| `wikidata` | `test_wikidata.py` covers all three, including the SPARQL mirror, dates at their recorded precision (vaguer than a year left out), QID-pinned place claims, the family and given names (ordered, unlabelled and unknown-value names left out, no label query for a page without names, in the raw record and not as claims, carried through a fetch), and the composer + conductor population (composers paged first, one id query per occupation, an empty occupation failing the run, professions claimed per record) | | |
+| `wikidata` | `test_wikidata.py` covers all three, including the SPARQL mirror, dates at their recorded precision (vaguer than a year left out), QID-pinned place claims, the family and given names (ordered, unlabelled and unknown-value names left out, no label query for a page without names, in the raw record and not as claims, carried through a fetch), and the composer + conductor population (composers paged first, pages that keep their cuts when the population changes, one id query per occupation, an empty occupation failing the run, professions claimed per record) | | |
 | `wikidata_places` | `test_wikidata_places.py` covers all three: type precedence, parent rounds, coordinates | | |
 | `wikidata_performers` | `test_wikidata_performers.py` covers all three: every musical namesake kept and others dropped, instruments and voices from the three properties, professions, name batches and `max_pages`, the mirror, reading the name file and what a missing file or setting says, escaping, empty answers failing the run | | |
 | `wikidata_works` | `test_wikidata_works.py` covers all three, including premiere dates at their recorded precision | | |
@@ -287,6 +315,17 @@ non-Wikimedia source (IMSLP) keeps the shared one.
 passes on: `en` and `mul` labels, none for an echoed QID, a place keeping the
 language of the label it kept, and an ensemble named from another language
 (`de`) carrying that language. The genre walk's is in `test_wikidata_genres.py`.
+
+`test_wikidata_work_pages.py` covers the paging `wikidata_works`, `wikidata_catalogue`
+and `wikidata_instrumentation` share: ids in numeric order, every work of a batch
+required back, and no works at all failing the run. It also checks that every
+Wikidata source queries the endpoint `WIKIDATA_SPARQL_URL` names.
+
+`test_wikidata_live.py` fetches each Wikidata source's first page from the real
+query service, which is the only way to see a query it refuses. It skips unless
+`COMPOSER_TEST_WIKIDATA_URL` is set: run `mise run test:wikidata`, with
+`SCRAPER_CONTACT_EMAIL` set. `.github/workflows/wikidata-live.yml` runs it weekly,
+and by hand against another endpoint.
 
 `test_wikidata_query_shapes.py` guards the SPARQL text of every Wikidata
 adapter, which the fake WDQS above never runs: no id query walks

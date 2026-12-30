@@ -42,6 +42,7 @@ def _fetch_options() -> FetchOptions:
         contact_email=settings.scraper_contact_email,
         page_cache_path=Path(settings.page_cache_path) if settings.page_cache_enabled else None,
         performer_names_path=Path(settings.performer_names_path),
+        wikidata_sparql_url=settings.wikidata_sparql_url,
     )
 
 

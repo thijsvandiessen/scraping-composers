@@ -26,6 +26,16 @@ source's protocol.
      elsewhere leaves its previous work behind for the dedupe pass to fold in).
      An unchanged re-sighting costs no extra write beyond the timestamp bump,
      which is what makes re-ingesting idempotent.
+   - A re-sighted record's claims **replace** what it claimed before
+     (`ingestion/retract.py`, #531): a claim it no longer makes is deleted, so a
+     restated count or a birthplace re-keyed on its QID does not stay beside
+     the new one. A claim that another record of the same entity in this source
+     still makes moves to that record, and one is kept while some of those
+     records were not in the run.
+   - An entity's `last_edited_at` moves when one of its claims comes or goes or a
+     record's name changes. The bookkeeping predicates (Wikidata's statement,
+     identifier, sitelink and work counts) don't count, as they change on
+     nearly every fetch (#529).
    - A new `EntityDocument` is attached to a canonical `Entity` via its
      normalized `(kind, dedup_key)` (created if the label is new) and stored
      verbatim as an `entity_records` row; its `SourceClaim`s, plus a
@@ -33,8 +43,9 @@ source's protocol.
    - A new `WorkMentionDocument` lands in `raw_work_mentions` and immediately
      runs through the work-matching pipeline (see [Works](#works)).
    - A **placeholder name** is never minted as a person: "Anonymous",
-     "Traditional", "Various (Artists)", "Unknown", "N.N.", "Audience" and their
-     spellings (`PLACEHOLDER_PERSON_KEYS` in `ingestion/entities.py`). Sources
+     "Traditional", "Various (Artists)", "Unknown", "N.N.", "null", "Audience" and
+     their spellings (`PLACEHOLDER_PERSON_KEYS` in `ingestion/entities.py`), nor
+     is a piece of a page: a Markdown heading, or a label over 200 characters. Sources
      keep them verbatim, so the warehouse decides. A mention by one gets no
      composer (its `raw_composer` keeps the attribution), a claim pointing at
      one is dropped, and a source's own record for one is stored with no entity.
@@ -51,7 +62,8 @@ source's protocol.
      model note is dropped ("Chopin (arr. Liszt)", "Bach (Arr: Gounod)",
      "Crüger, Johann (nach Loys Bourgeois)"), and a publisher's credit line
      keeps only its composer (`Britten - Tircuit, Heuwell (Arranger)` →
-     "Britten"). A bare URL, like the Wikidata "unknown value"
+     "Britten"), and IMSLP's note telling namesakes apart
+     (`Aleksandrov, Anatoly @author^`) and a trailing comma go. A bare URL, like the Wikidata "unknown value"
      (`…/.well-known/genid/…`), counts as a placeholder and is never a person.
      The scrapers clean these themselves now, but bronze keeps their older
      snapshots and a rebuild replays them. Kept, each was a person of its own
@@ -583,7 +595,8 @@ the source's name: the archive's own concert id (berlinphil, carnegiehall, felix
 stockholm, wienerphil),
 program + date (nyphil), or date + city (concertgebouw_archive). A new source
 that writes one of these needs no change in `concerts/payloads.py`. The Concertgebouw
-archive loaded under its old name, `concertgebouw`, is skipped. Conductors, soloists (with their instrument/voice) _and the
+archive loaded under its old name, `concertgebouw`, is skipped (`renamed.py`), as it is by
+`rebuild-silver` when the bucket holds the archive under its new name too. Conductors, soloists (with their instrument/voice) _and the
 orchestra_ are resolved to entities by normalized name — against the person
 **and** ensemble entities whatever the credit's role, because a credit's slot
 says how the source filed the name, not what the name is (choirs turn up among
@@ -746,7 +759,8 @@ factories) come from `composer_warehouse.testing`.
 | --- | --- |
 | `test_ingest.py` | Entities, records and claims from a fake source, the surname-first person labelled in natural order with its name split under the printed label's key; a second source attaching to the same entity; claim objects as deduplicated entities; QID-pinned claims; a claim's qualifiers stored with it, and one edge with two sets of qualifiers stored as two claims, neither twice on re-ingest; a venue keyed on its QID; `mentioned_in` URLs; 1000-record batch commits; a failing source marking the run failed; ensemble-named credits landing as ensembles. |
 | `test_ingest_confirm.py` | `last_run_id` advancing only on completion: a run failing partway leaves re-sighted rows on the last completed run and flags the rows it created, a later completed run confirms them, a row no completed run sees again stays flagged, confirmation stays within its source, and the same on Postgres. |
-| `test_ingest_reingest.py` | Re-sighted entity records: idempotency, content changes, label updates, the `last_*` timestamps, a record repeated within one batch, and a new record's stored and refused claims pointing at it. |
+| `test_ingest_reingest.py` | Re-sighted entity records: idempotency, content changes, label updates, the `last_*` timestamps (new popularity counts being no edit), a record repeated within one batch, and a new record's stored and refused claims pointing at it. |
+| `test_ingest_retract.py` | Retraction: a restated value and a re-keyed object replacing the old claims, a retraction counting as an edit and being reversible, other sources and unseen records left alone, a claim that another record of the entity still makes moving to it, a run that saw only some of an entity's records keeping the claim, a corrected date moving between `claims` and `rejected_claims`, several versions in one run; and as a Hypothesis property, a second load leaving the claims loading it alone would. |
 | `test_ingest_validate.py` | The life-date checks: reading a year from each shape sources write (a partial date, three digits, a negative year, "c."), a death before birth (BC without a sign, swapped years), a lifespan over 122 years, a future or unreadable date, only the alternative that fits nothing refused, a lone date passing; and ingest storing a refused claim in `rejected_claims` instead of `claims`, once across re-sightings. |
 | `test_ingest_shared_caches.py` | Cross-source caches shared by runs in a row (#136): after each run they hold what a fresh load would (a work's mention-built features re-read from its stored title and identifiers, a renamed composer's works re-read for the new label), the next source matches a work an earlier one created, and a failed run leaves them to be reloaded. |
 | `test_ingest_premieres.py` | A mention's world premiere carried onto its work: a new work, a later source backfilling a NULL, an earlier date winning across sources and within one run, a later one not, a full date refining a year, a corrected mention, the winning source recorded, and house premieres ignored. |
@@ -775,7 +789,7 @@ factories) come from `composer_warehouse.testing`.
 | --- | --- |
 | `test_person_names.py` | Names split at ingest (comma, last word, unsplit), then refined by `refresh_person_names`: a record or work mention printed surname-first (pooled across a QID twin), a source's name fields (and one that is not how the label ends ignored), the label's comma outranking every other source, Wikidata's family names outranking another record's comma (Tan Dun, pooled across a QID twin) and splitting double surnames in the label's spelling while a differently transliterated one is passed over, a record that marks more of the surname than Wikidata states keeping its split, Wikidata's family names making no bare name a known surname, a Wikidata split leaving the person model's input as it was, `stated_names` reading a wikidata record's names, a single name taken as a known surname, splitting and turning round persons minted before the columns existed and settling on a second run, `refresh_derived` running the pass, a renamed record cleaned and split like a new one, and the person model reading the printed name. |
 | `test_person_extract.py` | Parsing name labels: comma and plain forms, initials, particles, a trailing "Jr." or "Sr.". |
-| `test_person_readings.py` | Alternate readings (#201): surname-first and run-together surnames, none for a comma form or a generational suffix; blocking and scoring a reversed pair (`Ye Xiaogang` / `Xiaogang Ye`) and a run-together one (`Adrian Le Roy` / `Adrian Leroy`) that were gated out before; no pairing on a shared first name, on an initial, through an alias read backwards, or for a name of three words; every pair blocked before still blocked; the Strauss family gaining no auto-link; the dedupe pass proposing a reversed pair. |
+| `test_person_readings.py` | Alternate readings (#201): surname-first and run-together surnames, none for a comma form or a generational suffix; a surname of three words meeting its plain form (`Michna z Otradovic, Adam`) and counted as rare or common like any other; blocking and scoring a reversed pair (`Ye Xiaogang` / `Xiaogang Ye`) and a run-together one (`Adrian Le Roy` / `Adrian Leroy`) that were gated out before; no pairing on a shared first name, on an initial, through an alias read backwards, or for a name of three words; every pair blocked before still blocked; the Strauss family gaining no auto-link; the dedupe pass proposing a reversed pair. |
 | `test_person_compare.py` | Reducing a pair to comparison levels; the regression suite for #173 (initials vs spelled-out names), one vs both sides surname-only (#202), and transliterations of a given name read as one spelling. |
 | `test_fellegi_sunter.py` | The linkage engine: weights as log2 Bayes factors, term frequency, the prior estimate, supervised fitting, JSON round-trip. |
 | `test_person_low_trust.py` | A low-trust source (`harant`) in the person model: its year dropped beside another source's, read alone but backing nothing, not counted as a source when choosing a canonical record, and never making dates corroborated. |
@@ -802,12 +816,12 @@ factories) come from `composer_warehouse.testing`.
 | File | Covers |
 | --- | --- |
 | `test_link_places.py` | Linking a bare place to the pinned place of the same name, leaving ambiguous and unmatched names alone, and a re-run dropping a link that became ambiguous. |
-| `test_derive_concerts.py` | Grouping mentions into concerts per source, resolving conductors, soloists and the orchestra, choirs credited as soloists, a credit resolved through an ensemble anchor's alias, a credit printed with a respelling in brackets resolved to the cleaned name, re-running, each composer's concert count, ids derived from source + key that a new concert sorting first doesn't move, a new source in a known format, a work's title kept apart from the concert's, an archive also loaded under its old name counted once, and a performance with no concert key deriving none. |
+| `test_derive_concerts.py` | Grouping mentions into concerts per source, resolving conductors, soloists and the orchestra, choirs credited as soloists, a credit resolved through an ensemble anchor's alias, a credit printed with a respelling in brackets resolved to the cleaned name, re-running, each composer's concert count, ids derived from source + key that a new concert sorting first doesn't move, a new source in a known format, a venue tidied and a blank one left out, a work's title kept apart from the concert's, an archive also loaded under its old name counted once, and a performance with no concert key deriving none. |
 | `test_derive_recordings.py` | Grouping release payloads into recordings, merging one album across pages, keeping different performers or catalogue numbers apart, a page linked to two releases joining neither, IMSLP and scraper payloads, each composer's recording count, and ids derived from source + key. |
 | `test_recording_cluster_properties.py` | Property-based (Hypothesis) over generated pages: every row in exactly one cluster, never two catalogue numbers in one release, clusters unchanged when page keys are respelled (and so re-sorted), a page with another title changing nothing, and plain connected components of the performer links wherever no block has two catalogue numbers. |
 | `test_freshness.py` | Promote's refresh skipped while silver is unchanged, and run after a load (one of the same records too), a person match or link, a review decision, a changed work match, a code change, during a running load, and after a refresh that failed part-way. |
 | `test_transactions.py` | No pass over silver commits: each one, and all of them in a row, undone by a rollback; a caller's pending changes surviving the passes that expire the session; and a failing `refresh_derived` keeping the passes that finished. |
-| `test_rebuild.py` | `rebuild-silver`: replaying every bucket source and run (each load, the dedupe, the derive passes and the swap timed in the manifest), preserving human decisions (one on a performer split from a namesake too), skipping raw-page snapshots, failure keeping the old database, refusing a missing or pages-only bucket with the database and manifest untouched while one loadable source still rebuilds (#192), work links recreated on every rebuild, works split across a composer's duplicate entities folded after the dedupe (#362), the same genre entities and links as a live ingest when old label-only runs are replayed, and the cross-source caches loaded once per rebuild, not once per source (#136). Two cases also run on Postgres, one checking the rebuilt concert keeps its derived id. |
+| `test_rebuild.py` | `rebuild-silver`: replaying every bucket source and run (each load, the dedupe, the derive passes and the swap timed in the manifest), preserving human decisions (one on a performer split from a namesake too), skipping raw-page snapshots and the copy a renamed source left under its old name, failure keeping the old database, refusing a missing or pages-only bucket with the database and manifest untouched while one loadable source still rebuilds (#192), work links recreated on every rebuild, works split across a composer's duplicate entities folded after the dedupe (#362), the same genre entities and links as a live ingest when old label-only runs are replayed, and the cross-source caches loaded once per rebuild, not once per source (#136). Two cases also run on Postgres, one checking the rebuilt concert keeps its derived id. |
 | `test_pipeline_properties.py` | Property-based (Hypothesis) over generated sources (persons, plain, concert and recording mentions from a small shared vocabulary), comparing every silver table by content rather than by id: re-ingesting the same documents changing nothing, before and after the dedupe and derivation passes; the same silver for any source order, apart from what is first-come by design (entity labels, a work's canonical title, each mention's match status, a waiting mention's title and catalogue number counted with the work it waits on); and two `rebuild-silver` runs from one bucket building identical silver. A guard fails when a new table isn't in the comparison. |
 | `test_genres.py` | Genres and movements keyed on their QID across label changes, the record and claim paths meeting on one entity, label keys without a QID, linking label-only genres by label or alias (and not when ambiguous), relinking from scratch, the same genre set for any ingest order, and the orphan report's counts and ranking, musical forms counted apart from the orphans, and the share of person tags reached. |
 | `test_quality.py` | The quality report: each check's count on a small silver (dates conflicting only once two sources are pooled, label markup, too short and too long, refused claims by reason, the mention share per source), an empty silver measuring zero, and `regressions` naming only gated checks that got worse beyond their tolerance and passing checks the baseline lacks. |

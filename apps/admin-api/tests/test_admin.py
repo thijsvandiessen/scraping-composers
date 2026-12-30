@@ -131,7 +131,7 @@ def test_a_fetch_runs_with_the_configured_options(
         def scrape(self, session: object, max_pages: int | None = None) -> Iterator[EntityDocument]:
             raise NotImplementedError
 
-    monkeypatch.setitem(admin_routes.REGISTRY, "http", _HttpSource())
+    monkeypatch.setitem(composer_scrapers.REGISTRY, "http", _HttpSource())
     monkeypatch.setattr(settings, "scraper_contact_email", "someone@example.org")
     monkeypatch.setattr(settings, "page_cache_path", str(tmp_path / "pages.db"))
     monkeypatch.setattr(settings, "performer_names_path", str(tmp_path / "names.txt"))
@@ -755,7 +755,7 @@ def test_eager_adapter_error_finalizes_running_manifest(
         def fetch(self, max_pages: int | None = None) -> Iterator[EntityDocument]:
             raise RuntimeError("boom before generator")
 
-    monkeypatch.setitem(admin_routes.REGISTRY, "eagerfail", _EagerFailSource())
+    monkeypatch.setitem(composer_scrapers.REGISTRY, "eagerfail", _EagerFailSource())
     r = client.post("/admin/v1/scrapers/eagerfail/fetch")
     assert r.status_code == 202
     snapshot_id = r.json()["snapshot_id"]

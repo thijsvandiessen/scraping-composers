@@ -82,6 +82,15 @@ def test_entity_claims_cover_composer_scoring_duration_and_year(
     assert (claims["has_scoring"].value or "").endswith("timp - str")
 
 
+def test_the_shorthand_becomes_instrument_claims(monkeypatch: pytest.MonkeyPatch) -> None:
+    _stub_pages(monkeypatch, [KERORI])
+    entity = next(d for d in BooseyAdapter(TEST_OPTIONS).fetch() if isinstance(d, EntityDocument))
+    named = {(c.predicate, c.object_label) for c in entity.claims if c.object_kind == "instrumentation"}
+
+    assert ("written_for", "orchestra") in named
+    assert {("includes_instrument", name) for name in ("flute", "piccolo", "tuba", "strings")} <= named
+
+
 def test_claims_are_omitted_for_fields_the_page_does_not_state(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:

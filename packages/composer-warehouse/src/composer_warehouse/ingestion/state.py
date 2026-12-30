@@ -11,7 +11,9 @@ passes them to every run instead of paying that per source (#136).
 
 import hashlib
 import uuid
+from collections import Counter
 from dataclasses import dataclass, field
+from typing import NamedTuple
 
 from composer_models import (
     Claim,
@@ -25,6 +27,7 @@ from composer_models import (
     WorkIdentifier,
     WorkTitle,
 )
+from composer_schema.ontology import Theme, predicates_in
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
@@ -36,6 +39,35 @@ from ..works import (
     load_candidates,
     works_by_composers,
 )
+
+#: Predicates that say how a source files an entity, not what is true of it. A
+#: new value is stored but is no edit of the entity (its ``last_edited_at``):
+#: Wikidata's counts change for nearly every person between two fetches (#529).
+BOOKKEEPING = predicates_in(Theme.BOOKKEEPING)
+
+#: (subject, predicate, object, value, qualifiers); qualifiers in their stored
+#: (encoded) form.
+type ClaimKey = tuple[uuid.UUID, str, uuid.UUID | None, str | None, str | None]
+
+
+class ExistingRecord(NamedTuple):
+    """A stored entity record, as the per-record loop needs to know it."""
+
+    id: int
+    entity_id: uuid.UUID | None
+    fingerprint: str  # its content_hash
+    name: str
+
+
+@dataclass(frozen=True)
+class Stated:
+    """The claims one version of a record makes, split as ingest stores them."""
+
+    claims: set[ClaimKey] = field(default_factory=set[ClaimKey])
+    refused: set[ClaimKey] = field(default_factory=set[ClaimKey])
+
+    def of(self, model: type[Claim | RejectedClaim]) -> set[ClaimKey]:
+        return self.claims if model is Claim else self.refused
 
 
 def content_hash(*parts: str | None) -> str:
@@ -129,11 +161,10 @@ class IngestState:
     session: Session
     source: Source
     run: IngestRun
-    # external_id -> (record id, entity id, content hash) for this source
-    existing_records: dict[str, tuple[int, uuid.UUID | None, str]]
-    # (subject, predicate, object, value, qualifiers) claims already stored for
-    # this source; qualifiers in their stored (encoded) form
-    existing_claims: set[tuple[uuid.UUID, str, uuid.UUID | None, str | None, str | None]]
+    # external_id -> what is stored of the record, for this source
+    existing_records: dict[str, ExistingRecord]
+    # claims already stored for this source
+    existing_claims: set[ClaimKey]
     # external_id -> (mention id, content hash) for this source
     existing_mentions: dict[str, tuple[int, str]]
     # (work id, title key) aliases already stored for this source
@@ -143,15 +174,24 @@ class IngestState:
     # The title searches this run has made, so a repeated title is not searched
     # for from scratch
     matches: MatchMemory = field(default_factory=MatchMemory)
-    # (subject, predicate, object, value, qualifiers) claims of this source
-    # already refused (see .validate), so a re-sighted record's refusal is
-    # stored once
-    existing_rejections: set[tuple[uuid.UUID, str, uuid.UUID | None, str | None, str | None]] = field(
-        default_factory=set[tuple[uuid.UUID, str, uuid.UUID | None, str | None, str | None]]
-    )
+    # claims of this source already refused (see .validate), so a re-sighted
+    # record's refusal is stored once
+    existing_rejections: set[ClaimKey] = field(default_factory=set[ClaimKey])
     # (work id, scheme, value) identifiers already stored for this source
     existing_work_identifiers: set[tuple[uuid.UUID, str, str]] = field(
         default_factory=set[tuple[uuid.UUID, str, str]]
+    )
+    # How many records of this source each entity has, those of this run included
+    records_per_entity: Counter[uuid.UUID] = field(default_factory=Counter[uuid.UUID])
+    # What .retract needs: what each record re-sighted in this batch says now, ...
+    restated: dict[str, Stated] = field(default_factory=dict[str, Stated])
+    # ... what each record seen this run says now, for the entities with several,
+    shared_statements: dict[uuid.UUID, dict[str, Stated]] = field(
+        default_factory=dict[uuid.UUID, dict[str, Stated]]
+    )
+    # ... and those entities' claims (by table and id) whose record dropped them.
+    shared_superseded: dict[tuple[type[Claim | RejectedClaim], int], ClaimKey] = field(
+        default_factory=dict[tuple[type[Claim | RejectedClaim], int], ClaimKey]
     )
     # external_id -> (row, content hash) for the rows this batch added, which
     # have no id until they are flushed (see :meth:`settle`)
@@ -163,6 +203,7 @@ class IngestState:
     )
     seen: int = 0
     new: int = 0
+    retracted: int = 0
     seen_entity_ids: set[uuid.UUID] = field(default_factory=set[uuid.UUID])
     edited_entity_ids: set[uuid.UUID] = field(default_factory=set[uuid.UUID])
 
@@ -176,7 +217,9 @@ class IngestState:
         """
         self.session.flush()
         for external_id, (record, fingerprint) in self.unflushed_records.items():
-            self.existing_records[external_id] = (record.id, record.entity_id, fingerprint)
+            self.existing_records[external_id] = ExistingRecord(
+                record.id, record.entity_id, fingerprint, record.name
+            )
         for external_id, (mention, fingerprint) in self.unflushed_mentions.items():
             self.existing_mentions[external_id] = (mention.id, fingerprint)
         self.unflushed_records.clear()
@@ -197,7 +240,7 @@ def load_state(
     else:
         caches.sync(session)
     existing_records = {
-        ext: (rid, entity_id, content_hash(name, url, raw))
+        ext: ExistingRecord(rid, entity_id, content_hash(name, url, raw), name)
         for ext, rid, entity_id, name, url, raw in session.execute(
             select(
                 EntityRecord.external_id,
@@ -262,6 +305,9 @@ def load_state(
         source=source,
         run=run,
         existing_records=existing_records,
+        records_per_entity=Counter(
+            record.entity_id for record in existing_records.values() if record.entity_id is not None
+        ),
         existing_claims=existing_claims,
         existing_mentions=existing_mentions,
         existing_work_titles=existing_work_titles,

@@ -77,6 +77,37 @@ def test_a_surname_written_in_parts_can_also_be_read_as_one_word() -> None:
     assert comma == {"backergrondahl"}
 
 
+def test_a_surname_of_three_words_meets_its_plain_form() -> None:
+    """Only the comma form says where such a surname starts, so the plain form is
+    read with every longer surname it could have (#518)."""
+    for inverted, plain in (
+        ("Michna z Otradovic, Adam", "Adam Michna z Otradovic"),
+        ("Cruz de Castro, Carlos", "Carlos Cruz de Castro"),
+        ("Ortega y Gasset, José", "José Ortega y Gasset"),
+    ):
+        records = [_record(inverted), _record(plain)]
+        assert _labels(candidate_pairs(records)) == {frozenset({inverted, plain})}
+        _, method = _scorer(records).score(records[0].profile(), records[1].profile())
+        assert method.startswith("given:exact"), plain
+    # the shorter surname the plain form also ends in is still somebody else's
+    assert _labels(candidate_pairs([_record("Michna, Adam"), _record("Adam Michna z Otradovic")])) == set()
+    readings = [r.surname for r in parse_name("Carlos Cruz de Castro").readings()]
+    assert readings == ["castro", "decastro", "cruzdecastro"]
+    assert len(parse_name("arranged for two pianos by an unknown hand").alternates) == 3
+
+
+def test_a_surname_of_several_words_is_counted_once_somebody_writes_it() -> None:
+    """Uncounted it would be worth no more than an average surname, and a rare
+    one is the best evidence a bare name has."""
+    others = [_record(f"{given} Smith") for given in ("Ann", "Bob", "Cat", "Dan", "Eve")]
+    plain = _record("Adam Michna z Otradovic")
+    assert build_corpus([*others, plain]).surnames.bits("michnazotradovic") == 0.0
+    surnames = build_corpus([*others, plain, _record("Michna z Otradovic, Adam")]).surnames
+    assert surnames.bits("michnazotradovic") > 0.0
+    assert surnames.frequencies["michnazotradovic"] == 2 * surnames.frequencies["otradovic"]
+    assert "zotradovic" not in surnames.frequencies  # a guess nobody wrote
+
+
 def test_readings_take_no_part_in_name_equality() -> None:
     # Same parts, different alternates: still the same name.
     name = parse_name("Ye Xiaogang")

@@ -274,7 +274,7 @@ def test_the_walk_stops_at_the_depth_cap(monkeypatch: pytest.MonkeyPatch) -> Non
 
 def test_batches_cover_every_seed_across_page_boundaries(monkeypatch: pytest.MonkeyPatch) -> None:
     graph = {f"Q{n}": Item(f"g{n}") for n in range(1, 8)}
-    monkeypatch.setattr(genres_mod, "PAGE_SIZE", 2)
+    monkeypatch.setattr("composer_scrapers.wikidata.query.PAGE_SIZE", 2)
     wdqs = FakeWdqs(graph, {"P136": [f"Q{n}" for n in range(1, 7)], "P135": ["Q7"]})
     docs = _fetch(monkeypatch, wdqs)
 
@@ -283,7 +283,7 @@ def test_batches_cover_every_seed_across_page_boundaries(monkeypatch: pytest.Mon
 
 
 def test_max_pages_caps_the_node_batches(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(genres_mod, "PAGE_SIZE", 1)
+    monkeypatch.setattr("composer_scrapers.wikidata.query.PAGE_SIZE", 1)
     docs = _fetch(monkeypatch, FakeWdqs(GRAPH, SEEDS), max_pages=2)
 
     # two batches: the two genre seeds; their parents and the movements are cut

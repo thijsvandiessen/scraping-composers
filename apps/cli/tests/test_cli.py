@@ -82,6 +82,8 @@ def _ns(**kwargs: object) -> argparse.Namespace:
             "verbose": False,
             "reset": False,
             "recluster_only": False,
+            "dry_run": False,
+            "sample": 30,
             **kwargs,
         }
     )
@@ -176,7 +178,7 @@ def test_entity_claims_returns_empty_for_unknown_name(session: Session) -> None:
 
 def test_cmd_stats_empty_database(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
     db_url = f"sqlite:///{tmp_path}/test.db"
-    rc = cmd_stats(_ns(database_url=db_url))
+    rc = cmd_stats(_ns(database_url=db_url, bucket_path=str(tmp_path / "bucket")))
     assert rc == 0
     out = capsys.readouterr().out
     assert "entities (deduplicated): 0" in out
@@ -196,11 +198,29 @@ def test_cmd_stats_shows_entity_and_claim_counts(tmp_path: Path, capsys: pytest.
             ),
         )
 
-    rc = cmd_stats(_ns(database_url=db_url))
+    rc = cmd_stats(_ns(database_url=db_url, bucket_path=str(tmp_path / "bucket")))
     assert rc == 0
     out = capsys.readouterr().out
     assert "person: 1" in out
     assert "fake:" in out
+    assert "never loaded" not in out
+
+
+def test_cmd_stats_names_the_buckets_sources_that_were_never_loaded(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    from composer_bronze import LocalBucket
+    from composer_bronze.scraper import Scraper
+
+    db_url, bucket_path = f"sqlite:///{tmp_path}/test.db", tmp_path / "bucket"
+    loaded, waiting = (FakeSource(records=(person("Bach, J. S."),), name=name) for name in ("one", "two"))
+    for source in (loaded, waiting):
+        Scraper(source).fetch_to_bucket(LocalBucket(bucket_path))
+    with init_db(get_engine(db_url))() as session:
+        ingest_source(session, loaded)
+
+    assert cmd_stats(_ns(database_url=db_url, bucket_path=str(bucket_path))) == 0
+    assert "in the bucket, never loaded: two\n" in capsys.readouterr().out
 
 
 # ---------------------------------------------------------------------------
@@ -218,7 +238,7 @@ def test_cmd_stats_shows_work_and_mention_counts(tmp_path: Path, capsys: pytest.
     db_url = f"sqlite:///{tmp_path}/test.db"
     _ingest(db_url, mention("Symphony No. 5, Op. 67", "Beethoven, Ludwig van"))
 
-    assert cmd_stats(_ns(database_url=db_url)) == 0
+    assert cmd_stats(_ns(database_url=db_url, bucket_path=str(tmp_path / "bucket"))) == 0
     out = capsys.readouterr().out
     assert "works (resolved):        1" in out
     assert "work mentions:           1" in out
@@ -443,7 +463,7 @@ def test_cmd_stats_shows_person_dedup_counts(tmp_path: Path, capsys: pytest.Capt
     cmd_dedupe_persons(_ns(database_url=db_url))
     capsys.readouterr()  # drop dedupe output
 
-    assert cmd_stats(_ns(database_url=db_url)) == 0
+    assert cmd_stats(_ns(database_url=db_url, bucket_path=str(tmp_path / "bucket"))) == 0
     out = capsys.readouterr().out
     assert "person duplicates linked: 1" in out
     assert "person matches to review: 1" in out
@@ -466,6 +486,44 @@ def test_cmd_dedupe_persons_reset_lets_the_pass_re_decide(
     out = capsys.readouterr().out
     assert "reset 2 machine match(es)" in out
     assert "auto-linked 1" in out
+
+
+@pytest.mark.parametrize("reset", [False, True])
+def test_cmd_dedupe_persons_dry_run_shows_decisions_and_changes_nothing(
+    reset: bool, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    db_url = f"sqlite:///{tmp_path}/test.db"
+    _ingest_varied_people(db_url)
+    if reset:
+        cmd_dedupe_persons(_ns(database_url=db_url))
+    before = (tmp_path / "test.db").read_bytes()
+    capsys.readouterr()
+
+    assert cmd_dedupe_persons(_ns(database_url=db_url, reset=reset, dry_run=True, sample=1)) == 0
+
+    out = capsys.readouterr().out
+    assert "auto-linked 1" in out
+    assert "1  auto_linked" in out
+    assert "1  needs_review" in out
+    assert "1 of 2 decision(s), at random:" in out
+    assert "dry run: nothing was changed" in out
+    assert (tmp_path / "test.db").read_bytes() == before
+
+
+def test_cmd_dedupe_persons_dry_run_without_new_decisions(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    db_url = f"sqlite:///{tmp_path}/test.db"
+    _ingest_varied_people(db_url)
+    cmd_dedupe_persons(_ns(database_url=db_url))
+    before = (tmp_path / "test.db").read_bytes()
+    capsys.readouterr()
+
+    assert cmd_dedupe_persons(_ns(database_url=db_url, dry_run=True)) == 0
+    assert "at random" not in capsys.readouterr().out
+    assert cmd_dedupe_persons(_ns(database_url=db_url, dry_run=True, recluster_only=True)) == 0
+    assert "dry run: nothing was changed" in capsys.readouterr().out
+    assert (tmp_path / "test.db").read_bytes() == before
 
 
 def test_cmd_dedupe_persons_that_fails_after_a_reset_keeps_the_old_links(
@@ -827,16 +885,20 @@ def test_cmd_performer_names_writes_the_credited_names(
 # ---------------------------------------------------------------------------
 
 
-def test_cmd_fetch_then_load_round_trip(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+def test_cmd_fetch_then_load_round_trip(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
     from composer_scrapers import REGISTRY
 
     db_url = f"sqlite:///{tmp_path}/test.db"
     bucket_path = str(tmp_path / "bucket")
     fake = FakeSource(records=(person("Bach, Johann Sebastian"),), name="fake")
+    fake.skipped = ["page 7", "page 9"]
     monkeypatch.setitem(REGISTRY, "fake", fake)
 
     rc = cmd_fetch(_ns(source="fake", max_pages=None, bucket_path=bucket_path))
     assert rc == 0
+    assert "skipped 2 page(s) that kept failing, page 7 first" in capsys.readouterr().out
     ndjson_files = list((tmp_path / "bucket" / "fake").glob("*/records.ndjson"))
     assert len(ndjson_files) == 1  # raw snapshot on disk before anything touches the DB
     manifest = json.loads((ndjson_files[0].parent / "manifest.json").read_text())
@@ -1250,7 +1312,9 @@ def test_fetch_options_come_from_the_settings(tmp_path: Path, monkeypatch: pytes
     monkeypatch.setattr(settings, "scraper_contact_email", "someone@example.org")
     monkeypatch.setattr(settings, "page_cache_path", str(tmp_path / "pages.db"))
     monkeypatch.setattr(settings, "performer_names_path", str(tmp_path / "names.txt"))
+    monkeypatch.setattr(settings, "wikidata_sparql_url", "https://query-next.example/sparql")
     options = fetch_options()
+    assert options.wikidata_sparql_url == "https://query-next.example/sparql"
     assert options.contact_email == "someone@example.org"
     assert options.page_cache_path == tmp_path / "pages.db"
     assert options.performer_names_path == tmp_path / "names.txt"
@@ -1328,7 +1392,9 @@ def test_promote_compares_quality_with_the_gold_it_replaces(
 
     add("Gustav Mahler", SourceClaim("born_on", value="1860"))
     assert cmd_promote(args) == 0
-    assert "no earlier gold to compare with" in capsys.readouterr().out
+    out = capsys.readouterr().out
+    assert "no earlier gold to compare with" in out
+    assert "make graph" in out  # what fills the connections a promote empties
 
     assert cmd_promote(args) == 0
     assert "nothing got worse" in capsys.readouterr().out
@@ -1499,13 +1565,8 @@ def test_main_routes_load_and_its_old_name(
 def _fetch_twice(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> str:
     """Fetch a fake source twice into a bucket, the second time with a new
     version of one record and without the other; returns the bucket path."""
-    import composer_bronze.scraper
     from composer_scrapers import REGISTRY
 
-    # Pinned: snapshot ids have one-second resolution, and two fetches within
-    # one second would otherwise sort by their random suffix.
-    run_ids = iter(["2026-07-01T10:00:00-aaaaaaaa", "2026-08-01T10:00:00-bbbbbbbb"])
-    monkeypatch.setattr(composer_bronze.scraper, "new_snapshot_id", lambda: next(run_ids))
     bucket_path = str(tmp_path / "bucket")
     for records in (
         (person("Bach, Johann Sebastian", external_id="p1"), person("Purcell, Henry", external_id="p2")),

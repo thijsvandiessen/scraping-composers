@@ -22,18 +22,13 @@ from typing import Any
 from composer_http import SourceSession
 from composer_schema.premiere import PREMIERE_KEY, supersedes
 
-from .. import HttpSourceAdapter, RefreshCadence, WorkMentionDocument
+from .. import WorkMentionDocument
+from .adapter import WikidataSource
 from .parse import BARE_QID, BASE_URL, ENTITY, format_time, label, language, literal
 from .query import (
-    LABEL_LANGUAGES,
-    PAGE_SIZE,
-    REQUEST_DELAY_S,
-    TIMEOUT_S,
-    numeric_qids,
+    WorkSet,
     qid,
-    run_covered_query,
-    run_query,
-    values,
+    work_pages,
 )
 
 log = logging.getLogger(__name__)
@@ -60,20 +55,7 @@ WHERE {{
 }}
 """
 
-
-def _fetch_work_qids(session: SourceSession) -> list[str]:
-    """Every QID with a premiere date and a composer, numerically ordered."""
-    qids = {qid(row) for row in run_query(session, WORK_ID_QUERY, "work id list")}
-    return numeric_qids(qids)
-
-
-def _fetch_work_page(session: SourceSession, qids: list[str]) -> list[dict[str, Any]]:
-    """The detail rows for one batch of works. Every bound id matched the id
-    query's required patterns, so each must come back; a short answer means
-    rows went missing in transit (issue #181) and fails the run -- and is
-    never mirrored."""
-    query = WORK_QUERY.format(values=values(qids), languages=LABEL_LANGUAGES)
-    return run_covered_query(session, query, qids, f"page of {len(qids)} works", item_label="works")
+PREMIERED_WORKS = WorkSet("wikidata_works", "works with a premiere date", WORK_ID_QUERY, WORK_QUERY)
 
 
 def _fold_work_rows(rows: list[dict[str, Any]]) -> dict[str, dict[str, Any]]:
@@ -151,27 +133,12 @@ def _mentions_from_rows(rows: list[dict[str, Any]], ingested_at: datetime) -> li
     return mentions
 
 
-class WikidataWorksAdapter(HttpSourceAdapter[WorkMentionDocument]):
+class WikidataWorksAdapter(WikidataSource[WorkMentionDocument]):
     name = "wikidata_works"
-    base_url = BASE_URL
-    cadence = RefreshCadence.YEARLY
-    request_delay_s = REQUEST_DELAY_S
-    timeout_s = TIMEOUT_S
 
     def scrape(self, session: SourceSession, max_pages: int | None = None) -> Iterator[WorkMentionDocument]:
         """Yield a mention for every work Wikidata records a premiere for.
         ``max_pages`` caps the number of batches, for test runs; ids are
         numerically ordered, so a capped run sees the longest-known works."""
-        qids = _fetch_work_qids(session)
-        if not qids:
-            raise RuntimeError("wikidata returned no works with a premiere date")
-        batches = [qids[i : i + PAGE_SIZE] for i in range(0, len(qids), PAGE_SIZE)]
-        if max_pages is not None and max_pages < len(batches):
-            log.info("stopping after max_pages=%d", max_pages)
-            batches = batches[:max_pages]
-        log.info("wikidata_works: %d works in %d pages", len(qids), len(batches))
-
-        for page, batch in enumerate(batches, start=1):
-            mentions = _mentions_from_rows(_fetch_work_page(session, batch), datetime.now(UTC))
-            log.info("wikidata_works page %d/%d: %d mentions", page, len(batches), len(mentions))
-            yield from mentions
+        for rows in work_pages(session, PREMIERED_WORKS, max_pages):
+            yield from _mentions_from_rows(rows, datetime.now(UTC))

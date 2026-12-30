@@ -31,14 +31,13 @@ from typing import Any
 
 from composer_http import SourceSession
 
-from .. import EntityDocument, HttpSourceAdapter, RefreshCadence, SourceClaim
+from .. import EntityDocument, SourceClaim
+from .adapter import WikidataSource
 from .parse import BARE_QID, BASE_URL, ENTITY, label, language, literal
 from .query import (
     LABEL_LANGUAGES,
-    PAGE_SIZE,
-    REQUEST_DELAY_S,
-    TIMEOUT_S,
     numeric_qids,
+    pages,
     qid,
     run_covered_query,
     run_query,
@@ -227,12 +226,8 @@ def _place_document(item_qid: str, place: dict[str, Any], ingested_at: datetime)
     )
 
 
-class WikidataPlacesAdapter(HttpSourceAdapter[EntityDocument]):
+class WikidataPlacesAdapter(WikidataSource[EntityDocument]):
     name = "wikidata_places"
-    base_url = BASE_URL
-    cadence = RefreshCadence.YEARLY
-    request_delay_s = REQUEST_DELAY_S
-    timeout_s = TIMEOUT_S
 
     def scrape(self, session: SourceSession, max_pages: int | None = None) -> Iterator[EntityDocument]:
         """Yield every place a composer points at, then the places containing
@@ -243,15 +238,14 @@ class WikidataPlacesAdapter(HttpSourceAdapter[EntityDocument]):
             raise RuntimeError("wikidata returned no composer places")
         log.info("wikidata_places: %d places composers point at", len(pending))
         seen = set(pending)
-        pages = 0
+        asked = 0
         for round_no in range(1, MAX_ROUNDS + 1):
             parents: set[str] = set()
-            for start in range(0, len(pending), PAGE_SIZE):
-                if max_pages is not None and pages >= max_pages:
+            for batch in pages(pending):
+                if max_pages is not None and asked >= max_pages:
                     log.info("stopping after max_pages=%d", max_pages)
                     return
-                batch = pending[start : start + PAGE_SIZE]
-                pages += 1
+                asked += 1
                 ingested_at = datetime.now(UTC)
                 places = _fold_place_rows(_fetch_place_page(session, batch))
                 named = 0

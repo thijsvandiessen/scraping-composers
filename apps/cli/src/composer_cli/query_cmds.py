@@ -1,6 +1,7 @@
 import argparse
 from dataclasses import dataclass
 
+from composer_bronze import LocalBucket
 from composer_models import (
     Claim,
     ConcertParticipant,
@@ -17,6 +18,7 @@ from composer_models import (
 from composer_models.db import init_db
 from composer_models.normalize import dedup_key, wikidata_id
 from composer_warehouse.ingestion import unconfirmed_counts
+from composer_warehouse.rebuild import replayable_sources
 from sqlalchemy import func, or_, select
 from sqlalchemy.orm import Session, aliased
 
@@ -95,6 +97,12 @@ def cmd_stats(args: argparse.Namespace) -> int:
         ).all()
         for name, count in per_source:
             print(f"  {name}: {count}")
+        loaded = set(session.scalars(select(Source.name)))
+        waiting = [
+            name for name, _ in replayable_sources(LocalBucket(args.bucket_path)) if name not in loaded
+        ]
+        if waiting:
+            print(f"in the bucket, never loaded: {', '.join(waiting)}")
 
         works = session.scalar(select(func.count(Work.id)))
         titles = session.scalar(select(func.count(WorkTitle.id)))

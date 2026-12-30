@@ -88,7 +88,11 @@ class SourceSession:
         self.delay_s = self.pacer.delay_s if self.pacer is not None else 0.0
         self.max_age = max_age
         self.cache = cache
+        #: Where the source's API is, when the caller chose another than its usual one.
+        self.api_url: str | None = None
         self.requests = 0
+        #: The label of every page given up on (see :meth:`skip`), for the run's manifest.
+        self.skipped: list[str] = []
         self._last_request: float | None = None
 
     def __enter__(self) -> Self:
@@ -221,12 +225,17 @@ class SourceSession:
         valid: Validator | None = None,
         retries: int = DEFAULT_RETRIES,
     ) -> str | None:
-        """:meth:`get_text`, but a failure is logged and answered with ``None``."""
+        """:meth:`get_text`, but a failure is noted (:meth:`skip`) and answered with ``None``."""
         try:
             return self.get_text(url, label=label, mirror=mirror, valid=valid, retries=retries)
         except httpx.HTTPError as exc:
-            log.warning("%s: skipping %s: %s", self.source, label, exc)
+            self.skip(label, exc)
             return None
+
+    def skip(self, label: str, reason: object) -> None:
+        """Go on without the page *label* names, and say so in the log and the run's manifest."""
+        log.warning("%s: skipping %s: %s", self.source, label, reason)
+        self.skipped.append(label)
 
     def get_bytes(self, url: str, *, label: str, retries: int = DEFAULT_RETRIES) -> bytes:
         """GET *url* as raw bytes (a gzipped sitemap, say). Never mirrored."""
@@ -281,7 +290,8 @@ class SourceSession:
                 f"pace {self.delay_s:.2f}s → {pacer.delay_s:.2f}s"
                 f" (fastest {pacer.fastest_s:.2f}s, floor {pacer.floor_s:.2f}s, {pacer.backoffs} backoffs); "
             )
-        return f"{self.requests} requests; {pace}page mirror: {mirror}"
+        skipped = f"{len(self.skipped)} skipped; " if self.skipped else ""
+        return f"{self.requests} requests; {skipped}{pace}page mirror: {mirror}"
 
 
 def parse_json_object(text: str) -> dict[str, Any] | None:

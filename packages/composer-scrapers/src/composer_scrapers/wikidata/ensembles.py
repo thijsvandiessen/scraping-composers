@@ -32,14 +32,14 @@ from typing import Any
 from composer_http import SourceSession
 from composer_schema import CLASSICAL_NAME_CUES, ensemble_type_from_name
 
-from .. import EntityDocument, HttpSourceAdapter, RefreshCadence, SourceClaim
+from .. import EntityDocument, SourceClaim
+from .adapter import WikidataSource
 from .parse import BARE_QID, BASE_URL, ENTITY, label, language, literal
 from .query import (
     LABEL_LANGUAGES,
-    PAGE_SIZE,
-    REQUEST_DELAY_S,
-    TIMEOUT_S,
+    capped,
     numeric_qids,
+    pages,
     qid,
     run_covered_query,
     run_query,
@@ -431,12 +431,8 @@ def _documents_from_rows(
     return documents
 
 
-class WikidataEnsemblesAdapter(HttpSourceAdapter[EntityDocument]):
+class WikidataEnsemblesAdapter(WikidataSource[EntityDocument]):
     name = "wikidata_ensembles"
-    base_url = BASE_URL
-    cadence = RefreshCadence.YEARLY
-    request_delay_s = REQUEST_DELAY_S
-    timeout_s = TIMEOUT_S
 
     def scrape(self, session: SourceSession, max_pages: int | None = None) -> Iterator[EntityDocument]:
         """Yield every orchestra, choir, string quartet and opera company on
@@ -446,10 +442,7 @@ class WikidataEnsemblesAdapter(HttpSourceAdapter[EntityDocument]):
         if not qids:
             raise RuntimeError("wikidata returned no ensemble ids")
         population = set(qids)
-        batches = [qids[i : i + PAGE_SIZE] for i in range(0, len(qids), PAGE_SIZE)]
-        if max_pages is not None and max_pages < len(batches):
-            log.info("stopping after max_pages=%d", max_pages)
-            batches = batches[:max_pages]
+        batches = capped(pages(qids), max_pages)
         log.info("wikidata_ensembles: %d ensembles in %d pages", len(qids), len(batches))
 
         for page, batch in enumerate(batches, start=1):

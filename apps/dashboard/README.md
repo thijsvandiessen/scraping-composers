@@ -10,7 +10,7 @@ with one page per pipeline phase:
   **Abandon** button, for a fetch whose process was killed (see the
   [admin API](../admin-api/README.md)); an older one is flagged too, since the
   page otherwise shows only the last snapshot and it still blocks fetching.
-- **Load** — every raw snapshot in the bucket (status, record count, size)
+- **Load** — every raw snapshot in the bucket (status, record count, pages skipped, size)
   with a **Load into DB** button on complete ones, plus the recent-loads log.
 - **Promote** — gold status (last rebuild, curation stats), the rule-1
   thresholds, and the button to rebuild gold from silver.

@@ -37,6 +37,7 @@ class SnapshotOut(_APIModel):
     record_count: int | None = None
     size_bytes: int = 0
     error: str | None = None
+    skipped_count: int | None = None
 
 
 class ScraperOut(_APIModel):

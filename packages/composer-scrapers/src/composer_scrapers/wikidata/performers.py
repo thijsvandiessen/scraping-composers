@@ -30,18 +30,18 @@ from pathlib import Path
 from composer_http import SourceSession
 from composer_schema.instruments import instruments_in
 
-from .. import EntityDocument, HttpSourceAdapter, RefreshCadence, SourceClaim
-from .parse import BASE_URL, entity_qid, label, records_from_rows
+from .. import EntityDocument, SourceClaim
+from .adapter import WikidataSource
+from .parse import entity_qid, label, records_from_rows
 from .query import (
     LABEL_LANGUAGES,
     OCCUPATIONS,
-    PAGE_SIZE,
-    REQUEST_DELAY_S,
-    TIMEOUT_S,
+    capped,
     fetch_metrics,
     fetch_names,
     fetch_page,
     numeric_qids,
+    pages,
     qid,
     run_query,
     values,
@@ -201,12 +201,8 @@ def fetch_playing(session: SourceSession, qids: list[str]) -> dict[str, Playing]
     return found
 
 
-class WikidataPerformersAdapter(HttpSourceAdapter[EntityDocument]):
+class WikidataPerformersAdapter(WikidataSource[EntityDocument]):
     name = "wikidata_performers"
-    base_url = BASE_URL
-    cadence = RefreshCadence.YEARLY
-    request_delay_s = REQUEST_DELAY_S
-    timeout_s = TIMEOUT_S
 
     def scrape(self, session: SourceSession, max_pages: int | None = None) -> Iterator[EntityDocument]:
         """Yield every musician who carries one of the listed names.
@@ -218,10 +214,7 @@ class WikidataPerformersAdapter(HttpSourceAdapter[EntityDocument]):
             raise RuntimeError("no file of performer names to look up: set PERFORMER_NAMES_PATH")
         names = read_names(path)
         musicians = fetch_musician_occupations(session)
-        batches = [names[i : i + NAME_BATCH] for i in range(0, len(names), NAME_BATCH)]
-        if max_pages is not None and max_pages < len(batches):
-            log.info("stopping after max_pages=%d", max_pages)
-            batches = batches[:max_pages]
+        batches = capped(pages(names, NAME_BATCH), max_pages)
         found: set[str] = set()
         for number, batch in enumerate(batches, start=1):
             found |= fetch_named(session, batch, musicians)
@@ -229,11 +222,11 @@ class WikidataPerformersAdapter(HttpSourceAdapter[EntityDocument]):
         if not found:
             raise RuntimeError(f"wikidata knows no musician by any of {len(names)} names")
 
-        qids = numeric_qids(found)
-        for start in range(0, len(qids), PAGE_SIZE):
-            page = qids[start : start + PAGE_SIZE]
+        done = 0
+        for page in pages(numeric_qids(found)):
             yield from self._page(session, page)
-            log.info("wikidata_performers: %d/%d musicians", start + len(page), len(qids))
+            done += len(page)
+            log.info("wikidata_performers: %d/%d musicians", done, len(found))
 
     def _page(self, session: SourceSession, page: list[str]) -> Iterator[EntityDocument]:
         rows = fetch_page(session, page)

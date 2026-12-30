@@ -46,6 +46,7 @@ if TYPE_CHECKING:
 
 def _add_query_parsers(sub: _SubParsers) -> None:
     p_stats = sub.add_parser("stats", help="show dataset counts")
+    _add_bucket_path_arg(p_stats)
     p_stats.set_defaults(func=cmd_stats)
 
     p_claims = sub.add_parser(
@@ -305,6 +306,19 @@ def _add_person_parsers(sub: _SubParsers) -> None:
         action="store_true",
         help="skip scoring and just rebuild the links from the pairs already recorded",
     )
+    p_dedupe.add_argument(
+        "--dry-run",
+        action="store_true",
+        help="run the whole pass, show what it decided (counts per method and a random sample), "
+        "and change nothing; combine with --reset to see every pair decided afresh",
+    )
+    p_dedupe.add_argument(
+        "--sample",
+        type=int,
+        default=30,
+        metavar="N",
+        help="how many decisions a --dry-run prints (default: %(default)s)",
+    )
     p_dedupe.set_defaults(func=cmd_dedupe_persons)
 
     p_names = sub.add_parser(
@@ -362,13 +376,13 @@ def _add_person_parsers(sub: _SubParsers) -> None:
     )
     p_link_genres.set_defaults(func=cmd_link_genres)
 
-    p_preview = sub.add_parser(
+    p_person_review = sub.add_parser(
         "person-review", help="list (or resolve) person duplicate pairs flagged for review"
     )
-    p_preview.add_argument("--limit", type=int, default=20, help="max pairs to list")
-    p_preview.add_argument("--accept", type=int, metavar="MATCH_ID", help="confirm a duplicate link")
-    p_preview.add_argument("--reject", type=int, metavar="MATCH_ID", help="reject a proposed link")
-    p_preview.set_defaults(func=cmd_person_review)
+    p_person_review.add_argument("--limit", type=int, default=20, help="max pairs to list")
+    p_person_review.add_argument("--accept", type=int, metavar="MATCH_ID", help="confirm a duplicate link")
+    p_person_review.add_argument("--reject", type=int, metavar="MATCH_ID", help="reject a proposed link")
+    p_person_review.set_defaults(func=cmd_person_review)
 
 
 _LOG_LEVELS = ("DEBUG", "INFO", "WARNING", "ERROR")

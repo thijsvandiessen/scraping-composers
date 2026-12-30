@@ -28,6 +28,7 @@ from datetime import UTC, datetime
 from composer_http import SourceSession
 
 from .. import EntityDocument, HttpSourceAdapter, RefreshCadence, SourceClaim, WorkMentionDocument
+from ..scoring import scoring_claims
 from .catalogue import WorkLink
 from .fetch import BASE_URL, MIN_REQUEST_DELAY_S, REQUEST_DELAY_S, iter_work_pages
 from .works import ParsedWork, duration_minutes, parse_work
@@ -54,6 +55,7 @@ def _claims(work: ParsedWork) -> tuple[SourceClaim, ...]:
         claims.append(SourceClaim("published_by", object_kind="publisher", object_label=publisher))
     if scoring := work.fields.get("scoring"):
         claims.append(SourceClaim("has_scoring", value=scoring))
+        claims.extend(scoring_claims(scoring))
     if minutes := duration_minutes(work.fields.get("duration")):
         claims.append(SourceClaim("has_duration", value=str(minutes)))
     if year := work.fields.get("year"):

@@ -1,0 +1,31 @@
+name: Wikidata live
+
+# Not a PR check: an outage at Wikidata must not block a merge.
+on:
+  schedule:
+    - cron: "23 4 * * 1"
+  workflow_dispatch:
+    inputs:
+      endpoint:
+        description: Query service to ask
+        type: choice
+        options:
+          - https://query.wikidata.org/sparql
+          - https://query-next.wikidata.org/sparql
+
+permissions:
+  contents: read
+
+jobs:
+  wikidata:
+    name: each source's first page
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: ./.github/actions/setup-toolchain
+      - run: mise run --skip-deps test:wikidata
+        env:
+          COMPOSER_TEST_WIKIDATA_URL: ${{ inputs.endpoint }}
+          # What the User-Agent offers Wikimedia as a way to reach us.
+          SCRAPER_CONTACT_EMAIL: ${{ github.server_url }}/${{ github.repository }}/issues

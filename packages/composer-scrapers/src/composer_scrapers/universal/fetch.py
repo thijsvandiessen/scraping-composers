@@ -155,7 +155,7 @@ def _fetch_batch(session: SourceSession, selections: dict[str, str], *, label: s
         return _nodes(_post(session, _query(list(selections.values())), label=label))
     except httpx.HTTPError as exc:
         if len(selections) == 1:
-            log.warning("skipping %s: %s", label, exc)
+            session.skip(label, exc)
             return {}
         aliases = list(selections)
         middle = len(aliases) // 2

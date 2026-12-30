@@ -118,6 +118,45 @@ def walk_referenced(build: GoldBuild, referenced: set[uuid.UUID]) -> None:
     build.kept_other |= build.kept_ensembles - build.kept_roots
 
 
+#: Who taught whom, stated from either end.
+TEACHING = ("student_of", "teacher_of")
+
+
+def collect_teaching_claims(build: GoldBuild) -> None:
+    """Teacher links between a teacher gold only has because a kept pupil names
+    them and anyone else in gold, re-pointed.
+
+    The walk skips claims about people, so Arrau's teacher Martin Krause came
+    over without Krause's own teacher, Liszt, and the line stopped there. Both
+    ends must be in gold already: this brings nobody back that rule 1 dropped."""
+    kept = build.kept_roots | build.kept_other
+    teachers = sorted((p for p in build.all_persons if build.root(p) in build.kept_other), key=str)
+    seen: set[tuple[uuid.UUID, str, uuid.UUID, str | None, int]] = set()
+    for chunk in chunked(teachers):
+        for c in build.silver.execute(
+            select(Claim).where(Claim.subject_id.in_(chunk), Claim.predicate.in_(TEACHING)).order_by(Claim.id)
+        ).scalars():
+            if c.object_id is None:
+                continue
+            subject, obj = build.root(c.subject_id), build.root(c.object_id)
+            key = (subject, c.predicate, obj, c.qualifiers, c.source_id)
+            if obj not in kept or obj == subject or key in seen:
+                continue
+            seen.add(key)
+            build.claim_rows.append(
+                {
+                    "subject_id": subject,
+                    "predicate": c.predicate,
+                    "object_id": obj,
+                    "value": None,
+                    "qualifiers": c.qualifiers,
+                    "source_id": c.source_id,
+                    "record_id": c.record_id,
+                    "created_at": c.created_at,
+                }
+            )
+
+
 def collect_other_literal_claims(build: GoldBuild) -> None:
     """Own claims of kept non-person entities (literals, e.g. mentioned_in),
     plus those of the name variants folded onto a kept ensemble, re-pointed."""

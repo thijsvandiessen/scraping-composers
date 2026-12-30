@@ -38,6 +38,10 @@ class Settings(BaseSettings):
     # from silver by `composer-ingest performer-names`.
     performer_names_path: str = "./performer-names.txt"
 
+    # The endpoint the Wikidata sources query; unset is the one they were written
+    # for (composer_scrapers.wikidata.query.SPARQL_URL). See #520 before changing it.
+    wikidata_sparql_url: str | None = None
+
     # The pipeline history: one NDJSON line per pipeline command, with its
     # timings, appended and never rewritten (see composer_cli.history). Empty
     # switches it off.

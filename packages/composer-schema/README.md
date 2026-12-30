@@ -60,6 +60,9 @@ or the scraper stack.
   (Chester/Novello `3223 / 2230 / timp.perc / str[8]`, Boosey
   `3.2.2.3 - 2.2.3.0 - timp - strings[6]`) into the instruments a work
   includes.
+- `scoring.py` — reads a catalogue's one scoring field, whichever form it is in
+  (a phrase, shorthand, or a short list like "voice, piano"), into what the work
+  is for and what it includes.
 - `catalogues.py` — catalogue numbers normalised per composer into
   `(scheme, value)` pairs: `K`/`KV` both Köchel for Mozart (lettered numbers as
   `KV6`), `K` as Kirkpatrick for Domenico Scarlatti, Hoboken separators unified,
@@ -134,6 +137,7 @@ uv run --directory packages/composer-schema pytest --rootdir . --cov=composer_sc
 | `test_instrumentation.py` | Scoring categories: combinations yield their parts, ensembles list their members apart, unrecognised scoring yields nothing, Wikidata's instrument labels ("string section", "human voice") found, and the category tables are consistent, `ENSEMBLES` and `SECTIONS` included. |
 | `test_spelling.py` | Bracketed spellings applied: single and multi-word, several in one name, round brackets, a stray space before a comma, transliterations NFKD does not fold (Pärt, Bär, Mørk) and punctuation (Gung'l); left in place when another name (Buchalter, István, Karrer), when it refers further back (Hérold), an annotation (`[-Vogel]`) or the whole name. |
 | `test_shorthand.py` | Real catalogue entries in both dialects: desks, doublings, percussion, string parts, score order, German abbreviations, and refusing what is not shorthand. |
+| `test_scoring.py` | A scoring field read as a phrase, a short list or shorthand; a list with an unread part, an orchestral section or too many parts says nothing. |
 | `test_text.py` | Shared text helpers: diacritic stripping (`strip_diacritics`), whitespace collapsing (`collapse_ws`), and case-insensitive order-preserving deduplication (`distinct_ci`). |
 | `test_instruments.py` | Credits folded onto canonical instruments in English, German and Dutch spellings, period and traditional instruments kept apart, roles, ensembles and unknown words giving nothing, a credit naming two instruments, "bass" as the voice, modern doublings folding into a family and period instruments not, the family table naming only known instruments, no spelling listed under two instruments; and, property-based, a canonical name and a family each their own, canonical idempotent on any text, and case or padding never changing the answer. |
 | `test_parsing_properties.py` | Property-based (Hypothesis) over generated and arbitrary text: no parser raises on junk; `strip_diacritics`/`collapse_ws` idempotent and `distinct_ci` keeping the first of each casefolded value; premiere precedence a strict order that settles on the same date whatever order sources arrive in; catalogue references found in order inside the text, case-insensitive, a range holding every number it spans and a list the same set however it is ordered; instrumentation naming only known categories, a spelling leading with its own; and shorthand counting only instruments it names, each with a positive count. |

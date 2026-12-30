@@ -8,12 +8,16 @@ work's Boosey id:
 
 - a `WorkMentionDocument`, which the work matcher resolves to a canonical `works`
   row, with everything the page stated kept in `raw`;
-- an `EntityDocument` of kind `work`, whose claims (`has_scoring`,
+- an `EntityDocument` of kind `work`, whose claims (`has_scoring`, `written_for`, `includes_instrument`,
   `has_duration`, `composed_in`, `composed_by`, `published_by`) make that
   metadata queryable next to every other claim.
 
-Both are needed because the two land in different tables — `Entity(kind="work")`
-is not the same row as a `Work`, and nothing links them.
+Both are needed because the two land in different tables: `Entity(kind="work")`
+is not the same row as a `Work`. The warehouse links them in `work_entities`.
+
+The scoring is also read (`composer_schema.scoring`): the orchestral shorthand
+(`2.2.2.2 - 4.2.3.1 - timp - str`) as a work for orchestra with the instruments
+it lists, a phrase or short list ("voice, piano") as what the work is for.
 
 ```bash
 uv run composer-ingest fetch boosey --max-pages 5

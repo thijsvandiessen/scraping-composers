@@ -3,6 +3,7 @@ from .connections import entity_connections
 from .ensembles import get_ensemble, list_ensembles
 from .entities import get_entity, get_stats, list_entities
 from .genres import genre_people, get_genre, list_genre_facets
+from .lineage import person_lineage, teaching_path
 from .people import get_person, list_people
 from .recordings import get_recording, list_recordings, person_recordings
 from .works import composer_works, get_work, list_mentions, list_works
@@ -28,5 +29,7 @@ __all__ = [
     "list_recordings",
     "list_works",
     "person_concerts",
+    "person_lineage",
     "person_recordings",
+    "teaching_path",
 ]

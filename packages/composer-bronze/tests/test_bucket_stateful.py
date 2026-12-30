@@ -23,7 +23,7 @@ from composer_bronze.bucket import (
     SnapshotManifest,
     all_document_run_ids,
 )
-from hypothesis import given, settings
+from hypothesis import HealthCheck, given, settings
 from hypothesis import strategies as st
 from hypothesis.stateful import RuleBasedStateMachine, invariant, rule
 
@@ -152,7 +152,10 @@ class BucketMachine(RuleBasedStateMachine):
 TestBucketMachine = BucketMachine.TestCase
 # Every invariant rescans the bucket, so steps cost file IO: half Hypothesis's
 # default examples and steps still reach every mutation tried while writing this.
-TestBucketMachine.settings = settings(max_examples=50, stateful_step_count=25)
+# That IO also makes the time limits a measure of how busy the machine is.
+TestBucketMachine.settings = settings(
+    max_examples=50, stateful_step_count=25, deadline=None, suppress_health_check=[HealthCheck.too_slow]
+)
 
 
 @given(

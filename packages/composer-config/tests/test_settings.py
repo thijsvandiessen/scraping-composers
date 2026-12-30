@@ -30,6 +30,7 @@ def test_defaults() -> None:
     assert s.page_cache_path == "./page-cache.db"
     assert s.page_cache_enabled is True
     assert s.performer_names_path == "./performer-names.txt"
+    assert s.wikidata_sparql_url is None
     assert s.pipeline_log_path == "./pipeline-runs.ndjson"
 
 

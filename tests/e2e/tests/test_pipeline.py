@@ -239,9 +239,9 @@ def test_a_second_ingestion_event_flows_through_to_gold(tmp_path: Path) -> None:
         assert len(list((pipeline.bucket / source).iterdir())) == 2  # bronze keeps both runs
     assert "One-Off Guest" in _labels(pipeline.gold(), "person")
     assert _count(pipeline.gold(), Concert) == 4
-    # Claims are append-only: the corrected value joins the old one rather than
-    # replacing it (pinned at unit level by test_reingest_with_changed_content_updates_record).
-    assert _birthplaces(pipeline.gold(), "Ludwig van Beethoven") == {"Cologne", "Bonn"}
+    # The corrected value replaces the one the same record gave before (pinned at
+    # unit level by composer-warehouse's test_ingest_retract.py).
+    assert _birthplaces(pipeline.gold(), "Ludwig van Beethoven") == {"Bonn"}
     with _gold_api(pipeline) as api:
         assert api.get("/v1/concerts").json()["total"] == 4
 

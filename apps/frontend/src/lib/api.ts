@@ -5,10 +5,16 @@ import {
   ComposerPageSchema,
   ComposerWorksPageSchema,
   ConnectionsSchema,
+  EntityPageSchema,
+  LineagePathSchema,
+  LineageSchema,
   type ComposerDetail,
   type ComposerPage,
   type ComposerWorksPage,
   type Connections,
+  type EntitySummary,
+  type Lineage,
+  type LineagePath,
 } from "./schemas";
 
 export const PAGE_SIZE = 25;
@@ -72,6 +78,16 @@ async function apiFetch<T>(path: string, schema: ZodType<T>): Promise<T> {
   return schema.parse(await response.json());
 }
 
+/** What was asked for, or null when the id is unknown (404) or not a UUID (422). */
+async function orNull<T>(answer: Promise<T>): Promise<T | null> {
+  try {
+    return await answer;
+  } catch (err) {
+    if (err instanceof ApiError && (err.status === 404 || err.status === 422)) return null;
+    throw err;
+  }
+}
+
 export function listComposers(
   opts: { q?: string; page?: number; sort?: ComposerSort } = {},
 ): Promise<ComposerPage> {
@@ -84,13 +100,8 @@ export function listComposers(
 }
 
 /** Fetch one composer; null when the id is unknown (404) or not a UUID (422). */
-export async function getComposer(id: string): Promise<ComposerDetail | null> {
-  try {
-    return await apiFetch(`/v1/composers/${encodeURIComponent(id)}`, ComposerDetailSchema);
-  } catch (err) {
-    if (err instanceof ApiError && (err.status === 404 || err.status === 422)) return null;
-    throw err;
-  }
+export function getComposer(id: string): Promise<ComposerDetail | null> {
+  return orNull(apiFetch(`/v1/composers/${encodeURIComponent(id)}`, ComposerDetailSchema));
 }
 
 export function listComposerWorks(
@@ -116,7 +127,7 @@ export function listComposerWorks(
  * *drawing*, not of the data: the endpoint will happily return a hundred
  * edges, and a hundred edges is not a picture anyone can read.
  */
-export async function getConnections(
+export function getConnections(
   entityId: string,
   opts: { limit?: number; perRelation?: number; minWeight?: number; rank?: ConnectionRank } = {},
 ): Promise<Connections | null> {
@@ -127,13 +138,28 @@ export async function getConnections(
   if (opts.perRelation) params.set("per_relation", String(opts.perRelation));
   if (opts.minWeight && opts.minWeight > 1) params.set("min_weight", String(opts.minWeight));
   if (opts.rank) params.set("rank", opts.rank);
-  try {
-    return await apiFetch(
+  return orNull(
+    apiFetch(
       `/v1/entities/${encodeURIComponent(entityId)}/connections?${params.toString()}`,
       ConnectionsSchema,
-    );
-  } catch (err) {
-    if (err instanceof ApiError && (err.status === 404 || err.status === 422)) return null;
-    throw err;
-  }
+    ),
+  );
+}
+
+/** The person's teachers and pupils, by generation; null for an unknown person. */
+export function getLineage(personId: string): Promise<Lineage | null> {
+  return orNull(apiFetch(`/v1/people/${encodeURIComponent(personId)}/lineage`, LineageSchema));
+}
+
+/** The shortest chain of lessons between two people, with nobody on it when
+ * there is none; null when either is unknown. */
+export function getLineagePath(from: string, to: string): Promise<LineagePath | null> {
+  const params = new URLSearchParams({ from, to });
+  return orNull(apiFetch(`/v1/lineage/path?${params.toString()}`, LineagePathSchema));
+}
+
+/** People whose name holds `q`, an exact match first. */
+export async function findPeople(q: string): Promise<EntitySummary[]> {
+  const params = new URLSearchParams({ q, kind: "person", limit: String(PAGE_SIZE) });
+  return (await apiFetch(`/v1/entities?${params.toString()}`, EntityPageSchema)).items;
 }

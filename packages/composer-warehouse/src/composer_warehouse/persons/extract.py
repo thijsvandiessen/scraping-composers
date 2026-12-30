@@ -31,6 +31,8 @@ _PARTICLES = frozenset({"van", "von", "de", "del", "della", "di", "du", "la", "l
 # carrying one gets no alternates at all (see :func:`parse_name`).
 _SUFFIXES = frozenset({"i", "ii", "iii", "sr", "snr", "jr", "jun", "sen"})
 
+_MAX_SURNAME_WORDS = 4
+"""The longest surname a plain name is read with. Some labels are a sentence."""
 
 _JUNIOR_SENIOR = frozenset({"sr", "snr", "jr", "jun", "sen"})
 """The suffixes that are never a surname, wherever they are written. The Roman
@@ -206,6 +208,13 @@ def parse_name(label: str) -> PersonName:
             # "Agathe Backer Grøndahl" / "Agathe Backergrøndahl": the last two
             # words may be one double-barrelled surname.
             alternates.append(_collapsed(normalized, toks[i - 1 :], given[:-1], ()))
+        # "Adam Michna z Otradovic" / "Michna z Otradovic, Adam": the surname may
+        # be longer still. Only the comma form says so, and it runs together the
+        # same words, so nothing but that whole surname meets these readings.
+        for start in range(max(1, len(toks) - _MAX_SURNAME_WORDS), len(toks) - 2):
+            words = tuple(t for t in toks[:start] if t not in _PARTICLES)
+            if start < i - (not particles) and words:
+                alternates.append(_collapsed(normalized, toks[start:], (*words, *suffix), ()))
 
     surname = " ".join(surname_tokens)
     if _SUFFIXES.intersection(_tokens(label)):

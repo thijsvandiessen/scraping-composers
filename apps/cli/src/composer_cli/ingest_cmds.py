@@ -35,6 +35,8 @@ def cmd_fetch(args: argparse.Namespace) -> int:
     ndjson = Path(args.bucket_path) / args.source / run_id / "records.ndjson"
     print(f"fetched {args.source} → {ndjson}")
     print(f"run_id: {run_id}")
+    if skipped := adapter.skipped:
+        print(f"skipped {len(skipped)} page(s) that kept failing, {skipped[0]} first; fetch again to retry")
     return 0
 
 
@@ -208,6 +210,7 @@ def cmd_promote(args: argparse.Namespace) -> int:
         if key not in in_quality:
             print(f"  {key.replace('_', ' '):<22} {value}")
     _print_quality(stats, before)
+    print("\nthe new gold has no connections yet, so their pages answer 503: run `make graph` to fill them")
     return 0
 
 

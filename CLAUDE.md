@@ -4,11 +4,12 @@ Before opening a PR, run everything CI runs and fix anything that fails —
 CI gives no fix-up round trip on this repo (squash-merge, so a failing PR
 just blocks). All commands below run from the repo root unless noted.
 
-`mise run ci` runs all of it except the two service suites, which need
-Docker: `mise run test:postgres` and `mise run test:neo4j`. The tasks live in
-`mise.toml`, which also pins uv, Node and pnpm for local machines and for CI. The
-sections below are what those tasks run and why. When a check changes here,
-change its task, and the CI job if there is one, in the same PR.
+`mise run ci` runs all of it except the two service suites, which need a
+server: `mise run test:postgres` and `mise run test:neo4j`. The tasks live in
+`mise.toml`, which also pins uv, Node and pnpm, and CI runs the same tasks with
+the same versions. So a check changes in one place, its task; the sections below
+say why each exists and what trips people up, not the commands (`mise tasks`
+lists those).
 
 `main`'s branch protection lists every CI job as a required check, matrix
 entries by name (`tests (apps/cli)`, `postgres tests (...)`). Adding, renaming
@@ -16,16 +17,11 @@ or removing a job or a matrix member means updating that list too, or a PR
 either waits forever on a check that never reports or merges without the new
 one: `gh api repos/{owner}/{repo}/branches/main/protection/required_status_checks`.
 
-Run this once before anything else below:
-
-```
-uv sync --locked
-```
-
-CI uses `--locked` (fails if `uv.lock` is out of sync with a `pyproject.toml`
-instead of silently re-resolving it), while a bare `uv run ...` will happily
-paper over that drift. Do this first or a stale lockfile can pass locally and
-still fail CI.
+Every task that needs Python first runs `uv sync --locked`, which fails if
+`uv.lock` is out of sync with a `pyproject.toml` instead of silently
+re-resolving it. A bare `uv run ...` papers over that drift, so run
+`mise run install` once before working without the tasks, or a stale lockfile
+passes locally and fails CI.
 
 ## Tests (per workspace member)
 
@@ -34,8 +30,14 @@ suite), is tested independently (its own `pyproject.toml`, isolated from the
 others):
 
 ```
-uv run --directory <member> pytest --rootdir . --cov=<import_name> --cov-report=term-missing
+mise run test                       # every member, with CI's coverage floors
+mise run test apps/cli tests/e2e    # just these
 ```
+
+The members and their coverage floors are listed once, as `coverage_floors`
+under `[vars]` in `mise.toml`; the members with Postgres and Neo4j tests beside
+them. CI builds its matrices from those lists (`mise run test:members`), so a
+member added there gets a CI job. A coverage drop below a floor fails CI.
 
 The `--cov` name is the import package, which isn't always the member's name:
 `consumer-api` → `composer_api`, `admin-api` → `composer_admin`, `cli` →
@@ -44,24 +46,11 @@ The `--cov` name is the import package, which isn't always the member's name:
 synthetic sources, because the CLI runs in subprocesses; it says nothing about
 product-code coverage.
 
-CI also enforces a per-member `--cov-fail-under` floor (the `test` matrix in
-`.github/workflows/ci.yml`; `mise run test` passes the same floors, so keep
-the two in step). A coverage drop below a floor fails CI. Run the full matrix
-before opening a PR:
-
-```
-for m in packages/composer-schema packages/composer-models packages/composer-http packages/composer-bronze \
-         packages/composer-scrapers packages/composer-build packages/composer-warehouse packages/composer-gold packages/composer-graph packages/composer-config \
-         apps/consumer-api apps/admin-api apps/cli apps/dashboard tests/e2e; do
-  uv run --directory "$m" pytest --rootdir . -q
-done
-```
-
 CI runs every pytest in parallel through two workflow-level variables:
 `PYTEST_ADDOPTS="-n auto --cov-report=term-missing"`
 (pytest-xdist, one worker per CPU) and `COVERAGE_CORE=sysmon` (coverage via
-`sys.monitoring`, without the tracing slowdown). Export the same two to make the
-loop above match CI and run in a fraction of the time. Tests must therefore be
+`sys.monitoring`, without the tracing slowdown). The test tasks set the same two;
+export them when running pytest by hand. Tests must therefore be
 safe to run in parallel: give each its own temp files and Postgres schemas
 (`pg_database` does), and make tests that share one external resource take turns
 with a lock, as the Neo4j tests do. Don't use `xdist_group` with
@@ -70,7 +59,7 @@ uses to implement groups, so the tests silently spread over workers again.
 
 The setup steps every job shares (mise-action installing the tools pinned in
 `mise.toml`, the uv cache, `uv sync --locked`) live in the composite action
-`.github/actions/setup-python`. To bump uv, Node or pnpm, change `mise.toml`.
+`.github/actions/setup-toolchain`. To bump uv, Node or pnpm, change `mise.toml`.
 
 ## Docs follow the tests
 
@@ -80,41 +69,24 @@ short overview that links to them. When a PR adds, removes or renames a test
 file, or changes what one covers, update that member's Tests section in the
 same PR. The same goes for behaviour a README describes.
 
-Check that each Tests section still names every test file:
-
-```
-for m in $(ls -d packages/* | grep -v composer-scrapers) \
-         apps/consumer-api apps/admin-api apps/cli apps/dashboard tests/e2e; do
-  for t in "$m"/tests/test_*.py; do
-    grep -q "$(basename "$t")" "$m/README.md" || echo "undocumented: $t"
-  done
-done
-```
-
-`composer-scrapers` is left out because its table marks the standard
-`test_<source>.py` / `_adapter` / `_fetch` files with ✓ rather than naming
-them. Check its table by eye when adding a source.
+`mise run docs:check` checks that each Tests section still names every test
+file, and CI's lint job runs it. It leaves `composer-scrapers` out, because its
+table marks the standard `test_<source>.py` / `_adapter` / `_fetch` files with ✓
+rather than naming them. Check its table by eye when adding a source.
 
 ## Postgres-backed tests
 
-Six members (`composer-models`, `composer-build`, `composer-warehouse`, `composer-gold`,
-`admin-api`, `consumer-api`) have tests that need a real Postgres; CI runs them
-in a separate `test-postgres` job. They **skip silently** when
-`COMPOSER_TEST_POSTGRES_URL` is unset, so the matrix above passes without
+The members in `postgres_members` (`mise.toml`) have tests that need a real
+Postgres; CI runs them in a separate `test-postgres` job. They **skip silently**
+when `COMPOSER_TEST_POSTGRES_URL` is unset, so `mise run test` passes without
 Docker — which also means a broken Postgres path looks green locally unless you
-set it:
+run `mise run test:postgres`. That starts the compose service, or uses the
+server `COMPOSER_TEST_POSTGRES_URL` names when it is set.
 
-```
-docker compose up -d postgres
-export COMPOSER_TEST_POSTGRES_URL=postgresql+psycopg://composers:composers@localhost:5433/composers
-for m in packages/composer-models packages/composer-build packages/composer-warehouse packages/composer-gold \
-         apps/admin-api apps/consumer-api; do
-  uv run --directory "$m" pytest --rootdir . -q
-done
-```
-
-No Docker? Any Postgres 17 (what compose and CI run) listening on 5433, with a `composers` database
-owned by a `composers` role, works the same way. With the server binaries
+No Docker? Any Postgres 17 (what compose and CI run) with a `composers` database
+owned by a `composers` role works the same way: point
+`COMPOSER_TEST_POSTGRES_URL` at it
+(`postgresql+psycopg://composers:composers@localhost:5433/composers` below). With the server binaries
 installed (on Debian they sit in `/usr/lib/postgresql/17/bin`, not on `PATH`),
 run as the `postgres` user: `initdb -U composers --auth=trust -D <dir>`, then
 `pg_ctl -D <dir> -o '-p 5433' start`, then `createdb -h localhost -p 5433 -U
@@ -135,15 +107,8 @@ into. Under xdist they take turns: the driver fixtures in `composer-graph` and
 the consumer API's `graph` fixture hold `composer_graph.testing.exclusive_neo4j`
 (a file lock keyed by the server URL) for the whole test, so a new
 graph-backed test is safe as long as it reaches Neo4j through one of them.
-Use a throwaway container:
-
-```
-docker run -d --rm --name neo4j-test -e NEO4J_AUTH=neo4j/composers -p 7690:7687 neo4j:2026.09-community
-export COMPOSER_TEST_NEO4J_URL=bolt://localhost:7690
-for m in packages/composer-graph apps/consumer-api; do
-  uv run --directory "$m" pytest --rootdir . -q
-done
-```
+`mise run test:neo4j` starts a throwaway container for them, or uses the server
+`COMPOSER_TEST_NEO4J_URL` names when it is set.
 
 The consumer API's `/v1/entities/{id}/connections` reads the snapshot
 `composer-ingest export-neo4j` (or `make graph`) stores in gold's
@@ -173,18 +138,15 @@ The `ruff format` is not optional: generated revisions routinely exceed the
 
 ## Types, lint, format
 
-```
-uv run pyright              # strict mode, whole workspace
-uv run ruff check
-uv run ruff format --check
-```
+`mise run typecheck` is pyright in strict mode over the whole workspace.
+`mise run lint` is `ruff check`, `ruff format --check` and a drift check of the
+frontend's `openapi.json` against the consumer API: after changing a route or a
+response model, regenerate it with
+`uv run python apps/frontend/scripts/dump_openapi.py > apps/frontend/openapi.json`.
 
 ## Dependency audit
 
-```
-uv export --frozen --no-emit-workspace --format requirements-txt \
-  | uvx pip-audit --disable-pip --no-deps -r /dev/stdin
-```
+`mise run audit` runs pip-audit over the pinned lock export.
 
 This job can turn red with no code change: a newly published advisory fails
 it on `main` and on every open PR at once. Bump just the affected package with
@@ -194,18 +156,8 @@ lock change into it; the cherry-pick adds nothing once the fix is on `main`.
 
 ## Frontend (only if `apps/frontend` changed)
 
-```
-cd apps/frontend
-pnpm install --frozen-lockfile
-pnpm run lint
-pnpm run format:check
-pnpm test
-pnpm run check
-pnpm run build
-pnpm audit --audit-level high
-```
-
-(`mise run frontend` runs these.)
+`mise run frontend` runs its lint, format check, tests, `astro check`, build and
+`pnpm audit`.
 
 `format:check` (oxfmt) covers the Markdown files under `apps/frontend` too, so
 editing `apps/frontend/README.md` counts as a frontend change. CI's frontend job

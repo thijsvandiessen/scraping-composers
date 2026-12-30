@@ -35,18 +35,14 @@ from typing import Any
 
 from composer_http import SourceSession
 
-from .. import HttpSourceAdapter, RefreshCadence, WorkMentionDocument
+from .. import WorkMentionDocument
+from .adapter import WikidataSource
 from .parse import BASE_URL, ENTITY, entity_qid, label, language, literal
 from .query import (
-    LABEL_LANGUAGES,
-    PAGE_SIZE,
-    REQUEST_DELAY_S,
-    TIMEOUT_S,
+    WorkSet,
     numeric_qids,
     qid,
-    run_covered_query,
-    run_query,
-    values,
+    work_pages,
 )
 
 log = logging.getLogger(__name__)
@@ -83,20 +79,9 @@ WHERE {{
 }}
 """
 
-
-def _fetch_catalogue_qids(session: SourceSession) -> list[str]:
-    """Every QID with a composer and a qualified catalogue code, numerically ordered."""
-    qids = {qid(row) for row in run_query(session, CATALOGUE_ID_QUERY, "catalogued work id list")}
-    return numeric_qids(qids)
-
-
-def _fetch_catalogue_page(session: SourceSession, qids: list[str]) -> list[dict[str, Any]]:
-    """The detail rows for one batch of works; a batch missing a bound id
-    fails the run and is never mirrored (issue #181)."""
-    query = CATALOGUE_QUERY.format(values=values(qids), languages=LABEL_LANGUAGES)
-    return run_covered_query(
-        session, query, qids, f"page of {len(qids)} catalogued works", item_label="works"
-    )
+CATALOGUED_WORKS = WorkSet(
+    "wikidata_catalogue", "works with a catalogue code", CATALOGUE_ID_QUERY, CATALOGUE_QUERY
+)
 
 
 def _fold_catalogue_rows(rows: list[dict[str, Any]]) -> dict[str, dict[str, Any]]:
@@ -173,26 +158,11 @@ def _mentions_from_rows(rows: list[dict[str, Any]], ingested_at: datetime) -> li
     return mentions
 
 
-class WikidataCatalogueAdapter(HttpSourceAdapter[WorkMentionDocument]):
+class WikidataCatalogueAdapter(WikidataSource[WorkMentionDocument]):
     name = "wikidata_catalogue"
-    base_url = BASE_URL
-    cadence = RefreshCadence.YEARLY
-    request_delay_s = REQUEST_DELAY_S
-    timeout_s = TIMEOUT_S
 
     def scrape(self, session: SourceSession, max_pages: int | None = None) -> Iterator[WorkMentionDocument]:
         """Yield a mention for every work Wikidata gives a catalogue number.
         ``max_pages`` caps the number of batches, for test runs."""
-        qids = _fetch_catalogue_qids(session)
-        if not qids:
-            raise RuntimeError("wikidata returned no works with a catalogue code")
-        batches = [qids[i : i + PAGE_SIZE] for i in range(0, len(qids), PAGE_SIZE)]
-        if max_pages is not None and max_pages < len(batches):
-            log.info("stopping after max_pages=%d", max_pages)
-            batches = batches[:max_pages]
-        log.info("wikidata_catalogue: %d works in %d pages", len(qids), len(batches))
-
-        for page, batch in enumerate(batches, start=1):
-            mentions = _mentions_from_rows(_fetch_catalogue_page(session, batch), datetime.now(UTC))
-            log.info("wikidata_catalogue page %d/%d: %d mentions", page, len(batches), len(mentions))
-            yield from mentions
+        for rows in work_pages(session, CATALOGUED_WORKS, max_pages):
+            yield from _mentions_from_rows(rows, datetime.now(UTC))

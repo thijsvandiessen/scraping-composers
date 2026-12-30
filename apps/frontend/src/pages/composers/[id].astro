@@ -4,7 +4,7 @@ import DecadeHistogram from "../../components/DecadeHistogram.astro";
 import FactValues from "../../components/FactValues.astro";
 import WorkListItem from "../../components/WorkListItem.astro";
 import Base from "../../layouts/Base.astro";
-import { getComposer, getConnections, listComposerWorks } from "../../lib/api";
+import { getComposer, getConnections, getLineage, listComposerWorks } from "../../lib/api";
 import { layout } from "../../lib/graph";
 import { HIDDEN_PREDICATES, METRIC_PREDICATES, predicateLabel } from "../../lib/predicates";
 import type { Claim, ComposerWorksPage, Connections } from "../../lib/schemas";
@@ -26,9 +26,10 @@ const period = periodLabel(worksQuery);
 let works: ComposerWorksPage | null = null;
 let worksError: string | null = null;
 let connections: Connections | null = null;
-const [worksResult, connectionsResult] = await Promise.allSettled([
+const [worksResult, connectionsResult, lineageResult] = await Promise.allSettled([
   listComposerWorks(composer.id, { page: worksPage, sort: worksSort, fromYear, toYear }),
   getConnections(composer.id),
+  getLineage(composer.id),
 ]);
 if (worksResult.status === "fulfilled") {
   works = worksResult.value;
@@ -39,6 +40,8 @@ if (worksResult.status === "fulfilled") {
 if (connectionsResult.status === "fulfilled") {
   connections = connectionsResult.value;
 }
+const hasLineage =
+  lineageResult.status === "fulfilled" && (lineageResult.value?.links.length ?? 0) > 0;
 const graph = connections && connections.items.length > 0 ? layout(connections.items) : null;
 
 const worksTotalPages = works ? Math.max(1, Math.ceil(works.total / works.limit)) : 1;
@@ -87,6 +90,12 @@ const metricGroups = groupByPredicate(metrics);
           ` The strongest ${connections.items.length} of ${connections.total}.`}
       </p>
     </>
+  )}
+
+  {hasLineage && (
+    <p class="meta">
+      <a href={`/lineage/${composer.id}`}>Teachers and pupils →</a>
+    </p>
   )}
 
   {facts.length === 0 && <p class="empty">No facts recorded for this composer yet.</p>}

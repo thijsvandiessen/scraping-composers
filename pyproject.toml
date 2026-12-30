@@ -83,40 +83,10 @@ max-statements = 50
 [tool.pyright]
 typeCheckingMode = "strict"
 include = ["packages", "apps", "tests/e2e"]
-# Each member ships a `src` (or Django project root) plus a `tests/` dir; list them as
-# extra import roots so files map to clean module names across the workspace.
-extraPaths = [
-    "packages/composer-schema/src",
-    "packages/composer-schema/tests",
-    "packages/composer-models/src",
-    "packages/composer-models/tests",
-    "packages/composer-http/src",
-    "packages/composer-http/tests",
-    "packages/composer-bronze/src",
-    "packages/composer-bronze/tests",
-    "packages/composer-scrapers/src",
-    "packages/composer-scrapers/tests",
-    "packages/composer-build/src",
-    "packages/composer-build/tests",
-    "packages/composer-warehouse/src",
-    "packages/composer-warehouse/tests",
-    "packages/composer-gold/src",
-    "packages/composer-gold/tests",
-    "packages/composer-graph/src",
-    "packages/composer-graph/tests",
-    "packages/composer-config/src",
-    "packages/composer-config/tests",
-    "apps/consumer-api/src",
-    "apps/consumer-api/tests",
-    "apps/admin-api/src",
-    "apps/admin-api/tests",
-    "apps/cli/src",
-    "apps/cli/tests",
-    "apps/dashboard",
-    "apps/dashboard/tests",
-    "tests/e2e/src",
-    "tests/e2e/tests",
-]
+# No extraPaths: `uv sync` installs every workspace member editable, which is how
+# pyright finds them, and a test's own directory is always on its import path.
+# Each member needs its `py.typed`, or checking one member alone reads the others
+# as untyped libraries (useLibraryCodeForTypes below).
 # Trivial per-member conftests share the module name "conftest"; nothing to type-check there.
 exclude = ["**/conftest.py", "**/.venv", "**/__pycache__", "**/migrations/versions/**"]
 # django, unfold and kagglehub ship no type information. Don't

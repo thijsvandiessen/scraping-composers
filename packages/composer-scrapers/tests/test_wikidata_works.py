@@ -12,8 +12,6 @@ from composer_scrapers.wikidata import WikidataWorksAdapter
 from composer_scrapers.wikidata.works import (
     WORK_ID_QUERY,
     WORK_QUERY,
-    _fetch_work_page,
-    _fetch_work_qids,
     _mentions_from_rows,
 )
 
@@ -132,27 +130,6 @@ def test_unnameable_works_and_composers_are_skipped() -> None:
     assert _mentions_from_rows(rows, NOW) == []
 
 
-def test_fetch_work_page_binds_the_batch_and_requires_every_work() -> None:
-    def handler(request: httpx.Request) -> httpx.Response:
-        query = urllib.parse.parse_qs(request.read().decode())["query"][0]
-        assert "VALUES ?item { wd:Q1 wd:Q2 }" in query
-        return httpx.Response(200, json={"results": {"bindings": [row("Q1", "A", NINTH)]}})
-
-    with mock_session(handler) as session:
-        with pytest.raises(RuntimeError, match="1 of 2 requested works"):
-            _fetch_work_page(session, ["Q1", "Q2"])
-
-
-def test_fetch_work_qids_orders_numerically() -> None:
-    def handler(request: httpx.Request) -> httpx.Response:
-        assert urllib.parse.parse_qs(request.read().decode())["query"][0] == WORK_ID_QUERY
-        bindings = [{"item": uri(q)} for q in ("Q100", "Q20", "Q3", "Q20")]
-        return httpx.Response(200, json={"results": {"bindings": bindings}})
-
-    with mock_session(handler) as session:
-        assert _fetch_work_qids(session) == ["Q3", "Q20", "Q100"]
-
-
 def test_queries_ask_for_the_first_performance_properties() -> None:
     assert "wdt:P1191" in WORK_ID_QUERY and "wdt:P86" in WORK_ID_QUERY
     assert "wdt:P4647" in WORK_QUERY and "timePrecision" in WORK_QUERY
@@ -169,15 +146,6 @@ def test_fetch_pages_through_the_population(monkeypatch: pytest.MonkeyPatch) -> 
     monkeypatch.setattr(WikidataWorksAdapter, "open_session", lambda self: mock_session(handler))
     (mention,) = WikidataWorksAdapter().fetch()
     assert mention.raw["premiere"]["date"] == "1824-05-07"
-
-
-def test_fetch_refuses_an_empty_population(monkeypatch: pytest.MonkeyPatch) -> None:
-    def handler(request: httpx.Request) -> httpx.Response:
-        return httpx.Response(200, json={"results": {"bindings": []}})
-
-    monkeypatch.setattr(WikidataWorksAdapter, "open_session", lambda self: mock_session(handler))
-    with pytest.raises(RuntimeError, match="no works with a premiere date"):
-        list(WikidataWorksAdapter().fetch())
 
 
 def test_the_adapter_is_registered() -> None:

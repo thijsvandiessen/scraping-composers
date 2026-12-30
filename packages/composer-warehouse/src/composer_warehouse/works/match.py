@@ -20,6 +20,7 @@ import uuid
 from collections import Counter
 from collections.abc import Iterable
 from dataclasses import dataclass
+from functools import lru_cache
 
 from composer_schema.catalogues import is_catalogue_set
 from cydifflib import SequenceMatcher
@@ -240,9 +241,13 @@ _FROM_A_SUITE = re.compile(r"^(?:(?!suite).)*\w\s+(?:aus|from)\b.*\bsuite")
 
 def _names_a_suite(features: WorkFeatures) -> bool:
     """Whether a title is of a suite, German compounds ("Konzertsuite") included."""
-    return not _FROM_A_SUITE.match(features.normalized_title) and any(
-        word.endswith(("suite", "suiten", "suites")) for word in features.words
-    )
+    # In this order: it is asked for every candidate, and few titles have the word.
+    return _has_suite_word(features.words) and not _FROM_A_SUITE.match(features.normalized_title)
+
+
+@lru_cache(maxsize=1 << 16)
+def _has_suite_word(words: frozenset[str]) -> bool:
+    return any(word.endswith(("suite", "suiten", "suites")) for word in words)
 
 
 def _suite_conflict(a: WorkFeatures, b: WorkFeatures) -> tuple[float, str] | None:
@@ -398,8 +403,9 @@ def _set_and_single(a: WorkFeatures, b: WorkFeatures) -> bool:
     ``b`` names one piece ("Brandenburg Concerto No. 1"): the one is part of the
     other, linked ``part_of`` once ``b``'s work carries its single number, but
     never the same work."""
-    numbers_a_set = any(is_catalogue_set(value) for _, value in a.identifiers)
-    return numbers_a_set and (b.number is not None or b.sequence is not None)
+    if b.number is None and b.sequence is None:
+        return False
+    return any(is_catalogue_set(value) for _, value in a.identifiers)
 
 
 def _one_sided(a: WorkFeatures, b: WorkFeatures) -> bool:

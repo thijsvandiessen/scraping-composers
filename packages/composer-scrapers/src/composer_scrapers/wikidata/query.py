@@ -30,14 +30,20 @@ multi-valued, relations, metrics and names answers are mirrored under a digest
 of the query text, so a batch is only re-asked once the cadence has passed — or
 once the query itself is edited, which changes the digest. That is why a new
 field gets a query of its own rather than a line in an existing one: editing
-QUERY re-asks every page of a fetch that takes half a day. A detail answer
+QUERY re-asks every page of a fetch that takes half a day. It is also why the
+batches are cut by :func:`pages` rather than by position: a person added to the
+population then changes one batch, not all the ones after it (#528). A detail answer
 missing any bound item is never mirrored (see :func:`_fetch_page`).
 """
 
 from __future__ import annotations
 
 import json
-from collections.abc import Callable, Iterable
+import logging
+from collections.abc import Callable, Iterable, Iterator, Sequence
+from dataclasses import dataclass
+from hashlib import blake2b
+from itertools import groupby
 from typing import Any
 
 import httpx
@@ -45,7 +51,13 @@ from composer_http import SourceSession, call_with_retries, request_fingerprint
 
 from .parse import METRICS, RELATIONS, entity_qid, label, literal
 
+log = logging.getLogger(__name__)
+
+#: Where queries go unless ``WIKIDATA_SPARQL_URL`` names another endpoint. This is
+#: v1 of the service (Blazegraph), which Wikimedia retires in June 2027; see the
+#: README on moving to v2 (#520).
 SPARQL_URL = "https://query.wikidata.org/sparql"
+#: The most items one page asks for (see :func:`pages`).
 PAGE_SIZE = 500
 REQUEST_DELAY_S = 1.0
 #: A 500-item detail query is slow to build server-side. This bounds the whole
@@ -65,8 +77,8 @@ LABEL_LANGUAGES = "en,mul"
 
 #: Occupation (P106) -> the profession its holders are claimed as, in the
 #: order the population is paged. Composers come first and each later
-#: occupation adds only the holders not already in, so adding one appends
-#: batches and leaves every earlier batch, and its mirrored answers, as it was.
+#: occupation adds only the holders not already in, on pages of its own, so
+#: adding one leaves every earlier page, and its mirrored answers, as it was.
 #: Conductors, not instrumentalists or singers: 28k items, half of them
 #: composers already, against hundreds of thousands of mostly pop pianists and
 #: singers no source credits (#453).
@@ -223,11 +235,11 @@ def run_query(
     With ``mirror``, the answer is stored under a digest of the query, and only
     when ``complete`` (if given) accepts its rows."""
 
+    endpoint = session.api_url or SPARQL_URL
+
     def produce() -> str:
         def do() -> str:
-            text = session.post_text(
-                SPARQL_URL, label=desc, data={"query": query, "format": "json"}, retries=1
-            )
+            text = session.post_text(endpoint, label=desc, data={"query": query, "format": "json"}, retries=1)
             _bindings(text)  # a truncated body fails here, inside the retry loop
             return text
 
@@ -242,7 +254,7 @@ def run_query(
     def valid(text: str) -> bool:
         return complete is None or complete(_bindings(text))
 
-    key = "sparql://wikidata/" + request_fingerprint("POST", SPARQL_URL, query)
+    key = "sparql://wikidata/" + request_fingerprint("POST", endpoint, query)
     return _bindings(session.mirrored(key, produce, valid=valid))
 
 
@@ -261,6 +273,43 @@ def numeric_qids(qids: Iterable[str]) -> list[str]:
     """QIDs in numeric order: QIDs carry no leading zeros, so ``(len, str)``
     orders them numerically and keeps the best-known low QIDs in early batches."""
     return sorted(qids, key=lambda item_qid: (len(item_qid), item_qid))
+
+
+def _boundary_rank(item: str) -> bytes:
+    return blake2b(item.encode(), digest_size=8).digest()
+
+
+def pages(items: Sequence[str], size: int | None = None) -> list[list[str]]:
+    """``items`` in order, cut into pages of at most ``size`` (``PAGE_SIZE``).
+
+    Not every ``size``-th item: one item added or removed would then move every
+    later one to another page, whose query is a new one and so is asked again
+    (#528: nine new people re-asked two thirds of a 16-hour fetch). Each page
+    ends instead at the item with the highest hash among those that would leave
+    it at least three fifths full. The items decide where the cuts fall, so past
+    a change the same cuts come back, usually within the page. The price is
+    pages about 80% full, so a quarter more of them.
+    """
+    size = PAGE_SIZE if size is None else size
+    least = max(1, size * 3 // 5)
+    cut: list[list[str]] = []
+    start = 0
+    while len(items) - start > size:
+        window = range(start + least - 1, start + size)
+        end = max(window, key=lambda i: _boundary_rank(items[i])) + 1
+        cut.append(list(items[start:end]))
+        start = end
+    if start < len(items):
+        cut.append(list(items[start:]))
+    return cut
+
+
+def capped(batches: list[list[str]], max_pages: int | None) -> list[list[str]]:
+    """The first ``max_pages`` of ``batches``, for a test run; all without one."""
+    if max_pages is None or max_pages >= len(batches):
+        return batches
+    log.info("stopping after max_pages=%d", max_pages)
+    return batches[:max_pages]
 
 
 def run_covered_query(
@@ -288,6 +337,40 @@ def run_covered_query(
     return rows
 
 
+@dataclass(frozen=True)
+class WorkSet:
+    """The works one source reads from Wikidata, and the two queries it takes."""
+
+    source: str
+    #: What they are, for the log and the errors: "works with a premiere date".
+    what: str
+    #: Selects ``?item`` for every one of them.
+    id_query: str
+    #: Their detail, bound with ``{values}``, labelled in ``{languages}``. Every
+    #: item bound must come back: its required patterns are the id query's.
+    detail_query: str
+
+
+def work_pages(
+    session: SourceSession, works: WorkSet, max_pages: int | None = None
+) -> Iterator[list[dict[str, Any]]]:
+    """The detail rows of every work in ``works``, a page at a time.
+
+    ``max_pages`` caps the pages, for test runs: ids are ordered numerically, so
+    a capped run sees the longest-known works. No works at all, or a page missing
+    one that was asked for, fails the run (issue #181)."""
+    found = {qid(row) for row in run_query(session, works.id_query, f"id list of {works.what}")}
+    if not found:
+        raise RuntimeError(f"wikidata returned no {works.what}")
+    batches = capped(pages(numeric_qids(found)), max_pages)
+    log.info("%s: %d %s in %d pages", works.source, len(found), works.what, len(batches))
+    for page, batch in enumerate(batches, start=1):
+        query = works.detail_query.format(values=values(batch), languages=LABEL_LANGUAGES)
+        desc = f"{works.source} page {page}/{len(batches)}"
+        yield run_covered_query(session, query, batch, desc, item_label="works")
+        log.info("%s: page %d/%d done", works.source, page, len(batches))
+
+
 def fetch_population(session: SourceSession) -> dict[str, frozenset[str]]:
     """Every QID in the population with the professions it holds, in paging
     order: each occupation's new holders numerically, after the previous
@@ -307,6 +390,16 @@ def fetch_population(session: SourceSession) -> dict[str, frozenset[str]]:
         for item_qid in numeric_qids(qids - population.keys()):
             population[item_qid] = frozenset(p for p, held in holders.items() if item_qid in held)
     return population
+
+
+def population_pages(population: dict[str, frozenset[str]]) -> list[list[str]]:
+    """The population's :func:`pages`, each occupation's new holders apart, so a
+    composer more or less leaves the conductors' pages alone."""
+
+    def paged_under(item_qid: str) -> str:
+        return next(p for p in OCCUPATIONS.values() if p in population[item_qid])
+
+    return [page for _, group in groupby(population, paged_under) for page in pages(list(group))]
 
 
 def fetch_qids(session: SourceSession) -> list[str]:

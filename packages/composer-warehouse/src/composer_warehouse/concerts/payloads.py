@@ -36,6 +36,13 @@ def iso_date(value: str | None) -> str | None:
     return value
 
 
+def _venue(*parts: Any) -> str | None:
+    """The hall and the place it is in, as one line: some sources leave either
+    blank, or end the hall on the comma before a city they don't have."""
+    tidy = (" ".join(str(part).split()).strip(" ,;") for part in parts if part)
+    return ", ".join(part for part in tidy if part) or None
+
+
 @dataclass(frozen=True)
 class ConcertFields:
     """One mention's concert-level payload, in a source-independent shape."""
@@ -82,7 +89,7 @@ def _dated_city_fields(raw: dict[str, Any]) -> ConcertFields | None:
     return ConcertFields(
         external_key=f"{date}|{city or ''}",
         date=date,
-        venue=city,
+        venue=_venue(city),
         season=None,
         event_type=None,
         url=None,
@@ -97,11 +104,10 @@ def _program_fields(raw: dict[str, Any]) -> ConcertFields | None:
     date = raw.get("date")
     if not program or not date:
         return None
-    venue = ", ".join(part for part in (raw.get("venue"), raw.get("location")) if part) or None
     return ConcertFields(
         external_key=f"{program}|{date}",
         date=date,
-        venue=venue,
+        venue=_venue(raw.get("venue"), raw.get("location")),
         season=raw.get("season"),
         event_type=raw.get("eventType"),
         url=None,
@@ -123,7 +129,7 @@ def _concert_id_fields(raw: dict[str, Any]) -> ConcertFields | None:
     return ConcertFields(
         external_key=str(concert_id),
         date=iso_date((raw.get("date") or "").split("T", 1)[0]),
-        venue=raw.get("venue") or raw.get("location") or None,
+        venue=_venue(raw.get("venue")) or _venue(raw.get("location")),
         season=raw.get("season"),
         event_type=(raw.get("title") or None) if "work" in raw else None,
         url=raw.get("url") or None,
@@ -142,7 +148,7 @@ def _llm_fields(raw: dict[str, Any]) -> ConcertFields | None:
     return ConcertFields(
         external_key=str(key),
         date=raw.get("date"),
-        venue=raw.get("venue"),
+        venue=_venue(raw.get("venue")),
         season=raw.get("season"),
         event_type=raw.get("event_type"),
         url=raw.get("url"),

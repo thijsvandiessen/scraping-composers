@@ -51,7 +51,7 @@ log = logging.getLogger(__name__)
 
 COMPACTED_MARKER = "compacted"
 
-_TIMESTAMP_PREFIX = re.compile(r"\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}")
+_TIMESTAMP_PREFIX = re.compile(r"\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?")
 
 type _Key = tuple[Any, Any]
 type _Position = tuple[int, int]
@@ -176,6 +176,8 @@ def compact_source(bucket: Bucket, source: str, *, dry_run: bool = False) -> Com
         started_at=newest.started_at,
         compacted_from=inputs,
         compacted_at=datetime.now(UTC).isoformat(),
+        skipped_count=newest.skipped_count,
+        skipped=newest.skipped,
     )
     bucket.write_manifest(manifest)
     written = 0

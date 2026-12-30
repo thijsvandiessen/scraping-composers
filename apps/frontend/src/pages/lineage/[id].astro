@@ -1,0 +1,119 @@
+---
+import SourceChip from "../../components/SourceChip.astro";
+import Base from "../../layouts/Base.astro";
+import { findPeople, getLineage, getLineagePath } from "../../lib/api";
+import { generations, parseLineageQuery, pathSteps } from "../../lib/lineage";
+import type { EntitySummary, Lineage, LineagePath } from "../../lib/schemas";
+
+const { id } = Astro.params;
+const { q, to } = parseLineageQuery(Astro.url);
+
+let lineage: Lineage | null = null;
+let path: LineagePath | null = null;
+let matches: EntitySummary[] | null = null;
+let error: string | null = null;
+try {
+  [lineage, path, matches] = await Promise.all([
+    id ? getLineage(id) : null,
+    id && to ? getLineagePath(id, to) : null,
+    q ? findPeople(q) : null,
+  ]);
+} catch (err) {
+  error = err instanceof Error ? err.message : String(err);
+}
+
+if (!lineage && !error) {
+  return new Response("Person not found", { status: 404 });
+}
+
+const steps = path ? pathSteps(path) : [];
+const sides = lineage ? [...generations(lineage, -1), ...generations(lineage, 1)] : [];
+---
+
+<Base title={lineage ? `${lineage.label} — Teachers and pupils` : "Teachers and pupils"}>
+  {error && (
+    <div class="error-box">
+      <strong>The composer API is unavailable.</strong>
+      <p>{error}</p>
+    </div>
+  )}
+
+  {lineage && (
+    <>
+      <h1>{lineage.label}</h1>
+      <p class="meta">Who taught them, and whom they taught. Pick a name to follow the line.</p>
+
+      <form class="search-form" method="get" action={`/lineage/${lineage.person_id}`}>
+        <input
+          type="search"
+          name="q"
+          value={q}
+          placeholder={`Is ${lineage.label} linked to…`}
+          aria-label="Find the line to another person"
+        />
+        <button type="submit">Find</button>
+      </form>
+
+      {matches && matches.length === 0 && <p class="empty">Nobody found for “{q}”.</p>}
+      {matches && matches.length > 0 && (
+        <ul class="composer-list">
+          {matches.map((person) => (
+            <li>
+              <a href={`/lineage/${lineage.person_id}?to=${person.id}`}>{person.label}</a>
+            </li>
+          ))}
+        </ul>
+      )}
+
+      {to && !path && <p class="empty">That person isn't in the dataset.</p>}
+      {path && steps.length === 0 && (
+        <p class="empty">No line of teachers and pupils links the two.</p>
+      )}
+      {steps.length > 0 && (
+        <>
+          <h2>The line</h2>
+          <ol class="lineage-list">
+            {steps.map((step) => (
+              <li>
+                {step.relation && <span class="lineage-lesson">{step.relation}</span>}
+                <a class="connection-name" href={`/lineage/${step.id}`}>
+                  {step.label}
+                </a>
+                {step.detail && <span class="lineage-lesson">{step.detail}</span>}
+                {step.statements.map((s) => (
+                  <SourceChip source={s.source} sourceUrl={s.source_url ?? null} />
+                ))}
+              </li>
+            ))}
+          </ol>
+        </>
+      )}
+
+      {sides.length === 0 && <p class="empty">No teachers or pupils recorded yet.</p>}
+      {sides.map((generation) => (
+        <>
+          <h2>{generation.heading}</h2>
+          <ul class="lineage-list">
+            {generation.people.map((person) => (
+              <li>
+                <a class="connection-name" href={`/lineage/${person.id}`}>
+                  {person.label}
+                </a>
+                {person.lessons.map((lesson) => (
+                  <span class="lineage-lesson">
+                    {generation.side < 0 ? "taught" : "studied with"} {lesson.label}
+                    {lesson.detail && ` (${lesson.detail})`}{" "}
+                    {lesson.statements.map((s) => (
+                      <SourceChip source={s.source} sourceUrl={s.source_url ?? null} />
+                    ))}
+                  </span>
+                ))}
+              </li>
+            ))}
+          </ul>
+        </>
+      ))}
+      {lineage.truncated && <p class="meta">There are more; these are the nearest.</p>}
+    </>
+  )}
+</Base>

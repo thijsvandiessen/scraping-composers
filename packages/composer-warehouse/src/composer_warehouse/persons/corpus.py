@@ -19,7 +19,7 @@ from composer_models.person_names import COMMA
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from .extract import REORDERED, PersonName, parse_name
+from .extract import COLLAPSED, REORDERED, PersonName, parse_name
 from .fellegi_sunter import TermFrequencyTable
 from .match import Corpus, PersonProfile, profile_readings
 
@@ -73,11 +73,24 @@ class PersonRecord:
 
         Alternate readings are left out: they are guesses at how a label might
         be meant, not surnames anyone wrote, so they don't count towards how
-        common a surname is (see :func:`build_corpus`).
+        common a surname is, except for one another record did write
+        (see :func:`build_corpus`).
         """
         found = {self.name.surname}
         found.update(alias.surname for alias in self.aliases)
         return {surname for surname in found if surname}
+
+    def run_together(self, *, written: bool = False) -> set[str]:
+        """The surnames this record has with their spaces taken out, or only
+        those it is ``written`` with: "Michna z Otradovic, Adam" says that is
+        the surname, "Adam Michna z Otradovic" only that it may be."""
+        return {
+            reading.surname
+            for name in (self.name, *self.aliases)
+            if not written or " " in name.surname
+            for reading in name.alternates
+            if reading.reading == COLLAPSED
+        }
 
     def block_keys(self) -> dict[str, bool]:
         """Every key this record is blocked under, mapped to whether it holds
@@ -274,11 +287,16 @@ def build_corpus(records: Sequence[PersonRecord]) -> Corpus:
     the totals relative to the block sizes, which deflates every frequency and
     hands every pair a constant positive term-frequency bonus — a bias large
     enough to swamp the comparison weights entirely.
+
+    A surname of several words is compared run together, so it is counted that
+    way too once some record writes it as a surname, over every record that can
+    be read with it. Uncounted, it would be worth no more than an average one.
     """
     surnames: Counter[str] = Counter()
     given: Counter[str] = Counter()
+    several_words = {surname for record in records for surname in record.run_together(written=True)}
     for record in records:
-        surnames.update(record.surnames())
+        surnames.update(record.surnames() | (record.run_together() & several_words))
         given.update(given_keys(record))
     return Corpus(
         surnames=TermFrequencyTable.from_counts(surnames, max_count=MAX_BLOCK),

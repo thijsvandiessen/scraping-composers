@@ -35,6 +35,7 @@ from composer_warehouse.rebuild import (
     replayable_sources,
 )
 from composer_warehouse.testing import FakeSource, genre, ingest_source, mention, perf_mention, person
+from composer_warehouse.works import load_candidates
 from sqlalchemy import create_engine, delete, select, text
 from sqlalchemy.orm import Session
 
@@ -452,7 +453,7 @@ def test_rebuild_loads_the_cross_source_caches_once(tmp_path: Path, monkeypatch:
             FakeSource(records=(mention(title, "Mozart, Wolfgang Amadeus", external_id),), name=name)
         ).fetch_to_bucket(bucket)
     loads: list[None] = []
-    real = ingestion_state.load_candidates
+    real = load_candidates
     monkeypatch.setattr(
         ingestion_state, "load_candidates", lambda session: loads.append(None) or real(session)
     )
@@ -619,6 +620,17 @@ def test_replayable_sources_lists_the_bucket_not_a_registry(tmp_path: Path) -> N
 
     assert [name for name, _ in replayable] == ["archive", "berlinphil", "theclassicreview"]
     assert all(len(run_ids) == 1 for _, run_ids in replayable)
+
+
+def test_replayable_sources_skips_a_renamed_sources_old_copy(tmp_path: Path) -> None:
+    """Replayed, it would be a second source for the facts of the first (#585)."""
+    bucket = LocalBucket(tmp_path / "bucket")
+    Scraper(FakeSource(records=(person("Anon"),), name="concertgebouw")).fetch_to_bucket(bucket)
+    # the only copy there is: better under its old name than not at all
+    assert [name for name, _ in replayable_sources(bucket)] == ["concertgebouw"]
+
+    Scraper(FakeSource(records=(person("Anon"),), name="concertgebouw_archive")).fetch_to_bucket(bucket)
+    assert [name for name, _ in replayable_sources(bucket)] == ["concertgebouw_archive"]
 
 
 # --------------------------------------------------------------------------

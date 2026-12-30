@@ -56,6 +56,12 @@ reference as a blocker ("blocked on #n", "after #n") gets at least the
 priority of the highest one waiting on it. Change an unpinned issue's
 priority only with a reason you can name in one line; record that line.
 
+Before scoring, look for work that already shipped: list the merged PRs that
+mention each issue (`issues/<n>/timeline`, `cross-referenced` events, a few
+calls in parallel) and check that the code the body names still exists. Score
+only what is left. If nothing is left, or the code is gone, give it P3 and
+name it in the report as a candidate to close.
+
 ## 4. Epic
 
 Exactly one `epic:<slug>` per issue (colour `5319e7`, description: one
@@ -71,6 +77,8 @@ the list.
 An issue whose title says it tracks other issues ("remaining work after
 #n", a checklist of issue links) is an epic's umbrella: give it that epic's
 label and the epic's highest priority, and list it first in its group.
+If every issue it tracks is closed and it names no other work, it is P3 and a
+candidate to close instead.
 
 Apply labels with `POST .../issues/<n>/labels` and remove a stale one with
 `DELETE .../issues/<n>/labels/<name>` (URL-encode the colon as `%3A`).
@@ -124,5 +132,6 @@ Otherwise open a draft PR with them:
 ## 7. Report
 
 Short: the link to the backlog issue, the "Next up" five, the changes since
-last run, any issue you were unsure about (with the two priorities or epics
-you weighed), and the self-review PR link.
+last run, the candidates to close with the evidence for each, any issue you
+were unsure about (with the two priorities or epics you weighed), and the
+self-review PR link.

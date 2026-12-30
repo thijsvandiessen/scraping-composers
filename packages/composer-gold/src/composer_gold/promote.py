@@ -16,6 +16,7 @@ from sqlalchemy.orm import Session
 from ._claims import (
     collect_other_literal_claims,
     collect_person_claims,
+    collect_teaching_claims,
     collect_work_entities,
     drop_pruned_object_claims,
     insert_claims,
@@ -171,6 +172,7 @@ def _build(silver: Session, engine: Engine, config: PromoteConfig, phases: Phase
             copy_entities(build, gold, build.kept_roots)  # kept person representatives
             referenced = collect_person_claims(build) | collect_work_entities(build)
             walk_referenced(build, referenced)
+            collect_teaching_claims(build)
             collect_other_literal_claims(build)
             copy_entities(build, gold, build.kept_other)
             drop_pruned_object_claims(build)
