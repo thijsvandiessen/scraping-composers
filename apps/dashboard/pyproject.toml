@@ -8,7 +8,7 @@ dependencies = [
     "django>=6.1.4",
     "django-unfold>=0.110.1",
     "httpx>=0.29.0",
-    "python-dotenv>=1.2.4",
+    "python-dotenv>=1.2.5",
 ]
 
 [tool.uv]
