@@ -12,7 +12,7 @@ dependencies = [
     "composer-gold",
     "fastapi>=0.168.3",
     "uvicorn[standard]>=0.56.0",
-    "python-dotenv>=1.2.4",
+    "python-dotenv>=1.2.5",
     "composer-config",
 ]
 
