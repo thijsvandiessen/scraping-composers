@@ -96,6 +96,10 @@ class StudyKind(StrEnum):
     MASTERCLASS = "masterclass"
 
 
+#: The qualifiers a claim about a school may carry: the years, and what was
+#: studied or taught there, as on a teaching claim.
+SCHOOL_QUALIFIERS = frozenset({"subject", "start", "end"})
+
 #: The qualifiers a teaching claim may carry. ``subject`` is what was taught
 #: ("oboe", "composition"), as the source words it; ``start`` and ``end`` are
 #: years (or dates, to the precision the source gives); ``kind`` is a
@@ -158,6 +162,20 @@ _VOCABULARY: tuple[Predicate, ...] = (
     _p("citizen_of", Theme.PERSON, "place", "country of citizenship"),
     _p("associated_period", Theme.PERSON, "period", "the musical period the person is filed under"),
     _p("in_movement", Theme.PERSON, "movement", "an artistic movement the person belonged to"),
+    _p(
+        "studied_at",
+        Theme.PERSON,
+        "school",
+        "a school or conservatory the person attended",
+        SCHOOL_QUALIFIERS,
+    ),
+    _p(
+        "taught_at",
+        Theme.PERSON,
+        "school",
+        "a school that employed the person, read as teaching there",
+        SCHOOL_QUALIFIERS,
+    ),
     _p("also_known_as", Theme.PERSON, LITERAL, "another name the person is known by"),
     # performance
     _p("program_count", Theme.PERFORMANCE, LITERAL, "orchestra programmes featuring the person"),

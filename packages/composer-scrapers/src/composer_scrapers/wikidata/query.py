@@ -20,13 +20,13 @@ come back, and ``_fetch_page`` fails the run if one does not.
 Each page's detail is three queries -- single-valued fields, multi-valued
 fields, person-to-person relations -- followed by a cheap VALUES query for
 per-item popularity metrics (sitelink/statement/identifier counts and the P86
-backlink count), and two for the family and given names (P734/P735, see
-``NAMES_QUERY``). All
+backlink count), two for the family and given names (P734/P735, see
+``NAMES_QUERY``), and two for the schools (P69/P108, see ``SCHOOLING_QUERY``). All
 queries go via POST (responses bypass the WDQS edge cache, and large VALUES
 blocks would exceed URL length limits as GET parameters).
 
 The id list is the enumerator and always runs live. Each batch's detail,
-multi-valued, relations, metrics and names answers are mirrored under a digest
+multi-valued, relations, metrics, names and schools answers are mirrored under a digest
 of the query text, so a batch is only re-asked once the cadence has passed — or
 once the query itself is edited, which changes the digest. That is why a new
 field gets a query of its own rather than a line in an existing one: editing
@@ -40,7 +40,7 @@ from __future__ import annotations
 
 import json
 import logging
-from collections.abc import Callable, Iterable, Iterator, Sequence
+from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
 from dataclasses import dataclass
 from hashlib import blake2b
 from itertools import groupby
@@ -49,7 +49,7 @@ from typing import Any
 import httpx
 from composer_http import SourceSession, call_with_retries, request_fingerprint
 
-from .parse import METRICS, RELATIONS, entity_qid, label, literal
+from .parse import METRICS, RELATIONS, SCHOOLING, entity_qid, format_time, label, literal
 
 log = logging.getLogger(__name__)
 
@@ -208,6 +208,40 @@ NAME_LABELS_QUERY = """\
 SELECT ?item ?itemLabel
 WHERE {{
   VALUES ?item {{ {values} }}
+  SERVICE wikibase:label {{ bd:serviceParam wikibase:language "{languages}" . }}
+}}
+"""
+
+# Where a person studied (P69) and was employed (P108), one row per statement,
+# with the years and the subject (P812, "academic major"). Every employer comes
+# back, an orchestra as much as a conservatory: SCHOOLS_QUERY says which are
+# schools. Asked in one, v1 of the service timed out on a 500-item page (live,
+# 2027-01); in two, both versions answer.
+SCHOOLING_QUERY = """\
+SELECT ?item ?relation ?statement ?school ?start ?startPrecision ?end ?endPrecision ?subject
+WHERE {{
+  VALUES ?item {{ {values} }}
+  {{ ?item p:P69 ?statement . ?statement ps:P69 ?school ; a wikibase:BestRank . BIND("P69" AS ?relation) }}
+  UNION
+  {{ ?item p:P108 ?statement . ?statement ps:P108 ?school ; a wikibase:BestRank . BIND("P108" AS ?relation) }}
+  OPTIONAL {{ ?statement pqv:P580 [ wikibase:timeValue ?start ; wikibase:timePrecision ?startPrecision ] . }}
+  OPTIONAL {{ ?statement pqv:P582 [ wikibase:timeValue ?end ; wikibase:timePrecision ?endPrecision ] . }}
+  OPTIONAL {{ ?statement pq:P812 ?subject . }}
+}}
+"""
+
+# The kinds of school a claim is made for: conservatory, music school, and any
+# university or other institution of higher education. Not a high school, and not
+# an employer such as the BBC.
+SCHOOL_CLASSES = ("Q184644", "Q1021290", "Q38723", "Q3918")
+
+# Which of a page's P69 and P108 items are of SCHOOL_CLASSES, with their labels.
+SCHOOLS_QUERY = """\
+SELECT DISTINCT ?item ?itemLabel
+WHERE {{
+  VALUES ?item {{ {values} }}
+  VALUES ?class {{ {classes} }}
+  ?item wdt:P31/wdt:P279* ?class .
   SERVICE wikibase:label {{ bd:serviceParam wikibase:language "{languages}" . }}
 }}
 """
@@ -483,6 +517,85 @@ def fetch_names(session: SourceSession, qids: list[str]) -> dict[str, dict[str, 
                 entry["ordinal"] = ordinal
             names.setdefault(item_qid, {}).setdefault(NAME_PARTS[part], []).append(entry)
     return names
+
+
+@dataclass
+class _Schooling:
+    """One P69 or P108 statement, folded from its rows."""
+
+    person: str
+    predicate: str
+    school: str
+    years: dict[str, set[str]]
+    subjects: set[str]
+
+    def entry(self, labels: Mapping[str, str]) -> dict[str, str]:
+        """It as the raw record lists it. A statement with two starts or ends
+        gets the longest span it states."""
+        entry = {"predicate": self.predicate, "item": self.school, "label": labels[self.school]}
+        if subjects := sorted(labels[subject] for subject in self.subjects if subject in labels):
+            entry["subject"] = ", ".join(subjects)
+        for key, pick in (("start", min), ("end", max)):
+            if self.years[key]:
+                entry[key] = pick(self.years[key])
+        return entry
+
+
+def _schooling(rows: Iterable[dict[str, Any]]) -> list[_Schooling]:
+    """The statements in SCHOOLING_QUERY's ``rows``, without "unknown value"s."""
+    statements: dict[str, _Schooling] = {}
+    for row in rows:
+        school, statement = entity_qid(row, "school"), literal(row, "statement")
+        predicate = SCHOOLING.get(literal(row, "relation") or "")
+        if school is None or statement is None or predicate is None:
+            continue
+        found = statements.setdefault(
+            statement, _Schooling(qid(row), predicate, school, {"start": set(), "end": set()}, set())
+        )
+        for key, dates in found.years.items():
+            value = literal(row, key)
+            if value is not None and (date := format_time(value, literal(row, f"{key}Precision"))):
+                dates.add(date)
+        if (subject := entity_qid(row, "subject")) is not None:
+            found.subjects.add(subject)
+    return list(statements.values())
+
+
+def _school_order(entry: dict[str, str]) -> tuple[str, ...]:
+    return tuple(entry.get(key, "") for key in ("predicate", "start", "label", "item", "end", "subject"))
+
+
+def _labels(rows: Iterable[dict[str, Any]]) -> dict[str, str]:
+    """The items of ``rows`` that have a label, by QID."""
+    return {qid(row): text for row in rows if (text := label(row, "itemLabel")) is not None}
+
+
+def fetch_schools(session: SourceSession, qids: list[str]) -> dict[str, list[dict[str, str]]]:
+    """Where each person studied and taught, keyed by QID: one
+    ``{"predicate", "item", "label"}`` per statement about a school, plus
+    ``"start"`` and ``"end"`` where Wikidata dates it to a year or better, and
+    the ``"subject"`` where it names one. A
+    school without an English or ``mul`` label is left out."""
+    query = SCHOOLING_QUERY.format(values=values(qids))
+    found = _schooling(run_query(session, query, f"schooling for {len(qids)} items", mirror=True))
+    items = numeric_qids({statement.school for statement in found})
+    labels: dict[str, str] = {}
+    if items:
+        query = SCHOOLS_QUERY.format(
+            values=values(items), classes=values(list(SCHOOL_CLASSES)), languages=LABEL_LANGUAGES
+        )
+        labels = _labels(run_query(session, query, f"which of {len(items)} are schools", mirror=True))
+    found = [statement for statement in found if statement.school in labels]
+    if subjects := numeric_qids({subject for statement in found for subject in statement.subjects}):
+        query = NAME_LABELS_QUERY.format(values=values(subjects), languages=LABEL_LANGUAGES)
+        labels |= _labels(run_query(session, query, f"labels of {len(subjects)} subjects", mirror=True))
+    schools: dict[str, list[dict[str, str]]] = {}
+    for statement in found:
+        entry = statement.entry(labels)
+        listed = schools.setdefault(statement.person, [])
+        if entry not in listed:
+            listed.append(entry)
+    return {person: sorted(listed, key=_school_order) for person, listed in schools.items()}
 
 
 _run_query = run_query

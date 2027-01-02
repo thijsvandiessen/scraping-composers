@@ -59,8 +59,9 @@ _QID_KEY = re.compile(r"^wikidata:(Q\d+)$")
 #: person) would split one genre into two entities on a rename — and a silver
 #: rebuild replays every bronze run, old labels included (#349). An ensemble
 #: with a QID is that orchestra under whatever name it is printed (#350), and a
-#: venue with a QID that building, however a source spells it.
-QID_KEYED_KINDS = frozenset({"genre", "movement", "ensemble", "venue"})
+#: venue with a QID that building, however a source spells it. So is a school,
+#: which may be renamed too.
+QID_KEYED_KINDS = frozenset({"genre", "movement", "ensemble", "venue", "school"})
 
 
 def dedup_key(name: str, wikidata_id: str | None = None) -> str:

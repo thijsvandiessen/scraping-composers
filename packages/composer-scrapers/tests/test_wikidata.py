@@ -24,12 +24,15 @@ from composer_scrapers.wikidata.query import (
     OCCUPATIONS,
     QUERY,
     RELATIONS_QUERY,
+    SCHOOLING_QUERY,
+    SCHOOLS_QUERY,
     _fetch_metrics,
     _fetch_names,
     _fetch_page,
     _fetch_population,
     _fetch_qids,
     _run_query,
+    fetch_schools,
     numeric_qids,
     pages,
     population_pages,
@@ -645,6 +648,99 @@ def test_the_names_query_reads_best_rank_statements_without_the_label_service() 
     assert "SERVICE wikibase:label" in NAME_LABELS_QUERY
 
 
+def schooling_row(qid: str, relation: str, statement: str, school: str, **years: str) -> dict[str, Any]:
+    """A SCHOOLING_QUERY row: ``statement`` says ``qid`` studied or taught at ``school``."""
+    return row(qid, relation=relation, statement=statement, **years) | {
+        "school": {"type": "uri", "value": entity(school)}
+    }
+
+
+def _schools_wdqs(
+    statements: list[dict[str, Any]], schools: dict[str, str]
+) -> tuple[list[str], Callable[[httpx.Request], httpx.Response]]:
+    """WDQS answering SCHOOLING_QUERY with ``statements``, and the queries for
+    schools and subjects with the items they ask about that are in ``schools``."""
+    asked: list[str] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        query = urllib.parse.parse_qs(request.read().decode())["query"][0]
+        asked.append(query)
+        if "p:P69" in query:
+            return httpx.Response(200, json={"results": {"bindings": statements}})
+        items = [q for q in re.findall(r"wd:(Q\d+)", query) if q in schools]
+        return httpx.Response(200, json={"results": {"bindings": [row(q, schools[q]) for q in items]}})
+
+    return asked, handler
+
+
+def test_fetch_schools_lists_where_a_person_studied_and_taught() -> None:
+    """Grieg studied in Leipzig 1858-1862. An employer that is no school, a
+    school without a label and an "unknown value" are left out, and so is a year
+    Wikidata knows only to the decade."""
+    statements = [
+        schooling_row(
+            "Q80621", "P69", "s1", "Q533677",
+            start="1858-10-06T00:00:00Z", startPrecision="11", end="1862-01-01T00:00:00Z", endPrecision="9",
+        ),
+        schooling_row("Q80621", "P69", "s1", "Q533677", start="1859-01-01T00:00:00Z", startPrecision="9"),
+        schooling_row("Q80621", "P69", "s2", "Q533677", start="1850-01-01T00:00:00Z", startPrecision="8"),
+        schooling_row("Q80621", "P69", "s2", "Q533677", subject=entity("Q5994")),
+        schooling_row("Q80621", "P108", "s3", "Q9531"),  # the BBC
+        schooling_row("Q80621", "P69", "s4", "Q11326789"),  # a school without a label
+        row("Q80621", relation="P69", statement="s5", school="http://www.wikidata.org/.well-known/genid/a"),
+        schooling_row("Q1268", "P108", "s6", "Q1126229"),
+    ]  # fmt: skip
+    schools = {
+        "Q533677": "Leipzig Conservatory",
+        "Q11326789": "Q11326789",
+        "Q1126229": "Warsaw Lyceum",
+        "Q5994": "piano",
+    }
+    asked, handler = _schools_wdqs(statements, schools)
+
+    with mock_session(handler) as session:
+        found = fetch_schools(session, ["Q80621", "Q1268", "Q5"])
+
+    leipzig = {"predicate": "studied_at", "item": "Q533677", "label": "Leipzig Conservatory"}
+    assert found == {
+        "Q80621": [leipzig | {"subject": "piano"}, leipzig | {"start": "1858-10-06", "end": "1862"}],
+        "Q1268": [{"predicate": "taught_at", "item": "Q1126229", "label": "Warsaw Lyceum"}],
+    }
+    assert len(asked) == 3
+
+
+def test_fetch_schools_asks_which_are_schools_only_when_there_are_any() -> None:
+    asked, handler = _schools_wdqs([], {})
+    with mock_session(handler) as session:
+        assert fetch_schools(session, ["Q5"]) == {}
+    assert len(asked) == 1
+
+
+def test_schools_become_claims_with_their_years() -> None:
+    attended = [
+        {"predicate": "studied_at", "item": "Q533677", "label": "Leipzig", "start": "1858", "end": "1862"},
+        {"predicate": "taught_at", "item": "Q1126229", "label": "Warsaw Lyceum", "subject": "French"},
+    ]  # fmt: skip
+    (record,) = _records_from_rows([row("Q80621", "Edvard Grieg")], schools={"Q80621": attended})
+    assert record.raw["schools"] == attended
+    assert record.claims[1:] == (
+        SourceClaim(
+            "studied_at", "school", "Leipzig",
+            object_wikidata_id="Q533677", qualifiers=(("end", "1862"), ("start", "1858")),
+        ),
+        SourceClaim("taught_at", "school", "Warsaw Lyceum",
+            object_wikidata_id="Q1126229", qualifiers=(("subject", "French"),),
+        ),
+    )  # fmt: skip
+
+
+def test_the_school_class_is_not_asked_beside_the_statements() -> None:
+    """In one query with them it timed out on v1 of the service (live, 2027-01)."""
+    assert "P279" not in SCHOOLING_QUERY and "SERVICE" not in SCHOOLING_QUERY
+    assert SCHOOLING_QUERY.count("wikibase:BestRank") == 2
+    assert "wdt:P31/wdt:P279* ?class" in SCHOOLS_QUERY
+
+
 def test_records_without_metrics_get_no_metric_claims() -> None:
     (record,) = _records_from_rows([row("Q9", "Uncounted Composer")], {"Q999": {"sitelinks": "5"}})
     assert record.claims == (SourceClaim("has_profession", "profession", "composer"),)
@@ -786,13 +882,17 @@ def test_a_new_composer_leaves_the_conductors_pages_alone(monkeypatch: pytest.Mo
     assert [item for page in on_conductors for item in page] == list(conductors)
 
 
-def test_fetch_carries_each_persons_names(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_fetch_carries_each_persons_names_and_schools(monkeypatch: pytest.MonkeyPatch) -> None:
     def handler(request: httpx.Request) -> httpx.Response:
         query = urllib.parse.parse_qs(request.read().decode())["query"][0]
         if "VALUES" not in query:  # the id query of each occupation
             rows = [row("Q314176")]
         elif "?part" in query:
             rows = [name_row("Q314176", "family", "Q2354177")]
+        elif "p:P69" in query:
+            rows = [schooling_row("Q314176", "P69", "s1", "Q49088")]
+        elif "wd:Q49088" in query:
+            rows = [row("Q49088", "Columbia University")]
         elif "?sitelinks" in query or "?relation" in query or "?alias" in query:
             rows = []
         elif "wd:Q2354177" in query:
@@ -806,6 +906,9 @@ def test_fetch_carries_each_persons_names(monkeypatch: pytest.MonkeyPatch) -> No
     (doc,) = WikidataAdapter().fetch()
 
     assert doc.raw["family_names"] == [{"item": "Q2354177", "label": "Tan"}]
+    assert (
+        SourceClaim("studied_at", "school", "Columbia University", object_wikidata_id="Q49088") in doc.claims
+    )
 
 
 def test_fetch_refuses_an_empty_population(monkeypatch: pytest.MonkeyPatch) -> None:

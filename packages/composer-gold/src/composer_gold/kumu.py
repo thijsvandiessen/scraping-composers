@@ -222,6 +222,7 @@ _KIND_TYPES: dict[str, str] = {
     "profession": "Profession",
     "period": "Period",
     "movement": "Movement",
+    "school": "School",
     "work": "Work",
     "event": "Event",
 }

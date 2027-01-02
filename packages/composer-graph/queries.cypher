@@ -7,6 +7,7 @@
 //   (:Concert|Recording)-[:PROGRAMMED {times}]->(:Work)-[:COMPOSED_BY]->(:Person)
 //   (:Person)-[:BORN_IN|DIED_IN|CITIZEN_OF]->(:Place)
 //   (:Person)-[:HAS_GENRE|IN_MOVEMENT|HAS_PROFESSION|ASSOCIATED_PERIOD]->(...)
+//   (:Person)-[:STUDIED_AT|TAUGHT_AT]->(:School)
 //   (:Genre)-[:SUBCLASS_OF]->(:Genre), (:Movement)-[:SUBCLASS_OF]->(:Movement)
 //   (:Person)-[:STUDENT_OF|TEACHER_OF|INFLUENCED_BY]->(:Person)
 //   (:Person)-[:CHILD_OF|PARENT_OF|SPOUSE_OF|SIBLING_OF]->(:Person)
