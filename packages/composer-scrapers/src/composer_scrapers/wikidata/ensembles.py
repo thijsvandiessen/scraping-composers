@@ -28,8 +28,10 @@ import logging
 from collections.abc import Iterable, Iterator
 from datetime import UTC, datetime
 from typing import Any
+from urllib.parse import urlencode
 
-from composer_http import SourceSession
+import httpx
+from composer_http import SourceSession, call_with_retries
 from composer_schema import CLASSICAL_NAME_CUES, ensemble_type_from_name
 
 from .. import EntityDocument, SourceClaim
@@ -37,6 +39,7 @@ from .adapter import WikidataSource
 from .parse import BARE_QID, BASE_URL, ENTITY, label, language, literal
 from .query import (
     LABEL_LANGUAGES,
+    RETRIES,
     capped,
     numeric_qids,
     pages,
@@ -96,13 +99,15 @@ TYPE_PRIORITY = ("chamber_ensemble", "choir", "orchestra", "opera_company")
 #: (2026-10). Wikidata only grows these populations, so a shorter answer lost
 #: a slice on the way (#181), and anchor-ensembles would unlink every
 #: ensemble in it. The name query's floor counts its raw search hits: the
-#: search service answers a failed search with an empty 200.
+#: search service can answer a failed search with an empty 200.
 MIN_IDS = {"class": 5_000, "genre": 250, "name": 1_000}
 
-#: How often the name query is asked when a search comes back short of its own
-#: hit count: the search API's continuation is not deterministic, and a run
-#: now and then drops an item across a page boundary.
-NAME_QUERY_ATTEMPTS = 4
+#: Wikidata's search index. Asked for names, which the query service can only scan.
+SEARCH_API = "https://www.wikidata.org/w/api.php"
+
+#: How often one search is asked when it comes back short of its own hit count,
+#: as when the index changes between two pages.
+SEARCH_ATTEMPTS = 4
 
 #: Wikidata's "human settlement": a headquarters that is one is the home city
 #: itself; anything else (a concert hall, a district) is read through its P131.
@@ -145,39 +150,19 @@ SELECT DISTINCT ?item WHERE {{
 }}
 """
 
-# Musical groups with a name cue. Scanning the labels of all 115,000 musical
-# groups (a REGEX on rdfs:label) runs past the 60 s limit, so this asks the
-# search index instead: one ``haswbstatement:P31=<group> inlabel:<cue>`` search
-# per pair, which matches labels and aliases in every language. About 2,200
-# hits in 15-35 seconds. Each row carries its search and that search's own hit
-# count, so a search cut short is caught (``_name_group_qids``). A group that
-# binds ``?otherGenre``, a genre outside ``CLASSICAL_GENRES`` (art music
-# aside), is a rock, jazz or folk band, whatever it is called, and is dropped.
-# (``BIND(NOT EXISTS {...})`` on the search's ``?item`` came back true for
-# every row live, so the test is an OPTIONAL read in Python.)
-NAME_GROUP_ID_QUERY = f"""\
-SELECT ?search ?total ?item ?otherGenre WHERE {{
-  VALUES ?group {{ {" ".join(f'"{group}"' for group in MUSICAL_GROUPS)} }}
-  VALUES ?cue {{ {" ".join(f'"{cue}"' for cue in NAME_CUES)} }}
-  BIND(CONCAT("haswbstatement:P31=", ?group, " inlabel:", ?cue) AS ?search)
-  SERVICE wikibase:mwapi {{
-    bd:serviceParam wikibase:endpoint "www.wikidata.org" ;
-                    wikibase:api "Search" ;
-                    mwapi:srsearch ?search ;
-                    mwapi:srlimit "max" .
-    ?title wikibase:apiOutput mwapi:title .
-    ?total wikibase:apiOutput "/api/query/searchinfo/@totalhits" .
-  }}
-  BIND(IRI(CONCAT(STR(wd:), ?title)) AS ?item)
-  OPTIONAL {{
-    ?item wdt:P136 ?otherGenre .
-    FILTER(?otherGenre != wd:{NEUTRAL_GENRE})
-    FILTER NOT EXISTS {{
-      VALUES ?genreRoot {{ {values(list(CLASSICAL_GENRES))} }}
-      ?otherGenre wdt:P279* ?genreRoot .
-    }}
-  }}
-}}
+# The musical groups among a batch that are no classical ensemble, whatever they
+# are called: a genre outside ``CLASSICAL_GENRES`` (art music aside) makes one a
+# rock, jazz or folk band.
+OTHER_GENRE_QUERY = f"""\
+SELECT DISTINCT ?item WHERE {{{{
+  VALUES ?item {{{{ {{values}} }}}}
+  ?item wdt:P136 ?otherGenre .
+  FILTER(?otherGenre != wd:{NEUTRAL_GENRE})
+  FILTER NOT EXISTS {{{{
+    VALUES ?genreRoot {{{{ {values(list(CLASSICAL_GENRES))} }}}}
+    ?otherGenre wdt:P279* ?genreRoot .
+  }}}}
+}}}}
 """
 
 # The single-valued fields. Every pattern besides VALUES is OPTIONAL, so each
@@ -201,20 +186,30 @@ WHERE {{
 # for why not OPTIONALs): the population classes the item falls under, its
 # names, and the groups it is part of. Labels and aliases take a branch each:
 # an ``rdfs:label|skos:altLabel`` alternation inside a UNION branch crashes
-# Blazegraph with a 500 (#359). A label brings its language too, for the
+# Blazegraph with a 500 (#359). Each branch binds the items itself: with one
+# VALUES before the UNION, v2 of the service reads every label on Wikidata
+# before it joins them and runs past the 60 s limit (#520). A label brings its language too, for the
 # display name of an item with no en/mul label.
 ENSEMBLE_MULTI_QUERY = """\
 SELECT ?item ?root ?name ?nameLang ?partOf ?partOfLabel
 WHERE {{
-  VALUES ?item {{ {values} }}
-  {{ VALUES ?root {{ {classes} }} ?item wdt:P31/wdt:P279* ?root . }}
+  {{
+    VALUES ?item {{ {values} }}
+    VALUES ?root {{ {classes} }}
+    ?item wdt:P31/wdt:P279* ?root .
+  }}
   UNION {{
+    VALUES ?item {{ {values} }}
     ?item rdfs:label ?name .
     FILTER(LANG(?name) IN ({name_languages}))
     BIND(LANG(?name) AS ?nameLang)
   }}
-  UNION {{ ?item skos:altLabel ?name . FILTER(LANG(?name) IN ({name_languages})) }}
-  UNION {{ ?item wdt:P361 ?partOf . }}
+  UNION {{
+    VALUES ?item {{ {values} }}
+    ?item skos:altLabel ?name .
+    FILTER(LANG(?name) IN ({name_languages}))
+  }}
+  UNION {{ VALUES ?item {{ {values} }} ?item wdt:P361 ?partOf . }}
   SERVICE wikibase:label {{ bd:serviceParam wikibase:language "{languages}" . }}
 }}
 """
@@ -230,36 +225,83 @@ def _floored(qids: set[str], slice_: str, desc: str) -> set[str]:
     return qids
 
 
-def _short_searches(rows: list[dict[str, Any]]) -> dict[str, tuple[int, int]]:
-    """Search -> (titles returned, hits reported), for each search that
-    returned fewer titles than it reported hits."""
-    titles: dict[str, set[str]] = {}
-    totals: dict[str, int] = {}
-    for row in rows:
-        search: str = row["search"]["value"]
-        titles.setdefault(search, set()).add(qid(row))
-        totals[search] = int(row["total"]["value"])
-    return {s: (len(titles[s]), totals[s]) for s in titles if len(titles[s]) < totals[s]}
+def _search_url(cue: str, offset: int) -> str:
+    """One page of the musical groups with *cue* in a label or alias, any language."""
+    groups = "|".join(f"P31={group}" for group in MUSICAL_GROUPS)
+    params = {
+        "action": "query",
+        "list": "search",
+        "srsearch": f"haswbstatement:{groups} inlabel:{cue}",
+        "srnamespace": "0",
+        "srlimit": "max",
+        # The default, by relevance, orders ties differently from page to page,
+        # so that an item can fall between two of them.
+        "srsort": "create_timestamp_asc",
+        "sroffset": str(offset),
+        "srinfo": "totalhits",
+        "srprop": "",
+        "format": "json",
+    }
+    return f"{SEARCH_API}?{urlencode(params)}"
+
+
+def _search_page(session: SourceSession, cue: str, offset: int, desc: str) -> dict[str, Any]:
+    """One page of a search. The API answers one it could not run ("too busy",
+    now and then) with a 200 and an ``error`` instead of a result, so that is
+    retried like a failed request."""
+
+    def do() -> dict[str, Any]:
+        answer = session.get_json(_search_url(cue, offset), label=desc, retries=1)
+        if "searchinfo" not in answer.get("query", {}):
+            raise ValueError(f"no search result: {answer.get('error', answer)}")
+        return answer
+
+    return call_with_retries(do, label=desc, retries=RETRIES, retry_on=(httpx.HTTPError, ValueError))
+
+
+def _search(session: SourceSession, cue: str) -> tuple[set[str], int]:
+    """The QIDs one search returned over all its pages, and the hits it reported."""
+    desc = f"musical groups named {cue!r}"
+    found: set[str] = set()
+    total = offset = 0
+    while True:
+        answer = _search_page(session, cue, offset, desc)
+        total = max(total, int(answer["query"]["searchinfo"]["totalhits"]))
+        found.update(hit["title"] for hit in answer["query"]["search"])
+        following = answer.get("continue", {}).get("sroffset")
+        if following is None:
+            return found, total
+        offset = int(following)
+
+
+def _named_groups(session: SourceSession, cue: str) -> set[str]:
+    """Every hit of one search. Asked again while fewer come back than it
+    reported; a failed run if they still do."""
+    found: set[str] = set()
+    total = 0
+    for attempt in range(1, SEARCH_ATTEMPTS + 1):
+        found, total = _search(session, cue)
+        if len(found) >= total:
+            return found
+        log.warning("search for %r: attempt %d gave %d of %d hits", cue, attempt, len(found), total)
+    raise RuntimeError(f"wikidata search for {cue!r} stayed short of its hits: {len(found)} of {total}")
 
 
 def _name_group_qids(session: SourceSession) -> set[str]:
-    """The admitted ids of NAME_GROUP_ID_QUERY, from an answer in which every
-    search returned all the hits it reported. Asked again while one comes back
-    short; a failed run if it still does."""
+    """The musical groups with a classical name and no genre that says otherwise.
+
+    Scanning the labels of all 115,000 musical groups runs past the query
+    service's 60 s limit, so the search index is asked instead, through the
+    search API: v2 of the query service has no ``SERVICE wikibase:mwapi`` to
+    reach it from a query (#520)."""
     desc = "classical-name musical group ids"
-    short: dict[str, tuple[int, int]] = {}
-    for attempt in range(1, NAME_QUERY_ATTEMPTS + 1):
-        rows = run_query(session, NAME_GROUP_ID_QUERY, desc)
-        short = _short_searches(rows)
-        if not short:
-            hits = _floored({qid(row) for row in rows}, "name", desc)
-            return hits - {qid(row) for row in rows if "otherGenre" in row}
-        log.warning(
-            "%s: attempt %d had %d short searches, e.g. %s", desc, attempt, len(short), min(short.items())
-        )
-    raise RuntimeError(
-        f"wikidata {desc}: {len(short)} searches stayed short of their hits, e.g. {min(short.items())}"
-    )
+    hits = _floored({item for cue in NAME_CUES for item in _named_groups(session, cue)}, "name", desc)
+    other = {
+        qid(row)
+        for batch in pages(numeric_qids(hits))
+        for row in run_query(session, OTHER_GENRE_QUERY.format(values=values(batch)), f"genres of {desc}")
+    }
+    return hits - other
 
 
 def _fetch_ensemble_qids(session: SourceSession) -> list[str]:

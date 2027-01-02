@@ -1,7 +1,6 @@
 """Tests for the Wikidata ensembles adapter: orchestras and choirs, the anchors of #350."""
 
 import urllib.parse
-from collections.abc import Callable
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
@@ -21,7 +20,8 @@ from composer_scrapers.wikidata.ensembles import (
     GENRE_GROUP_ID_QUERY,
     MUSICAL_GROUPS,
     NAME_CUES,
-    NAME_GROUP_ID_QUERY,
+    OTHER_GENRE_QUERY,
+    SEARCH_API,
     _documents_from_rows,
     _fetch_ensemble_page,
     _fetch_ensemble_qids,
@@ -224,20 +224,15 @@ def test_the_queries_ask_for_the_anchoring_properties() -> None:
 
 
 def test_the_musical_group_queries_need_a_classical_signal() -> None:
-    for group in MUSICAL_GROUPS:
-        assert f"wd:{group}" in GENRE_GROUP_ID_QUERY and f'"{group}"' in NAME_GROUP_ID_QUERY
+    assert all(f"wd:{group}" in GENRE_GROUP_ID_QUERY for group in MUSICAL_GROUPS)
     # only direct instances: the subclass tree is every rock band
     assert "?item wdt:P31 ?group" in GENRE_GROUP_ID_QUERY and "P279* ?group" not in GENRE_GROUP_ID_QUERY
     assert all(f"wd:{genre}" in GENRE_GROUP_ID_QUERY for genre in CLASSICAL_GENRES)
     assert "?genre wdt:P279* ?genreRoot" in GENRE_GROUP_ID_QUERY
-    assert all(f'"{cue}"' in NAME_GROUP_ID_QUERY for cue in NAME_CUES)
-    assert "haswbstatement:P31=" in NAME_GROUP_ID_QUERY and "inlabel:" in NAME_GROUP_ID_QUERY
-    # each search reports its own hit count, so a short one is caught
-    assert "/api/query/searchinfo/@totalhits" in NAME_GROUP_ID_QUERY
     # a genre outside the classical trees binds ?otherGenre; art music does not
-    assert "?item wdt:P136 ?otherGenre" in NAME_GROUP_ID_QUERY
-    assert all(f"wd:{genre}" in NAME_GROUP_ID_QUERY for genre in CLASSICAL_GENRES)
-    assert "?otherGenre != wd:Q1583807" in NAME_GROUP_ID_QUERY
+    assert "?item wdt:P136 ?otherGenre" in OTHER_GENRE_QUERY
+    assert all(f"wd:{genre}" in OTHER_GENRE_QUERY for genre in CLASSICAL_GENRES)
+    assert "?otherGenre != wd:Q1583807" in OTHER_GENRE_QUERY
     assert {"orchestra", "philharmonic", "choir", "chor", "quartet"} <= set(NAME_CUES)
     assert "trio" not in NAME_CUES
 
@@ -246,25 +241,60 @@ def test_the_name_cues_are_the_typer_s_word_list() -> None:
     assert NAME_CUES == tuple(CLASSICAL_NAME_CUES)
 
 
-def hit(qid: str, search: str, total: int, other_genre: str | None = None) -> dict[str, Any]:
-    """A NAME_GROUP_ID_QUERY row: one search's title and the hits it reported."""
-    bindings: dict[str, Any] = {"item": uri(qid), "search": lit(search), "total": lit(str(total))}
-    if other_genre is not None:
-        bindings["otherGenre"] = uri(other_genre)
-    return bindings
+def ids(*qids: str) -> list[dict[str, Any]]:
+    return [{"item": uri(q)} for q in qids]
 
 
-def id_handler(
-    answers: dict[str, list[list[dict[str, Any]]]], asked: list[str]
-) -> Callable[[httpx.Request], httpx.Response]:
-    """Serve each id query its next answer in turn."""
+def found(*qids: str, total: int | None = None, more: int | None = None) -> dict[str, Any]:
+    """A search API answer: these titles, the hits it reports, and where its next page starts."""
+    answer: dict[str, Any] = {
+        "query": {
+            "searchinfo": {"totalhits": len(qids) if total is None else total},
+            "search": [{"ns": 0, "title": qid} for qid in qids],
+        }
+    }
+    return answer if more is None else answer | {"continue": {"sroffset": more, "continue": "-||"}}
 
-    def handler(request: httpx.Request) -> httpx.Response:
+
+class FakeWikidata:
+    """The id queries, the search API and the genre check.
+
+    ``searches`` holds each cue's answers in turn, the last one repeated; any
+    other cue finds nothing. ``other_genre`` are the items with a genre that is
+    not classical."""
+
+    def __init__(
+        self,
+        searches: dict[str, list[dict[str, Any]]],
+        *,
+        classes: tuple[str, ...] = ("Q1",),
+        genres: tuple[str, ...] = ("Q2",),
+        other_genre: tuple[str, ...] = (),
+    ) -> None:
+        self.searches = searches
+        self.classes, self.genres, self.other_genre = classes, genres, other_genre
+        self.searched: list[dict[str, str]] = []
+        self.genre_checks: list[str] = []
+
+    def asked(self, cue: str) -> list[dict[str, str]]:
+        return [params for params in self.searched if params["srsearch"].endswith(f" inlabel:{cue}")]
+
+    def __call__(self, request: httpx.Request) -> httpx.Response:
+        if str(request.url).startswith(SEARCH_API):
+            params = dict(request.url.params)
+            self.searched.append(params)
+            answers = self.searches.get(params["srsearch"].rsplit(":", 1)[-1], [found()])
+            return httpx.Response(200, json=answers.pop(0) if len(answers) > 1 else answers[0])
         query = urllib.parse.parse_qs(request.read().decode())["query"][0]
-        asked.append(query)
-        return httpx.Response(200, json={"results": {"bindings": answers[query].pop(0)}})
-
-    return handler
+        if query == ENSEMBLE_ID_QUERY:
+            rows = ids(*self.classes)
+        elif query == GENRE_GROUP_ID_QUERY:
+            rows = ids(*self.genres)
+        else:
+            assert "?otherGenre" in query
+            self.genre_checks.append(query)
+            rows = ids(*(qid for qid in self.other_genre if f"wd:{qid} " in query))
+        return httpx.Response(200, json={"results": {"bindings": rows}})
 
 
 @pytest.fixture
@@ -272,66 +302,83 @@ def low_floors(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(ensembles, "MIN_IDS", {"class": 1, "genre": 1, "name": 1})
 
 
-def ids(*qids: str) -> list[dict[str, Any]]:
-    return [{"item": uri(q)} for q in qids]
+@pytest.mark.usefixtures("low_floors")
+def test_fetch_ensemble_qids_unions_the_id_queries_and_orders_numerically() -> None:
+    fake = FakeWikidata(
+        {"orchestra": [found("Q4", "Q5")], "choir": [found("Q4")]},
+        classes=("Q100", "Q20", "Q3"),
+        genres=("Q863397", "Q20"),
+        other_genre=("Q5",),  # a jazz orchestra
+    )
+    with mock_session(fake) as session:
+        assert _fetch_ensemble_qids(session) == ["Q3", "Q4", "Q20", "Q100", "Q863397"]
+    assert len(fake.genre_checks) == 1
 
 
 @pytest.mark.usefixtures("low_floors")
-def test_fetch_ensemble_qids_unions_the_id_queries_and_orders_numerically() -> None:
-    answers = {
-        ENSEMBLE_ID_QUERY: [ids("Q100", "Q20", "Q3")],
-        GENRE_GROUP_ID_QUERY: [ids("Q863397", "Q20")],
-        # a name-cued group with a non-classical genre (Q8341, jazz) is dropped
-        NAME_GROUP_ID_QUERY: [[hit("Q4", "a", 2), hit("Q5", "a", 2, other_genre="Q8341"), hit("Q4", "b", 1)]],
-    }
-    asked: list[str] = []
-    with mock_session(id_handler(answers, asked)) as session:
-        assert _fetch_ensemble_qids(session) == ["Q3", "Q4", "Q20", "Q100", "Q863397"]
-    assert asked == [ENSEMBLE_ID_QUERY, GENRE_GROUP_ID_QUERY, NAME_GROUP_ID_QUERY]
+def test_every_name_cue_is_searched_among_the_musical_groups() -> None:
+    fake = FakeWikidata({"orchestra": [found("Q4")]})
+    with mock_session(fake) as session:
+        _fetch_ensemble_qids(session)
+    groups = "|".join(f"P31={group}" for group in MUSICAL_GROUPS)
+    assert [params["srsearch"] for params in fake.searched] == [
+        f"haswbstatement:{groups} inlabel:{cue}" for cue in NAME_CUES
+    ]
+
+
+@pytest.mark.usefixtures("low_floors")
+def test_a_search_is_read_to_its_last_page() -> None:
+    fake = FakeWikidata({"orchestra": [found("Q4", total=2, more=1), found("Q5", total=2)]})
+    with mock_session(fake) as session:
+        assert _fetch_ensemble_qids(session) == ["Q1", "Q2", "Q4", "Q5"]
+    assert [params["sroffset"] for params in fake.asked("orchestra")] == ["0", "1"]
+    # by relevance, ties change places between two pages
+    assert {params["srsort"] for params in fake.asked("orchestra")} == {"create_timestamp_asc"}
 
 
 @pytest.mark.parametrize("short", ["class", "genre", "name"])
 def test_an_id_query_short_of_its_floor_fails_the_run(monkeypatch: pytest.MonkeyPatch, short: str) -> None:
     monkeypatch.setattr(ensembles, "MIN_IDS", {"class": 2, "genre": 2, "name": 2} | {short: 3})
-    answers = {
-        ENSEMBLE_ID_QUERY: [ids("Q1", "Q2")],
-        GENRE_GROUP_ID_QUERY: [ids("Q3", "Q4")],
-        NAME_GROUP_ID_QUERY: [[hit("Q5", "a", 1), hit("Q6", "b", 1)]],
-    }
-    with (
-        mock_session(id_handler(answers, [])) as session,
-        pytest.raises(RuntimeError, match="fewer than the 3"),
-    ):
+    fake = FakeWikidata({"orchestra": [found("Q5", "Q6")]}, classes=("Q1", "Q2"), genres=("Q3", "Q4"))
+    with mock_session(fake) as session, pytest.raises(RuntimeError, match="fewer than the 3"):
         _fetch_ensemble_qids(session)
 
 
 @pytest.mark.usefixtures("low_floors")
 def test_a_search_short_of_its_hits_is_asked_again() -> None:
-    answers = {
-        ENSEMBLE_ID_QUERY: [ids("Q1")],
-        GENRE_GROUP_ID_QUERY: [ids("Q2")],
-        NAME_GROUP_ID_QUERY: [[hit("Q3", "a", 2)], [hit("Q3", "a", 2), hit("Q4", "a", 2)]],
-    }
-    asked: list[str] = []
-    with mock_session(id_handler(answers, asked)) as session:
+    fake = FakeWikidata({"orchestra": [found("Q3", total=2), found("Q3", "Q4")]})
+    with mock_session(fake) as session:
         assert _fetch_ensemble_qids(session) == ["Q1", "Q2", "Q3", "Q4"]
-    assert asked.count(NAME_GROUP_ID_QUERY) == 2
+    assert len(fake.asked("orchestra")) == 2
 
 
 @pytest.mark.usefixtures("low_floors")
 def test_a_search_that_stays_short_fails_the_run() -> None:
-    answers = {
-        ENSEMBLE_ID_QUERY: [ids("Q1")],
-        GENRE_GROUP_ID_QUERY: [ids("Q2")],
-        NAME_GROUP_ID_QUERY: [[hit("Q3", "a", 2)] for _ in range(ensembles.NAME_QUERY_ATTEMPTS)],
-    }
-    asked: list[str] = []
+    fake = FakeWikidata({"orchestra": [found("Q3", total=2)]})
+    with mock_session(fake) as session, pytest.raises(RuntimeError, match="stayed short"):
+        _fetch_ensemble_qids(session)
+    assert len(fake.asked("orchestra")) == ensembles.SEARCH_ATTEMPTS
+
+
+TOO_BUSY = {"error": {"code": "cirrussearch-too-busy-error"}}
+
+
+@pytest.mark.usefixtures("low_floors")
+def test_a_search_the_api_is_too_busy_for_is_asked_again(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr("composer_http.time.sleep", lambda _: None)
+    fake = FakeWikidata({"orchestra": [TOO_BUSY, found("Q4")]})
+    with mock_session(fake) as session:
+        assert _fetch_ensemble_qids(session) == ["Q1", "Q2", "Q4"]
+
+
+@pytest.mark.usefixtures("low_floors")
+def test_a_search_the_api_never_runs_fails_the_run(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr("composer_http.time.sleep", lambda _: None)
     with (
-        mock_session(id_handler(answers, asked)) as session,
-        pytest.raises(RuntimeError, match="stayed short"),
+        mock_session(FakeWikidata({"orchestra": [TOO_BUSY]})) as session,
+        pytest.raises(ValueError, match="too-busy"),
     ):
         _fetch_ensemble_qids(session)
-    assert asked.count(NAME_GROUP_ID_QUERY) == ensembles.NAME_QUERY_ATTEMPTS
 
 
 def test_a_short_page_fails_the_run_and_is_not_mirrored(
@@ -367,11 +414,13 @@ def test_a_complete_page_is_mirrored(tmp_path: Path) -> None:
 @pytest.mark.usefixtures("low_floors")
 def test_fetch_pages_through_the_population(monkeypatch: pytest.MonkeyPatch) -> None:
     def handler(request: httpx.Request) -> httpx.Response:
+        if str(request.url).startswith(SEARCH_API):
+            return httpx.Response(200, json=found("Q1"))
         query = urllib.parse.parse_qs(request.read().decode())["query"][0]
         if query in (ENSEMBLE_ID_QUERY, GENRE_GROUP_ID_QUERY):
             return httpx.Response(200, json={"results": {"bindings": [{"item": uri("Q1")}]}})
-        if query == NAME_GROUP_ID_QUERY:
-            return httpx.Response(200, json={"results": {"bindings": [hit("Q1", "a", 1)]}})
+        if "?otherGenre" in query:
+            return httpx.Response(200, json={"results": {"bindings": []}})
         if "?root" in query:
             return httpx.Response(200, json={"results": {"bindings": [root("Q1", CHOIR)]}})
         return httpx.Response(200, json={"results": {"bindings": [row("Q1", "Arnold Schoenberg Chor")]}})

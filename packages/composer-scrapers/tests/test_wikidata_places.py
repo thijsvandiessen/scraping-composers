@@ -164,6 +164,10 @@ def test_municipalities_read_as_settlements() -> None:
     [
         ("Point(16.3725 48.2083)", "48.2083,16.3725"),
         ("Point(-74.006 40.7127)", "40.7127,-74.006"),
+        # one place as v1 and as v2 of the query service writes it
+        ("Point(16.3725 48.208333333)", "48.208333,16.3725"),
+        ("POINT(16.372500 48.208333)", "48.208333,16.3725"),
+        ("POINT(-94.000000 46.000000)", "46.0,-94.0"),
         ("<http://www.wikidata.org/entity/Q405> Point(1 2)", None),  # on the Moon
     ],
 )
