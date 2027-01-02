@@ -748,6 +748,9 @@ def same_title(features: WorkFeatures, candidates: list[Candidate]) -> uuid.UUID
     if not features.words or features.derivation is not None:
         return None
     alike = _of_the_same_words(features, candidates)
+    if len(alike) > 1 and names_a_work(features.words) and not _numbered(features):
+        # "Roman Carnival" twice, once as Op. 9: the numbered one is the work
+        alike = [c for c in alike if _numbered(c.features)]
     if len(alike) != 1:
         return None
     other = alike[0].features

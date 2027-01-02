@@ -155,9 +155,9 @@ _TITLE_LIKE = re.compile(
     r"^(?:the|an?|le|la|les|l['’`]|el|los|las|il|lo|gli|i|der|die|das|het|een)\b"
     r"|\b(?:of|di|del|della|du|des|to the)\b"
 )
-# "Op. 59 No. 1", "Op. 72b", and "op. 48/5" for a fifth piece (not "op. 72/73").
+# "Op. 59 No. 1", "OP .47", "Op. 72b", and "op. 48/5" for a fifth piece (not "op. 72/73").
 _OPUS = re.compile(
-    r"\bop(?:us|\.)?\s*(\d+)(?:(bis|ter|[a-z])(?![a-z\d]))?"
+    r"\bop(?:us|\s?\.)?\s*(\d+)(?:(bis|ter|[a-z])(?![a-z\d]))?"
     r"\s*(?:(?:,\s*)?(?:no|nr|n°|n)\.?\s*(\d{1,2})(?!\d)|/\s*(1\d|2[0-4]|[1-9])(?!\d))?",
     re.I,
 )
@@ -169,9 +169,11 @@ _NUMBER = re.compile(r"\b(?:no|nr|n°)\.?\s*(\d+)", re.I)
 # pairs one catalogue lists as two works and for at most 0.02% of those an
 # identifier ties together.
 _ROMAN_NUMERAL = re.compile(r"(?<![\w'`])(x{0,2}(?:ix|iv|v?i{0,3}))(?![\w'`])")
-# A lone "i" is a numeral only after a word that numbers ("Book I") or at the end.
+# A lone "i" is a numeral only after a word that numbers ("Book I") or at the end,
+# but not in "The King and I".
 _ROMAN_I = re.compile(
-    r"\b(?:no|book|libro|livre|part|teil|vol|heft|sonate|sonata|suite|symphony|psalm|op)\.?\s+i\b|\bi$"
+    r"\b(?:no|book|libro|livre|part|teil|vol|heft|sonate|sonata|suite|symphony|psalm|op)\.?\s+i\b"
+    r"|(?<!\band )\bi$"
 )
 _ORDINALS: dict[str, int] = {
     **dict.fromkeys(("primo", "prima", "premier", "premiere", "first", "erste", "erstes", "primero"), 1),
@@ -262,6 +264,25 @@ _LABELS = frozenset(
 _FOR_PIANO = re.compile(r"\bfor\s+(?:the\s+)?(?:solo\s+)?piano(?:forte)?(?:\s+solo)?\b")
 # "Passacaglia for Orchestra"; a concerto for orchestra is named by it.
 _FOR_ORCHESTRA = re.compile(r"(?<!concerto )(?<!konzert )\b(?:for|fur)\s+(?:orchestra|orchester|orch)\b")
+# "Concerto for Piano and Orchestra", "Concerto in F, pf, orch": the orchestra goes
+# without saying, the soloist does not.
+_CONCERTO = re.compile(r"\b(?:concerto|konzert)\b")
+_AND_ORCHESTRA = re.compile(
+    r"(?<!for )(?<!fur )(?<!voor )(?<!pour )(?<!per )(?<!para )"
+    r"\b(?:(?:and|und|et|en|e|y)\s+)?(?:orch\w*|orkest)\b"
+)
+# "Concert voor orkest" is a concerto, "Concert Overture" is not.
+_DUTCH_CONCERTO = re.compile(r"\bconcert(?=\s+voor\b)")
+# "Pianoconcert", "Violinkonzert", "Cellosonate": the soloist, then the form.
+_COMPOUND = re.compile(
+    r"\b(piano|klavier|violin|viool|altviool|viola|cello|floten|fluit|oboen|hobo|klarinetten|klarinet"
+    r"|horn|hoorn|fagott|fagot|trompeten|trompet|orgel)(konzert|concert|sonate)\b"
+)
+_COMPOUND_FORMS = {"konzert": "concerto", "concert": "concerto", "sonate": "sonata"}
+_TELL = re.compile(r"\b(?:guillaume|guglielmo|wilhelm)\s+tell\b")
+# What the New York Philharmonic notes after a title: "ORFEO ED EURIDICE (GENERAL)",
+# "PELLEAS ET MELISANDE (CONCERT VERSION)".
+_NOTE = re.compile(r"(?<=\s)(?:general|concert\s+(?:version|performance))$")
 # One word for a form, and for the overtures to Fidelio, whichever language the title
 # is in.
 _SAME_WORDS: dict[str, str] = {
@@ -272,6 +293,28 @@ _SAME_WORDS: dict[str, str] = {
     **dict.fromkeys(("quartett", "quatuor"), "quartet"),
     "quintett": "quintet",
     "leonora": "leonore",
+    "ouv": "overture",
+    **dict.fromkeys(("vorspiel", "voorspel"), "prelude"),
+    # Dutch and German, as the Concertgebouw and the Vienna archives write them.
+    "symfonie": "symphony",
+    "arie": "aria",
+    **dict.fromkeys(("orkest", "orchester", "orchestre"), "orchestra"),
+    **dict.fromkeys(("klavier", "klaviers"), "piano"),
+    **dict.fromkeys(("viool", "violine", "violon"), "violin"),
+    **dict.fromkeys(("altviool", "bratsche"), "viola"),
+    **dict.fromkeys(("violoncello", "violoncelle"), "cello"),
+    **dict.fromkeys(("fluit", "flote", "floten"), "flute"),
+    **dict.fromkeys(("hobo", "oboen"), "oboe"),
+    **dict.fromkeys(("klarinet", "klarinette", "klarinetten", "clarinette"), "clarinet"),
+    "hoorn": "horn",
+    **dict.fromkeys(("fagot", "fagott"), "bassoon"),
+    **dict.fromkeys(("trompet", "trompete", "trompeten"), "trumpet"),
+    # One name as two languages spell it.
+    "aulis": "aulide",
+    "tauris": "tauride",
+    **dict.fromkeys(("iphigenia", "ifigenia"), "iphigenie"),
+    **dict.fromkeys(("lyudmila", "ljudmila"), "ludmila"),
+    "delilah": "dalila",
     **dict.fromkeys(("orchestersuite", "konzertsuite", "ballettsuite"), "suite"),
 }
 # The words of a work's kind and scoring. A title of nothing else ("String
@@ -544,16 +587,26 @@ def _voices(text: str) -> int | None:
     return int(next(group for group in match.groups() if group)) if match else None
 
 
+def _in_english(title: str) -> str:
+    """``title`` with the forms spelt as one word in Dutch and German taken
+    apart, and without the scoring that goes without saying."""
+    title = _COMPOUND.sub(lambda m: f"{m.group(1)} {_COMPOUND_FORMS[m.group(2)]}", _NOTE.sub("", title))
+    title = _TELL.sub("william tell", _DUTCH_CONCERTO.sub("concerto", title))
+    if _CONCERTO.search(title):
+        return re.sub(r"\bpf\b", "piano", _AND_ORCHESTRA.sub(" ", title))
+    return _FOR_ORCHESTRA.sub(" ", _FOR_PIANO.sub(" ", title))
+
+
 def title_words(core_title: str, *, as_written: bool = False) -> frozenset[str]:
     """The words two wordings of one title share: ``core_title``'s, with
     number words as digits, a form in English ("ouverture" is "overture"), and
     articles, prepositions and labels ("Opera `Tosca`", "for piano", "for
     orchestra") dropped. ``as_written`` leaves the forms and "for orchestra" as
     they are."""
-    title = _FOR_PIANO.sub(" ", core_title)
-    words = [_NUMBER_WORDS.get(word, word) for word in title.split()]
-    if not as_written:
-        title = _FOR_ORCHESTRA.sub(" ", title)
+    if as_written:
+        words = [_NUMBER_WORDS.get(word, word) for word in _FOR_PIANO.sub(" ", core_title).split()]
+    else:
+        title = _in_english(core_title)
         words = [_SAME_WORDS.get(word, _NUMBER_WORDS.get(word, word)) for word in title.split()]
     return frozenset(
         w for w in words if w not in _STOPWORDS and w not in _LABELS and (len(w) > 1 or w.isdigit())

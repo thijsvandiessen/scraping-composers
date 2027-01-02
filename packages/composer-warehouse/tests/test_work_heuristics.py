@@ -288,6 +288,62 @@ def test_same_title_reads_a_form_in_any_language() -> None:
     assert same_title(extract_features("SYMPHONY NO. 7, E MAJOR"), works) == works[1].work_id
 
 
+@pytest.mark.parametrize(
+    ("title", "other"),
+    [
+        ("CONCERTO, PIANO, NO. 2, A MAJOR", "Concerto for Piano and Orchestra No. 2 in A major"),
+        ("CONCERTO, PIANO, F MAJOR", "Concerto in F, pf, orch"),
+        ("Konzert für Violine und Orchester D-Dur", "Violinkonzert D-Dur"),
+        ("Pianoconcert nr. 2", "Klavierkonzert Nr. 2"),
+        ("Concert voor orkest", "Concerto for Orchestra"),
+        ("Cellosonate", "Sonata for Violoncello"),
+        ("Ouv. Die Zauberflöte", "Die Zauberflöte: Overture"),
+        ("WILLIAM TELL", "Guillaume Tell"),
+        ("IPHIGENIE IN AULIS", "Iphigénie en Aulide"),
+        ("RUSLAN AND LUDMILA", "Opera `Ruslan and Lyudmila` (1837-42)"),
+        ("SAMSON AND DELILAH", "Samson et Dalila"),
+        ("ORFEO ED EURIDICE (GENERAL)", "Orfeo ed Euridice"),
+        ("PELLEAS ET MELISANDE (CONCERT VERSION)", "Pelléas et Mélisande"),
+    ],
+)
+def test_one_title_as_two_archives_write_it_has_the_same_words(title: str, other: str) -> None:
+    assert extract_features(title).words == extract_features(other).words
+
+
+@pytest.mark.parametrize(
+    ("title", "other"),
+    [
+        ("Concerto for Orchestra", "Concerto"),
+        ("Concert Overture", "Concerto Overture"),
+        ("IPHIGENIE IN AULIS", "Iphigénie en Tauride"),
+        ("Piano Concerto", "Violin Concerto"),
+        ("General Lavine", "Lavine"),
+    ],
+)
+def test_titles_of_two_works_keep_their_own_words(title: str, other: str) -> None:
+    assert extract_features(title).words != extract_features(other).words
+
+
+def test_an_opus_with_its_point_astray_is_an_opus() -> None:
+    assert extract_features("CONCERTO, VIOLIN, D MINOR, OP .47").opus_number == "47"
+
+
+def test_the_i_of_the_king_and_i_is_no_numeral() -> None:
+    assert extract_features("The King and I").sequence is None
+    assert extract_features("Sonata I").sequence == 1
+
+
+def test_of_two_works_of_one_name_the_numbered_one_is_meant() -> None:
+    unnumbered, numbered = _candidates("Overture `Roman Carnival` (1844)", "Le Carnaval Romain op. 9")
+    title = extract_features("ROMAN CARNIVAL OVERTURE (LE CARNAVAL ROMAIN)")
+    assert same_title(title, [unnumbered, numbered]) == numbered.work_id
+
+
+def test_two_numbered_works_of_one_name_are_left_to_a_person() -> None:
+    works = _candidates("Fantasiestücke, Op. 12", "Fantasiestücke, Op. 73")
+    assert same_title(extract_features("Fantasiestücke"), works) is None
+
+
 def test_same_title_drops_for_orchestra_but_not_from_a_concerto() -> None:
     works = _candidates("Kaisermarsch for orchestra (1871)")
     assert same_title(extract_features("KAISERMARSCH"), works) == works[0].work_id
