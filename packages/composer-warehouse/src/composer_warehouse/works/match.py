@@ -664,7 +664,7 @@ def _of_the_same_words(features: WorkFeatures, candidates: list[Candidate]) -> l
         if c.features.words == features.words
         and _title_song(c.features) == _title_song(features)
         and not _numbered_apart(features, c.features)
-    ]
+    ] or [c for c in candidates if _share_a_reading(features, c.features)]
     if features.number is not None and not features.number_in_opus:
         alike = [c for c in alike if c.features.number == features.number] or alike
     return [c for c in alike if c.features.words_as_written == features.words_as_written] or alike
@@ -674,6 +674,18 @@ def _title_song(features: WorkFeatures) -> bool:
     """A piece named as its work is, "The Sound of Music: The Sound of Music":
     its words are the musical's, but it is not the musical."""
     return bool(features.words) and features.before_colon == features.words
+
+
+def _share_a_reading(a: WorkFeatures, b: WorkFeatures) -> bool:
+    """Whether a title and its translation say one is the other: "PINES OF ROME
+    (PINI DI ROMA)" and "The Pines of Rome". Two that share only what is in
+    parentheses may share a remark: "Il trovatore (arias, fragments)" and "Don
+    Carlos (arias, fragments)"."""
+    if _numbered_apart(a, b):
+        return False
+    titles_a, titles_b = {a.words, a.before_translation}, {b.words, b.before_translation}
+    shared = titles_a & (titles_b | {b.translation}) | titles_b & {a.translation}
+    return bool(shared - {frozenset()}) and a.words != b.words
 
 
 def _pinned(a: WorkFeatures, b: WorkFeatures) -> bool:
