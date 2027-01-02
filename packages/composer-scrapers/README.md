@@ -120,24 +120,27 @@ an orchestra's parts: Brahms's Second is not a work for flute.
 
 ### The Wikidata query service
 
-Every `wikidata*` source posts SPARQL to v1 of the Wikidata Query Service
-(`https://query.wikidata.org/sparql`, Blazegraph). Wikimedia replaces it with v2
-(QLever, `https://query-next.wikidata.org/sparql`): v1 may get slower from
-February 2027 and stops after June 2027 (#520). `WIKIDATA_SPARQL_URL` points the
-sources at another endpoint, to try v2 before the default changes:
+Every `wikidata*` source posts SPARQL to v2 of the Wikidata Query Service
+(`https://query-next.wikidata.org/sparql`, QLever). Wikimedia is retiring v1
+(`https://query.wikidata.org/sparql`, Blazegraph): it may get slower from
+February 2027 and stops after June 2027 (#520). Until then the queries run on
+both, and `WIKIDATA_SPARQL_URL` points the sources back at v1, or at any other
+endpoint. To fetch the first page of every source from one:
 
 ```bash
-COMPOSER_TEST_WIKIDATA_URL=https://query-next.wikidata.org/sparql mise run test:wikidata
+COMPOSER_TEST_WIKIDATA_URL=https://query.wikidata.org/sparql mise run test:wikidata
 ```
 
-That fetches the first page of every source. None has been run on v2 yet. What
-to expect:
+What differs on v2:
 
-- `wikidata_ensembles` cannot run there: v2 has no `SERVICE wikibase:mwapi`,
-  which `NAME_GROUP_ID_QUERY` uses to search names. It needs the search API
-  itself (`www.wikidata.org/w/api.php`) instead.
-- `hint:Query` does nothing on v2, and the queries that carry it are ordered by
-  hand for Blazegraph's planner.
+- It has no `SERVICE wikibase:mwapi`, so `wikidata_ensembles` searches names
+  through the search API itself (`www.wikidata.org/w/api.php`).
+- It writes a point as `POINT(16.372500 48.208333)` where v1 writes
+  `Point(16.3725 48.208333333)`. Both are read, to six decimals.
+- It answers letters outside Unicode's basic plane (Gothic, for one) with
+  replacement characters. Such a label or alias is left out.
+- `hint:Query` does nothing there. The queries that carry it are ordered by hand
+  for Blazegraph's planner, and keep it for as long as v1 runs.
 - The mirror is keyed by endpoint, so the first fetch from another one asks
   everything again.
 
@@ -294,12 +297,12 @@ Most sources are tested in three layers, one file each:
 | `stockholm` | ✓ (tables in `stockholm_tables.py`: the Swedish titles, works and people), `test_stockholm_access.py` (reading an Access file, over files `access_file.py` writes) | ✓ | ✓ |
 | `wienerphil` | `test_wienerphil.py`, `test_wienerphil_details.py` | ✓ | ✓ |
 | `wikidata` | `test_wikidata.py` covers all three, including the SPARQL mirror, dates at their recorded precision (vaguer than a year left out), QID-pinned place claims, the family and given names (ordered, unlabelled and unknown-value names left out, no label query for a page without names, in the raw record and not as claims, carried through a fetch), and the composer + conductor population (composers paged first, pages that keep their cuts when the population changes, one id query per occupation, an empty occupation failing the run, professions claimed per record) | | |
-| `wikidata_places` | `test_wikidata_places.py` covers all three: type precedence, parent rounds, coordinates | | |
+| `wikidata_places` | `test_wikidata_places.py` covers all three: type precedence, parent rounds, coordinates as either version of the query service writes them | | |
 | `wikidata_performers` | `test_wikidata_performers.py` covers all three: every musical namesake kept and others dropped, instruments and voices from the three properties, professions, name batches and `max_pages`, the mirror, reading the name file and what a missing file or setting says, escaping, empty answers failing the run | | |
 | `wikidata_works` | `test_wikidata_works.py` covers all three, including premiere dates at their recorded precision | | |
 | `wikidata_genres` | `test_wikidata_genres.py` covers all three: seeds, paging, cycles, the class filter, the depth cap, `max_pages`, the mirror, counterparts for stranded seeds (same name or name + "music", of the kind, already kept or fetched, a classless kept parent still stranding a seed, asked only for stranded seeds), the musical-form claim, the label's language | | |
-| `wikidata_ensembles` | `test_wikidata_ensembles.py` covers all three, including the mirror, the union of the three id queries and their floors, the name query's short-search retry, the musical-group signals, typing from every name and the label fallback for items with no English label | | |
-| `wikidata_catalogue` | `test_wikidata_catalogue.py` covers all three, including a P528 statement with no value | | |
+| `wikidata_ensembles` | `test_wikidata_ensembles.py` covers all three, including the mirror, the union of the three id queries and their floors, the name searches (every page, a stable order, a short or refused one asked again), the musical-group signals, typing from every name and the label fallback for items with no English label | | |
+| `wikidata_catalogue` | `test_wikidata_catalogue.py` covers all three, including a P528 statement with no value and the catalogues' short names | | |
 | `wikidata_instrumentation` | `test_wikidata_instrumentation.py` covers all three: a symphony's parts with counts only included, a concerto's soloist and orchestra, a soloist role, a short list of forces, an ensemble and its members, combination categories, the three parts-list signals, unknown labels kept, quantities, collaborations, unnameable works | | |
 
 `test_titles.py` covers the title helpers `felixmeritis` and `stockholm` share, and

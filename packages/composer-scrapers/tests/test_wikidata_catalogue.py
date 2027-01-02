@@ -13,6 +13,7 @@ from composer_scrapers.wikidata import WikidataCatalogueAdapter
 from composer_scrapers.wikidata.catalogue import (
     CATALOGUE_ID_QUERY,
     CATALOGUE_QUERY,
+    SHORT_NAME_QUERY,
     _mentions_from_rows,
 )
 
@@ -53,13 +54,13 @@ def row(
 
 def test_a_work_carries_its_codes_external_ids_and_parents() -> None:
     rows = [
-        row("Q2", code="550", catalogue="Q162476", catalogueLabel="Köchel catalogue", catalogueShort="KV"),
-        row("Q2", code="K. 550", catalogue="Q162476", catalogueLabel="Köchel catalogue", catalogueShort="K."),
+        row("Q2", code="550", catalogue="Q162476", catalogueLabel="Köchel catalogue"),
+        row("Q2", code="K. 550", catalogue="Q162476", catalogueLabel="Köchel catalogue"),
         row("Q2", musicbrainz="0c5b4f7e-1d4e-3c0b-9c2b-2d1f2e5a6b7c"),
         row("Q2", iswc="T-034.524.680-1"),
         row("Q2", partOf="Q99"),
     ]
-    (mention,) = _mentions_from_rows(rows, NOW)
+    (mention,) = _mentions_from_rows(rows, NOW, {"Q162476": "KV"})
 
     assert mention.id == "Q2:Q254"
     assert mention.source_name == "wikidata_catalogue"
@@ -78,7 +79,7 @@ def test_a_work_carries_its_codes_external_ids_and_parents() -> None:
             "catalogue_item": "Q162476",
             "code": "K. 550",
             "catalogue": "Köchel catalogue",
-            "catalogue_short": "K.",
+            "catalogue_short": "KV",
         },
     ]
     assert mention.raw["musicbrainz_work"] == ["0c5b4f7e-1d4e-3c0b-9c2b-2d1f2e5a6b7c"]
@@ -86,13 +87,32 @@ def test_a_work_carries_its_codes_external_ids_and_parents() -> None:
     assert mention.raw["part_of"] == [f"{ENTITY}Q99"]
 
 
-def test_one_short_name_is_kept_however_many_languages_state_one() -> None:
-    rows = [
-        row("Q1", code="1048", catalogue="Q5", catalogueShort="BWV"),
-        row("Q1", code="1048", catalogue="Q5", catalogueShort="B.W.V."),
-    ]
-    (mention,) = _mentions_from_rows(rows, NOW)
-    assert [c["catalogue_short"] for c in mention.raw["catalogue_codes"]] == ["B.W.V."]
+def test_one_short_name_is_kept_however_many_languages_state_one(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Asked for a page's catalogues at once, apart from the works: joined to them
+    it times out on v2 of the query service (#520)."""
+    asked: list[str] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        query = urllib.parse.parse_qs(request.read().decode())["query"][0]
+        asked.append(query)
+        if "VALUES" not in query:
+            rows = [{"item": uri("Q1")}, {"item": uri("Q2")}]
+        elif "?short" in query:
+            rows = [{"item": uri("Q5"), "short": lit(short)} for short in ("BWV", "B.W.V.")]
+        else:
+            rows = [
+                row("Q1", code="1048", catalogue="Q5"),
+                row("Q1", code="12", catalogue="Q6"),
+                row("Q2", code="1049", catalogue="Q5"),
+            ]
+        return httpx.Response(200, json={"results": {"bindings": rows}})
+
+    monkeypatch.setattr(WikidataCatalogueAdapter, "open_session", lambda self: mock_session(handler))
+    mentions = list(WikidataCatalogueAdapter().fetch())
+    shorts = [[(c["code"], c["catalogue_short"]) for c in m.raw["catalogue_codes"]] for m in mentions]
+    assert shorts == [[("1048", "B.W.V."), ("12", None)], [("1049", "B.W.V.")]]
+    (short_query,) = (query for query in asked if "?short" in query)
+    assert "wd:Q5 wd:Q6" in short_query
 
 
 def test_a_collaboration_gets_one_mention_per_composer() -> None:
@@ -113,8 +133,9 @@ def test_unnameable_works_and_composers_are_skipped() -> None:
 
 def test_queries_ask_for_the_identity_properties() -> None:
     assert "wdt:P86" in CATALOGUE_ID_QUERY and "pq:P972" in CATALOGUE_ID_QUERY
-    for prop in ("P528", "P972", "P1813", "P435", "P1827", "P361"):
+    for prop in ("P528", "P972", "P435", "P1827", "P361"):
         assert prop in CATALOGUE_QUERY
+    assert "P1813" in SHORT_NAME_QUERY and "P1813" not in CATALOGUE_QUERY
 
 
 def _fake_wdqs(monkeypatch: pytest.MonkeyPatch, population: list[str]) -> None:

@@ -10,8 +10,8 @@ on:
         description: Query service to ask
         type: choice
         options:
-          - https://query.wikidata.org/sparql
           - https://query-next.wikidata.org/sparql
+          - https://query.wikidata.org/sparql
 
 permissions:
   contents: read

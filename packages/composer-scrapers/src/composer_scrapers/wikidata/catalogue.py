@@ -29,7 +29,7 @@ their sum rather than their product.
 from __future__ import annotations
 
 import logging
-from collections.abc import Iterator
+from collections.abc import Iterator, Mapping
 from datetime import UTC, datetime
 from typing import Any
 
@@ -42,6 +42,8 @@ from .query import (
     WorkSet,
     numeric_qids,
     qid,
+    run_query,
+    values,
     work_pages,
 )
 
@@ -60,22 +62,31 @@ SELECT DISTINCT ?item WHERE {
 
 # The composer is required on every row, so each bound item returns at least
 # one row through the catalogue-code branch it was selected by; the other
-# branches add one row per value. The catalogue's short name is filtered to the
-# label languages, since P1813 holds one value per language.
+# branches add one row per value. The catalogue's short name is left to
+# SHORT_NAME_QUERY: joined in here it runs v2 of the service past its 60 s cap,
+# against four seconds without it (live, 2027-01).
 CATALOGUE_QUERY = """\
-SELECT ?item ?itemLabel ?composer ?composerLabel ?code ?catalogue ?catalogueLabel ?catalogueShort
+SELECT ?item ?itemLabel ?composer ?composerLabel ?code ?catalogue ?catalogueLabel
        ?musicbrainz ?iswc ?partOf
 WHERE {{
   VALUES ?item {{ {values} }}
   ?item wdt:P86 ?composer .
   {{ ?item p:P528 ?statement . ?statement ps:P528 ?code .
-     OPTIONAL {{ ?statement pq:P972 ?catalogue .
-                 OPTIONAL {{ ?catalogue wdt:P1813 ?catalogueShort .
-                             FILTER(LANG(?catalogueShort) IN ("en", "mul", "")) }} }} }}
+     OPTIONAL {{ ?statement pq:P972 ?catalogue . }} }}
   UNION {{ ?item wdt:P435 ?musicbrainz . }}
   UNION {{ ?item wdt:P1827 ?iswc . }}
   UNION {{ ?item wdt:P361 ?partOf . }}
   SERVICE wikibase:label {{ bd:serviceParam wikibase:language "{languages}" . }}
+}}
+"""
+
+# A page's catalogues by their short names ("BWV"), in the label languages only,
+# since P1813 holds one value per language.
+SHORT_NAME_QUERY = """\
+SELECT ?item ?short WHERE {{
+  VALUES ?item {{ {values} }}
+  ?item wdt:P1813 ?short .
+  FILTER(LANG(?short) IN ("en", "mul", ""))
 }}
 """
 
@@ -84,7 +95,23 @@ CATALOGUED_WORKS = WorkSet(
 )
 
 
-def _fold_catalogue_rows(rows: list[dict[str, Any]]) -> dict[str, dict[str, Any]]:
+def _fetch_short_names(session: SourceSession, rows: list[dict[str, Any]]) -> dict[str, str]:
+    """The short name of each catalogue in ``rows`` that has one, by QID. Of
+    several, the first in alphabetical order."""
+    catalogues = {catalogue for row in rows if (catalogue := entity_qid(row, "catalogue"))}
+    if not catalogues:
+        return {}
+    query = SHORT_NAME_QUERY.format(values=values(numeric_qids(catalogues)))
+    found: dict[str, str] = {}
+    for row in run_query(session, query, f"short names of {len(catalogues)} catalogues", mirror=True):
+        if short := literal(row, "short"):
+            found[qid(row)] = min(short, found.get(qid(row), short))
+    return found
+
+
+def _fold_catalogue_rows(
+    rows: list[dict[str, Any]], short_names: Mapping[str, str]
+) -> dict[str, dict[str, Any]]:
     """Group rows by work QID: label, composers (QID -> label), catalogue
     codes, MusicBrainz ids, ISWCs and the items it is part of."""
     works: dict[str, dict[str, Any]] = {}
@@ -104,13 +131,12 @@ def _fold_catalogue_rows(rows: list[dict[str, Any]]) -> dict[str, dict[str, Any]
         if (composer := entity_qid(row, "composer")) and (name := label(row, "composerLabel")):
             work["composers"][composer] = name
         if code := literal(row, "code"):
-            entry = work["codes"].setdefault(
-                (code, entity_qid(row, "catalogue")),
-                {"code": code, "catalogue": label(row, "catalogueLabel"), "catalogue_short": None},
-            )
-            short = literal(row, "catalogueShort")
-            if short and (entry["catalogue_short"] is None or short < entry["catalogue_short"]):
-                entry["catalogue_short"] = short
+            catalogue = entity_qid(row, "catalogue")
+            work["codes"][(code, catalogue)] = {
+                "code": code,
+                "catalogue": label(row, "catalogueLabel"),
+                "catalogue_short": short_names.get(catalogue) if catalogue else None,
+            }
         if mbid := literal(row, "musicbrainz"):
             work["mbids"].add(mbid)
         if iswc := literal(row, "iswc"):
@@ -120,10 +146,12 @@ def _fold_catalogue_rows(rows: list[dict[str, Any]]) -> dict[str, dict[str, Any]
     return works
 
 
-def _mentions_from_rows(rows: list[dict[str, Any]], ingested_at: datetime) -> list[WorkMentionDocument]:
+def _mentions_from_rows(
+    rows: list[dict[str, Any]], ingested_at: datetime, short_names: Mapping[str, str] | None = None
+) -> list[WorkMentionDocument]:
     """One work mention per (work, composer) with a nameable title and composer."""
     mentions: list[WorkMentionDocument] = []
-    for work_qid, work in _fold_catalogue_rows(rows).items():
+    for work_qid, work in _fold_catalogue_rows(rows, short_names or {}).items():
         title: str | None = work["label"]
         if not title:
             log.debug("skipping %s: no label", work_qid)
@@ -165,4 +193,4 @@ class WikidataCatalogueAdapter(WikidataSource[WorkMentionDocument]):
         """Yield a mention for every work Wikidata gives a catalogue number.
         ``max_pages`` caps the number of batches, for test runs."""
         for rows in work_pages(session, CATALOGUED_WORKS, max_pages):
-            yield from _mentions_from_rows(rows, datetime.now(UTC))
+            yield from _mentions_from_rows(rows, datetime.now(UTC), _fetch_short_names(session, rows))

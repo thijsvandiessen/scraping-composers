@@ -10,6 +10,9 @@ that pass them fail live (#359):
 - a ``|`` alternation path inside a ``UNION`` branch crashes Blazegraph with a
   500 (``PropertyPathUnionNode cannot be cast to JoinGroupNode``). Give each
   alternative a branch of its own.
+
+v2 of the service has no ``SERVICE wikibase:mwapi`` and refuses a query with one
+(400), so that is guarded too (#520).
 """
 
 import re
@@ -110,6 +113,11 @@ def test_no_unbound_subclass_walk_from_item(name: str) -> None:
 @pytest.mark.parametrize("name", sorted(QUERIES))
 def test_no_alternation_path_inside_a_union_branch(name: str) -> None:
     assert not [branch for branch in _union_branches(QUERIES[name]) if _alternation(branch)]
+
+
+@pytest.mark.parametrize("name", sorted(QUERIES))
+def test_no_call_to_the_mediawiki_api(name: str) -> None:
+    assert "wikibase:mwapi" not in QUERIES[name]
 
 
 def test_the_guards_catch_the_shapes_that_failed_live() -> None:

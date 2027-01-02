@@ -104,11 +104,12 @@ WHERE {{
 #: rarely more than six levels below its country.
 MAX_ROUNDS = 10
 
-# A WKT point on Earth: "Point(16.3725 48.2083)", longitude first. Points on
-# other globes carry a globe IRI prefix and do not match.
+# A WKT point on Earth, longitude first: "Point(16.3725 48.208333333)" from v1 of
+# the query service, "POINT(16.372500 48.208333)" from v2. Points on other globes
+# carry a globe IRI prefix and do not match.
 _QID = re.compile(r"Q\d+")
 
-_POINT = re.compile(r"Point\((-?[\d.]+) (-?[\d.]+)\)")
+_POINT = re.compile(r"Point\((-?[\d.]+) (-?[\d.]+)\)", re.IGNORECASE)
 
 
 def _fetch_place_qids(session: SourceSession) -> list[str]:
@@ -132,9 +133,16 @@ def _fetch_place_page(session: SourceSession, qids: list[str]) -> list[dict[str,
 
 
 def _coordinates(value: str) -> str | None:
-    """A WKT point as ``lat,lon``, or None for one that is not on Earth."""
+    """A WKT point as ``lat,lon``, or None for one that is not on Earth. Six
+    decimals (10 cm) at most, which is what v2 gives, so the two versions of
+    the service differ by a rounding at most."""
     match = _POINT.fullmatch(value)
-    return f"{match.group(2)},{match.group(1)}" if match else None
+    return f"{_degrees(match.group(2))},{_degrees(match.group(1))}" if match else None
+
+
+def _degrees(value: str) -> str:
+    whole, _, decimals = f"{float(value):.6f}".partition(".")
+    return f"{whole}.{decimals.rstrip('0') or '0'}"
 
 
 def _linked(row: dict[str, Any], var: str) -> tuple[str, str] | None:

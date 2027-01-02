@@ -23,7 +23,7 @@ ignored.
 | `LOG_LEVEL` | `INFO` | the CLI and the admin API |
 | `PAGE_CACHE_PATH`, `PAGE_CACHE_ENABLED` | `./page-cache.db`, `true` | the scrapers' page mirror |
 | `PERFORMER_NAMES_PATH` | `./performer-names.txt` | the names `wikidata_performers` looks up, written by `composer-ingest performer-names` |
-| `WIKIDATA_SPARQL_URL` | unset | another Wikidata query endpoint, such as [WDQS v2](../composer-scrapers/README.md#the-wikidata-query-service) |
+| `WIKIDATA_SPARQL_URL` | unset | another Wikidata query endpoint, such as [v1 of the service](../composer-scrapers/README.md#the-wikidata-query-service) |
 | `PIPELINE_LOG_PATH` | `./pipeline-runs.ndjson` | the CLI's pipeline history (`composer-ingest history`); empty switches it off |
 
 ## Tests

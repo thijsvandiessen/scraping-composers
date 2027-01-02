@@ -130,13 +130,15 @@ def format_time(value: str, precision: str | None) -> str | None:
 
 
 def literal(row: dict[str, Any], var: str) -> str | None:
-    """The row's value for ``var``, or None if absent or not a plain literal
-    (Wikidata's "unknown value" comes back as a blank node)."""
+    """The row's value for ``var``, or None if absent, not a plain literal
+    (Wikidata's "unknown value" comes back as a blank node) or unreadable: v2 of
+    the query service answers letters outside Unicode's basic plane, such as
+    Gothic ones, with replacement characters."""
     binding = row.get(var)
     if not binding or binding.get("type") not in ("literal", "uri"):
         return None
     value: str = binding["value"]
-    return value
+    return None if "\ufffd" in value else value
 
 
 def language(row: dict[str, Any], var: str) -> str | None:

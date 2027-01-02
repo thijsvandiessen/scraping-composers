@@ -15,7 +15,7 @@ from composer_schema import EntityDocument, WorkMentionDocument
 from composer_scrapers.wikidata.catalogue import _mentions_from_rows as catalogue_mentions
 from composer_scrapers.wikidata.ensembles import _documents_from_rows as ensemble_documents
 from composer_scrapers.wikidata.instrumentation import documents_from_rows as instrumentation_documents
-from composer_scrapers.wikidata.parse import _language, _records_from_rows
+from composer_scrapers.wikidata.parse import _language, _records_from_rows, literal
 from composer_scrapers.wikidata.places import _fold_place_rows, _place_document
 from composer_scrapers.wikidata.works import _mentions_from_rows as work_mentions
 
@@ -46,6 +46,12 @@ def test_a_label_gives_its_language_tag() -> None:
     assert _language({"itemLabel": lit("Q254")}, "itemLabel") is None  # an echoed QID
     assert _language({"item": uri("Q254")}, "item") is None  # an item is no text
     assert _language({}, "itemLabel") is None
+
+
+def test_text_the_query_service_could_not_write_is_left_out() -> None:
+    """v2 answers Gothic letters, for one, with replacement characters."""
+    assert literal({"alias": lit("\ufffd\ufffd\ufffd", "got")}, "alias") is None
+    assert literal({"alias": lit("Köln", "de")}, "alias") == "Köln"
 
 
 def test_a_person_carries_its_labels_language() -> None:

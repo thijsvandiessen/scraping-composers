@@ -212,7 +212,7 @@ description = "Each Wikidata source's first page, live from $COMPOSER_TEST_WIKID
 depends = ["install:python"]
 # One at a time: the service allows few queries at once from one address.
 run = """
-COMPOSER_TEST_WIKIDATA_URL="${COMPOSER_TEST_WIKIDATA_URL:-https://query.wikidata.org/sparql}" \\
+COMPOSER_TEST_WIKIDATA_URL="${COMPOSER_TEST_WIKIDATA_URL:-https://query-next.wikidata.org/sparql}" \\
   uv run --directory packages/composer-scrapers pytest --rootdir . -n 0 -v --log-cli-level=INFO tests/test_wikidata_live.py
 """
 

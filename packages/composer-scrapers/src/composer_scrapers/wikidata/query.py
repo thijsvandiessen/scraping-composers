@@ -53,10 +53,10 @@ from .parse import METRICS, RELATIONS, entity_qid, label, literal
 
 log = logging.getLogger(__name__)
 
-#: Where queries go unless ``WIKIDATA_SPARQL_URL`` names another endpoint. This is
-#: v1 of the service (Blazegraph), which Wikimedia retires in June 2027; see the
-#: README on moving to v2 (#520).
-SPARQL_URL = "https://query.wikidata.org/sparql"
+#: Where queries go unless ``WIKIDATA_SPARQL_URL`` names another endpoint: v2 of
+#: the service (QLever). v1 (Blazegraph) stops after June 2027; the README says
+#: how the two differ (#520).
+SPARQL_URL = "https://query-next.wikidata.org/sparql"
 #: The most items one page asks for (see :func:`pages`).
 PAGE_SIZE = 500
 REQUEST_DELAY_S = 1.0
