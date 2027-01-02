@@ -591,7 +591,12 @@ def classify(score_value: float) -> str:
 
 
 def _numbered(features: WorkFeatures) -> bool:
-    return bool(features.identifiers) or features.opus_number is not None
+    """Whether a work has a catalogue or opus number. An external id is not one:
+    it says nothing about the numbers another title gives, so "Symphony No. 5"
+    with a Wikidata item may still be "Symphony No. 5, GMW 44"."""
+    return features.opus_number is not None or any(
+        scheme not in EXTERNAL_SCHEMES for scheme, _ in features.identifiers
+    )
 
 
 def _agrees(a: WorkFeatures, b: WorkFeatures) -> bool:
@@ -709,19 +714,22 @@ def resolve(features: WorkFeatures, candidates: list[Candidate]) -> MatchResult:
 
 
 def _brings_a_number(features: WorkFeatures, near: WorkFeatures, method: str) -> bool:
-    """Whether a title gives its number and ``near``, the closest work by title
-    alone, has none. Two numbers in different schemes ("Op. 32" / "D. 550") may
-    still name one work, so those stay in review."""
-    return method == "title_fuzzy" and _numbered(features) and not _numbered(near)
+    """Whether a title gives a number and ``near``, the closest work by title
+    alone, has none, or an external id and ``near`` has neither. Two numbers in
+    different schemes ("Op. 32" / "D. 550") may still name one work, so those
+    stay in review."""
+    if method != "title_fuzzy" or _numbered(near):
+        return False
+    return _numbered(features) or bool(features.identifiers and not near.identifiers)
 
 
 def decide(features: WorkFeatures, candidates: list[Candidate], best: Best) -> MatchResult:
     """What to do with a mention whose best candidate is ``best``.
 
-    A catalogue or opus number that none of the works has is a new work, however
-    much the title is like an unnumbered one. In review the number would have no
-    work, so every later mention of it would land in review too: "BWV 1042"
-    beside "Violin Concerto No. 2 in E", over and over."""
+    A catalogue or opus number (or an external id) that none of the works has is
+    a new work, however much the title is like an unnumbered one. In review the
+    number would have no work, so every later mention of it would land in review
+    too: "BWV 1042" beside "Violin Concerto No. 2 in E", over and over."""
     best_score, method = best.score, best.method
     work_id = candidates[best.index].work_id if best.index != -1 else None
     status = classify(best_score)
