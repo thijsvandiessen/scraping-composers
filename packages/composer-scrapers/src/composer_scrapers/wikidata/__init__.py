@@ -15,7 +15,8 @@ number, carrying their MusicBrainz ids, ISWCs and parent works for the
 warehouse's work identity. ``instrumentation`` a seventh: works with a stated
 instrumentation (P870), as instrumentation claims and parts with their counts.
 ``performers`` an eighth: the musicians sharing a name with a performer the
-concert and recording sources credit.
+concert and recording sources credit. ``teachers`` a ninth: the teachers and
+pupils of the composers and conductors who are neither themselves.
 """
 
 from __future__ import annotations
@@ -43,6 +44,7 @@ from .query import (
     fetch_population,
     population_pages,
 )
+from .teachers import WikidataTeachersAdapter
 from .works import WikidataWorksAdapter
 
 log = logging.getLogger(__name__)
@@ -56,6 +58,7 @@ __all__ = [
     "WikidataInstrumentationAdapter",
     "WikidataPerformersAdapter",
     "WikidataPlacesAdapter",
+    "WikidataTeachersAdapter",
     "WikidataWorksAdapter",
 ]
 

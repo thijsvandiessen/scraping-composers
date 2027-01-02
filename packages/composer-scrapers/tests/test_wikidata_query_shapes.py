@@ -27,6 +27,7 @@ from composer_scrapers.wikidata import (
     performers,
     places,
     query,
+    teachers,
     works,
 )
 
@@ -39,6 +40,7 @@ MODULES: tuple[ModuleType, ...] = (
     catalogue,
     instrumentation,
     performers,
+    teachers,
 )
 
 
@@ -101,6 +103,7 @@ def test_every_adapter_query_is_collected() -> None:
         "catalogue.CATALOGUE_ID_QUERY",
         "instrumentation.INSTRUMENTATION_ID_QUERY",
         "performers.NAME_QUERY",
+        "teachers.TEACHER_ID_QUERY",
     ):
         assert name in QUERIES
 

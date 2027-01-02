@@ -1,6 +1,6 @@
 # composer-ingest
 
-Ingests classical composer, work, concert and recording data from 31 sources into
+Ingests classical composer, work, concert and recording data from 35 sources into
 a database, with full provenance: every record knows which source it came from,
 when it was first and last seen, and which ingest run produced it.
 
@@ -140,7 +140,7 @@ how silver's schema is migrated is in [`composer-models`](packages/composer-mode
 
 `imslp`, `imslp_works`, `imslp_recordings`, `wikidata`, `wikidata_works`, `wikidata_places`,
 `wikidata_genres`, `wikidata_ensembles`, `wikidata_catalogue`, `wikidata_instrumentation`,
-`wikidata_performers`, `openopus`,
+`wikidata_performers`, `wikidata_teachers`, `openopus`,
 `classicalmusiconline`, `classicapedia`, `musiclineage`, `harant`, `pianist_genealogy`, `classicfm`,
 `concertgebouw_archive`, `rco`, `nyphil`, `carnegiehall`, `berlinphil`, `wienerphil`, `laphil`, `felixmeritis`,
 `stockholm`, `roh`, `decca`, `dg`, `harmoniamundi`, `boosey`, `baerenreiter` and `henle`. What each one
