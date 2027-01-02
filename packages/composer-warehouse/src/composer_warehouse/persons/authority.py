@@ -154,6 +154,11 @@ def dates_confirm(record: PersonRecord, item: PersonRecord) -> bool:
     )
 
 
+def id_confirms(record: PersonRecord, item: PersonRecord) -> bool:
+    """Whether the two carry the same MusicBrainz id, and no dates against it."""
+    return bool(record.musicbrainz_ids & item.musicbrainz_ids) and not dates_rule_out(record, item)
+
+
 def birth_confirms(record: PersonRecord, item: PersonRecord) -> bool:
     """Whether every source that dates ``record`` gives ``item``'s birth year,
     and nothing is known of a different year of death."""
@@ -177,6 +182,12 @@ def _fitting(
         qid for qid in left if any(dates_confirm(record, item) for item in index.entities[qid])
     )
     return (confirmed, True) if len(confirmed) == 1 else (left, False)
+
+
+def _the_same_id(record: PersonRecord, named: frozenset[str], index: AuthorityIndex) -> frozenset[str]:
+    """The one item of ``named`` with ``record``'s MusicBrainz id, if there is exactly one; else nothing."""
+    found = frozenset(qid for qid in named if any(id_confirms(record, item) for item in index.entities[qid]))
+    return found if len(found) == 1 else frozenset()
 
 
 def _born_the_same_year(
@@ -282,8 +293,9 @@ class AuthorityCandidates:
     """Of ``resolved``, how many named several QIDs until their dates singled
     one out."""
     chosen: dict[uuid.UUID, str] = field(default_factory=dict[uuid.UUID, str])
-    """The records that named several QIDs and whose dates (:func:`dates_confirm`)
-    or concerts (:func:`_performer`) confirmed one, rather than only ruling the
+    """The records whose MusicBrainz id (:func:`id_confirms`), dates
+    (:func:`dates_confirm`) or concerts (:func:`_performer`) confirmed one QID,
+    the only one they named or one of several, rather than only ruling the
     others out: an item left over that way may be undated itself, so it is no
     reason to refuse another."""
     performed: int = 0
@@ -310,6 +322,12 @@ def authority_candidates(
             qids, confirmed = _fitting(record, named, index)
         if len(qids) > 1 and (born := _born_the_same_year(record, qids, index, performing)):
             qids, confirmed = born, True
+        if by_id := _the_same_id(record, named, index):
+            qids, confirmed = by_id, True
+        elif len(qids) == 1:
+            confirmed = confirmed or any(
+                dates_confirm(record, item) for qid in qids for item in index.entities[qid]
+            )
         by_role = _performer(record, qids, index, performing) if len(qids) > 1 else frozenset[str]()
         qids = by_role or qids
         if not qids:
@@ -320,7 +338,7 @@ def authority_candidates(
             resolved += 1
             (qid,) = qids
             performed += bool(by_role)
-            dated += len(named) > 1 and not by_role
+            dated += len(named) > 1 and not by_role and not by_id
             if confirmed or by_role:
                 chosen[record.entity_id] = qid
             pairs.extend((record, anchor, qid) for anchor in index.entities[qid])

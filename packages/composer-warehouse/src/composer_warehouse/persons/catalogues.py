@@ -155,7 +155,7 @@ def _given_levels(x: PersonRecord, y: PersonRecord) -> set[GivenLevel]:
     }
 
 
-class _Clusters:
+class Clusters:
     """The provisional partition: each entity's cluster, named by its least id."""
 
     def __init__(
@@ -182,7 +182,7 @@ class _Clusters:
 
 
 def _shared_counts(
-    keys: dict[uuid.UUID, set[tuple[str, str]]], clusters: _Clusters
+    keys: dict[uuid.UUID, set[tuple[str, str]]], clusters: Clusters
 ) -> tuple[Counter[tuple[uuid.UUID, uuid.UUID]], dict[uuid.UUID, Counter[uuid.UUID]]]:
     """Numbers shared per pair of clusters, and each cluster's holders by how
     many numbers they hold."""
@@ -217,7 +217,7 @@ def catalogue_links(
     numbers. Each link joins the two clusters' biggest holders.
     """
     barred = list(cannot_link)
-    clusters = _Clusters(records, links, barred)
+    clusters = Clusters(records, links, barred)
     shared, holders = _shared_counts(keys, clusters)
 
     fits: dict[tuple[uuid.UUID, uuid.UUID], bool] = {}
