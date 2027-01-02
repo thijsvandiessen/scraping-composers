@@ -102,6 +102,52 @@ def test_a_number_in_another_scheme_goes_to_review() -> None:
     assert (result.status, result.candidate_work_id) == ("needs_review", near.work_id)
 
 
+def _with_item(title: str) -> Candidate:
+    """A work with a Wikidata item and a MusicBrainz id, and no catalogue number."""
+    ids = frozenset({("wikidata", "Q240240"), ("musicbrainz", "adcdc472-8b19-4e6f-aa4e-be8c6aea5f8a")})
+    return Candidate(uuid.uuid4(), replace(extract_features(title), identifiers=ids))
+
+
+@pytest.mark.parametrize(
+    ("title", "composer"),
+    [
+        ("Symphony No.5, GMW 44", "Mahler, Gustav"),
+        ("SYMPHONY NO. 5 IN C SHARP MINOR", "Mahler, Gustav"),
+        ("Symphony No. 5, Op. 64", "Tchaikovsky, Pyotr"),
+    ],
+)
+def test_an_external_id_is_no_number_of_its_own(title: str, composer: str) -> None:
+    """Carnegie Hall gives Mahler's Fifth its Wikidata item and no number, which
+    made it a work numbered otherwise than GMW 44."""
+    work = _with_item("Symphony No. 5")
+    result = resolve(extract_features(title, composer=composer), [work])
+    assert (result.status, result.work_id) == ("auto_matched", work.work_id)
+
+
+def test_a_title_reads_the_same_with_or_without_an_external_id() -> None:
+    bare, known = _candidate("Songs of a Wayfarer"), _with_item("Songs of a Wayfarer")
+    title = extract_features("Songs of a Wayfarers")
+    assert score(title, bare.features) == score(title, known.features)
+    assert score(title, known.features)[0] >= AUTO_THRESHOLD
+
+
+def test_an_external_id_no_work_has_makes_a_work() -> None:
+    near = _candidate("Songs of a Wayfarer")
+    result = resolve(_with_item("Songs of a Traveller").features, [near])
+    assert (result.status, result.candidate_work_id) == ("created", None)
+
+
+def test_an_external_id_beside_a_numbered_work_goes_to_review() -> None:
+    near = _candidate("Songs of a Wayfarer, Op. 3")
+    result = resolve(_with_item("Songs of a Wayfarers").features, [near])
+    assert (result.status, result.candidate_work_id) == ("needs_review", near.work_id)
+
+
+def test_an_external_id_does_not_say_which_work_of_its_kind_it_is() -> None:
+    result = resolve(extract_features("Impromptu"), [_with_item("Impromptu for piano")])
+    assert result.status != "auto_matched"
+
+
 def test_an_oratorio_label_is_no_part_of_the_name() -> None:
     work = _candidate("Oratorio `Solomon` (1749)")
     result = resolve(extract_features("Solomon, HWV 67"), [work])
