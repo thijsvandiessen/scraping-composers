@@ -61,8 +61,9 @@ from composer_warehouse.derived import refresh_derived
 from composer_warehouse.persons import dedupe_persons
 from composer_warehouse.rebuild import rebuild_silver, replayable_sources
 from composer_warehouse.testing import FakeSource, ingest_source, person
-from composer_warehouse.works import mention_features
-from hypothesis import example, given, settings
+from composer_warehouse.works import WorkFeatures, mention_features
+from composer_warehouse.works.match import REVIEW_THRESHOLD
+from hypothesis import assume, example, given, settings
 from hypothesis import strategies as st
 from sqlalchemy import select
 from sqlalchemy.orm import Session
@@ -220,6 +221,52 @@ def _held_by(mention: RawWorkMention, arrival: bool) -> uuid.UUID | None:
     return mention.candidate_work_id if mention.match_status == "needs_review" else None
 
 
+def _features(mention: RawWorkMention) -> WorkFeatures:
+    return mention_features(mention.raw_title, mention.raw_composer, json.loads(mention.raw))
+
+
+def _title_key(mention: RawWorkMention) -> str:
+    return _features(mention).normalized_title
+
+
+def _with_waiting_titles(
+    titles: list[Row],
+    waiting: list[RawWorkMention],
+    work: dict[uuid.UUID | None, Row | None],
+    source: dict[int, str],
+) -> list[Row]:
+    """The alias rows plus each waiting mention's title, as one of the work it
+    waits on. A work holds a title once per source, however many mentions print
+    it, so a waiting one counts once too."""
+    held = {(work[m.candidate_work_id], _title_key(m), source[m.source_id]) for m in waiting}
+    return sorted({*titles, *held}, key=repr)
+
+
+def _identifiers(
+    session: Session, waiting: list[RawWorkMention], source: dict[int, str]
+) -> dict[tuple[uuid.UUID | None, str, str], str]:
+    """(work, scheme, value) -> source, for each catalogue or opus number. A
+    waiting mention's counts with the work it waits on, which holds it only when
+    that mention came first and created the work."""
+    identifiers: dict[tuple[uuid.UUID | None, str, str], str] = {
+        (i.work_id, i.scheme, i.value): source[i.source_id] for i in session.scalars(select(WorkIdentifier))
+    }
+    for m in waiting:
+        for scheme, value in _features(m).identifiers:
+            identifiers.setdefault((m.candidate_work_id, scheme, value), source[m.source_id])
+    return identifiers
+
+
+def _split_by_number(session: Session) -> bool:
+    """Whether a numbered title got a work of its own beside an unnumbered one
+    it looks like (``match._brings_a_number``, #604): created, although its
+    score is in the review band."""
+    split = select(RawWorkMention.id).where(
+        RawWorkMention.match_status == "created", RawWorkMention.match_score >= REVIEW_THRESHOLD
+    )
+    return session.scalars(split.limit(1)).first() is not None
+
+
 def snapshot(session: Session, *, arrival: bool = True) -> dict[str, list[Row]]:
     """Every silver table as a sorted list of rows, keyed by content.
 
@@ -256,21 +303,13 @@ def snapshot(session: Session, *, arrival: bool = True) -> dict[str, list[Row]]:
 
     # A title waiting for review is no alias yet; without arrival it counts as
     # one of the work it waits on (see test_source_order_does_not_matter).
-    pending_titles: list[Row] = [
-        (work[m.candidate_work_id], m.raw_title, source[m.source_id])
-        for m in session.scalars(select(RawWorkMention).where(RawWorkMention.match_status == "needs_review"))
-    ]
-    # So does a waiting mention's catalogue or opus number: the work it waits on
-    # holds it only when that mention came first and created the work.
-    identifiers: dict[tuple[uuid.UUID | None, str, str], str] = {
-        (i.work_id, i.scheme, i.value): source[i.source_id] for i in session.scalars(select(WorkIdentifier))
-    }
+    titles = rows(WorkTitle, lambda t: (work[t.work_id], t.title_key, source[t.source_id], *named(t.title)))
+    waiting = list(
+        session.scalars(select(RawWorkMention).where(RawWorkMention.match_status == "needs_review"))
+    )
     if not arrival:
-        waiting = session.scalars(select(RawWorkMention).where(RawWorkMention.match_status == "needs_review"))
-        for m in waiting:
-            features = mention_features(m.raw_title, m.raw_composer, json.loads(m.raw))
-            for scheme, value in features.identifiers:
-                identifiers.setdefault((m.candidate_work_id, scheme, value), source[m.source_id])
+        titles = _with_waiting_titles(titles, waiting, work, source)
+    identifiers = _identifiers(session, [] if arrival else waiting, source)
 
     return {
         "sources": rows(Source, lambda s: (s.name, s.base_url)),
@@ -325,11 +364,7 @@ def snapshot(session: Session, *, arrival: bool = True) -> dict[str, list[Row]]:
                 ),
             ),
         ),
-        "work_titles": sorted(
-            rows(WorkTitle, lambda t: (work[t.work_id], t.title, source[t.source_id], *named(t.title_key)))
-            + ([] if arrival else pending_titles),
-            key=repr,
-        ),
+        "work_titles": titles,
         "raw_work_mentions": rows(
             RawWorkMention,
             lambda m: (
@@ -469,6 +504,8 @@ def _build(sources: Sequence[FakeSource], db: Path, *, arrival: bool = True) -> 
     with _silver(db) as session:
         for source in sources:
             ingest_source(session, source)
+        if not arrival:
+            assume(not _split_by_number(session))
         _derive(session)
         return snapshot(session, arrival=arrival)
 
@@ -528,6 +565,21 @@ def test_reingest_is_a_no_op(specs: list[Spec]) -> None:
     ],
     (1, 0, 2),
 )
+# - one title waiting twice in a source is one alias of the work it waits on (#567);
+@example(
+    [
+        ("beta", (_mention_doc("Requiem"),)),
+        (
+            "gamma",
+            (
+                _mention_doc("Requiem in D minor, K. 626"),
+                _mention_doc("Requiem", external_id="plain:k1#1"),
+                _mention_doc("REQUIEM", external_id="plain:k1#2"),
+            ),
+        ),
+    ],
+    (1, 0, 2),
+)
 # - (no arrival effect: a set and one piece of it never wait on each other)
 @example(
     [
@@ -554,13 +606,18 @@ def test_source_order_does_not_matter(specs: list[Spec], order: tuple[int, ...])
       entity whichever comes first, but only one spelling can be its label;
     - a work is created from the first mention that resolves to nothing, and
       takes its title and the features read from it. Later mentions match it
-      and become aliases (``work_titles``, compared here in full);
+      and become aliases (``work_titles``, compared here by their key, since a
+      source's first spelling is the one kept);
     - a mention's ``match_status``, score, method and review candidate say how
       it was resolved when it arrived: the first copy of a work is "created",
       the next "auto_matched". Of two titles in the review band, the first
       creates the work and the second waits for review against it (its title
       no alias yet), so here a waiting mention, its title and its catalogue
-      or opus number count with the work it waits on.
+      or opus number count with the work it waits on;
+    - a numbered title that only looks like an unnumbered work gets a work of
+      its own, but the unnumbered one waits for review when it comes second
+      (#604): two works or one, by order. Nothing here can tell which, so
+      those inputs are left out (``_split_by_number``).
 
     What the order must not change, and this checks, is the substance: which
     entities there are and how they are linked, which mentions share a work,
