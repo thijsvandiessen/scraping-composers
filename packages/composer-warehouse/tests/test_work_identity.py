@@ -81,6 +81,28 @@ def test_a_movement_and_an_arrangement_link_to_bwv_1048_without_merging(session:
     }
 
 
+def test_a_numbered_movement_links_to_the_whole(session: Session) -> None:
+    partita, gigue = "Partita No. 2 in D minor, BWV 1004", "Partita No. 2, BWV 1004: 4. Gigue"
+    ingest(session, "a", mention(gigue, BACH, "a1"), mention(partita, BACH, "a2"))
+    link_works(session)
+    assert links(session) == {(gigue, "part_of", partita, "catalogue")}
+
+
+def test_a_movement_links_to_the_whole_by_opus_alone(session: Session) -> None:
+    beethoven = "Ludwig van Beethoven"
+    symphony, allegro = "Symphony No. 5, Op. 67", "Symphony No. 5, Op. 67: 1. Allegro con brio"
+    quartet, largo = "String Quartet, Op. 18, No. 1", "String Quartet, Op. 18, No. 1: 2. Largo"
+    titles = [
+        *(symphony, allegro, quartet, largo),
+        # another number of the set, and an overture, are not the whole
+        "String Quartet, Op. 18, No. 2: 2. Adagio cantabile",
+        *("Egmont Overture, Op. 84", "Egmont, Op. 84: 4. Freudvoll und leidvoll"),
+    ]
+    ingest(session, "a", *(mention(title, beethoven, f"a{i}") for i, title in enumerate(titles)))
+    assert link_works(session).by_opus == 2
+    assert links(session) == {(allegro, "part_of", symphony, "opus"), (largo, "part_of", quartet, "opus")}
+
+
 def test_a_derived_work_with_two_possible_parents_links_to_neither(session: Session) -> None:
     ingest(
         session,

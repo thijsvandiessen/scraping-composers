@@ -233,6 +233,45 @@ def test_arrangements_that_may_be_by_one_person_are_compared_by_title(title: str
     assert score(extract_features(title), extract_features(other))[1] == "title_fuzzy"
 
 
+@pytest.mark.parametrize(
+    ("title", "other"),
+    [
+        ("SYMPHONY NO. 5 IN C MINOR, OP.67", "Symphony No. 5 in C Minor, Op. 67: 1. Allegro con brio"),
+        ("EGMONT, OP.84", "Egmont, Op. 84: 4. Freudvoll und leidvoll"),
+        ("Partita No. 2, BWV 1004", "Partita No. 2 for Solo Violin, BWV 1004: 4. Gigue"),
+        ("SYMPHONY NO. 2 IN C MINOR (RESURRECTION)", 'Symphony No. 2, "Resurrection": 4. Urlicht'),
+        ("Symphony No. 5, Op. 67: 2. Andante con moto", "Symphony No. 5, Op. 67: 1. Allegro con brio"),
+        ("6 Partsongs, Op. 18: 1. Sortunut ääni", "6 Partsongs, Op. 18: 6. Vale of Tuoni"),
+        ("Romances, Op. 38 No. 3", "6 Romances, Op. 38: 2. It Was in the Early Spring"),
+        ("6 Lieder, Op. 17, No. 1-6", "6 Lieder, Op. 17: 1. Seitdem dein Aug' in meines schaute"),
+        ("Cello Suite No. 1, BWV 1007: 1. Prelude", "Cello Suite No. 4, BWV 1010: 1. Prelude"),
+    ],
+)
+def test_a_movement_is_neither_the_whole_nor_another_movement(title: str, other: str) -> None:
+    ours, theirs = extract_features(title), extract_features(other)
+    assert score(ours, theirs)[1] in {"movement_conflict", "parent_conflict"}
+    assert resolve(ours, [_candidate(other)]).status == "created"
+    assert resolve(theirs, [_candidate(title)]).status == "created"
+
+
+@pytest.mark.parametrize(
+    ("title", "other"),
+    [
+        ("Cello Suite No. 1, BWV 1007: 4. Sarabande", "Suite No. 1 for Solo Cello, BWV 1007: 4. Sarabande"),
+        ("Lieder und Gesänge, Op. 59: 5. Agnes", "Lieder und Gesänge, Op. 59: 4. Agnes"),
+        ("Nocturne in E flat major, Op. 9 No. 2", "3 Nocturnes, Op. 9: 2. Nocturne in E-flat Major"),
+        ("10 Chorale Preludes: 8. In dir ist Freude, BWV 615", "In dir ist Freude BWV 615"),
+    ],
+)
+def test_one_movement_in_two_wordings_matches(title: str, other: str) -> None:
+    assert resolve(extract_features(title), [_candidate(other)]).status == "auto_matched"
+
+
+def test_a_shared_item_outweighs_a_movement_number() -> None:
+    title, other = "Pictures at an Exhibition", "Pictures at an Exhibition: 15. The Great Gate of Kiev"
+    assert score(_with_item(title).features, _with_item(other).features)[1] == "wikidata"
+
+
 def test_an_external_id_no_work_has_makes_a_work() -> None:
     near = _candidate("Songs of a Wayfarer")
     result = resolve(_with_item("Songs of a Traveller").features, [near])

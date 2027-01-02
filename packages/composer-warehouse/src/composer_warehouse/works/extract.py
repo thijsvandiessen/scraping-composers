@@ -105,6 +105,12 @@ class WorkFeatures:
     translation: frozenset[str] = frozenset()
     # The surnames of those an arrangement says it is by: {ravel}.
     arrangers: frozenset[str] = frozenset()
+    # The movement or piece a title names by its place in the whole, and its own
+    # words: 1 and {allegro, con, brio} in "Symphony No. 5: 1. Allegro con brio".
+    # What stands before the colon is then the whole's, its catalogue number too:
+    # that one is in ``parent_identifiers``.
+    movement: int | None = None
+    movement_words: frozenset[str] = frozenset()
 
 
 # A part names its parent in a parenthesis: "(from ...)", "(aus ...)". Dvořák's
@@ -138,6 +144,9 @@ _NAMES_APART = re.compile(r"\s*(?:/|&|,|;|\+|\band\b|\bund\b|\bet\b)\s*")
 # "[The Love for Three Oranges]: March": the work, then the piece of it.
 _PIECE_OF = re.compile(r"^\s*\[([^\]]+)\]\s*:\s*\w")
 _COLON = re.compile(r":\s")
+# "Symphony No. 5 in C Minor, Op. 67: 1. Allegro con brio", as Carnegie Hall lists a
+# movement, a song of a cycle or a piece of a set.
+_MOVEMENT = re.compile(r"^(.*\w.*):\s+(\d{1,2})[a-z]?\.\s+([^\W\d].*)$", re.S)
 # "PINES OF ROME (PINI DI ROMA)": a second title, after the first.
 _SECOND_TITLE = re.compile(r"(?<=\S)\s*\(([^()]+)\)")
 # What tells a translated title from a poet, a scoring or a nickname in
@@ -665,6 +674,16 @@ def _readings(title: str) -> tuple[frozenset[str], frozenset[str]]:
     return before if names_a_work(before) else nothing, within if names_a_work(within) else nothing
 
 
+def _numbers_of_the_whole(movement: re.Match[str] | None, composer: str | None) -> frozenset[tuple[str, str]]:
+    """The catalogue numbers before a movement's colon that the movement does not
+    give as its own: none for "Liebesträume, S. 541: 3. O lieb, S. 541"."""
+    if movement is None:
+        return frozenset()
+    return frozenset(parse_catalogue(movement[1], composer)) - frozenset(
+        parse_catalogue(movement[3], composer)
+    )
+
+
 def extract_features(
     raw_title: str,
     *,
@@ -719,6 +738,8 @@ def extract_features(
     whole = _PIECE_OF.match(text)
     colon = _COLON.search(text)
     refs = frozenset(catalogues)
+    movement = _MOVEMENT.match(text) if derivation is None else None
+    parents = refs if derivation else _numbers_of_the_whole(movement, composer)
     catalogue_scheme, catalogue_number = catalogues[0] if catalogues else (None, None)
     catalogue_prefix = scheme_label(catalogue_scheme) if catalogue_scheme else None
     # a derived work and a piece of a larger one go by no translation alone
@@ -733,9 +754,9 @@ def extract_features(
         catalogue_number=catalogue_number,
         musical_key=musical_key,
         number=number,
-        identifiers=frozenset() if derivation else refs,
+        identifiers=refs - parents,
         derivation=derivation,
-        parent_identifiers=refs if derivation else frozenset(),
+        parent_identifiers=parents,
         sequence=sequence,
         voices=_voices(text),
         count=_count(text),
@@ -752,5 +773,7 @@ def extract_features(
         before_translation=before_translation,
         translation=translation,
         arrangers=_arrangers(raw_title) if derivation == "arrangement" else frozenset(),
+        movement=int(movement[2]) if movement else None,
+        movement_words=title_words(normalize_title(movement[3])) if movement else frozenset(),
         before_colon=title_words(normalize_title("".join(chars[: colon.start()]))) if colon else frozenset(),
     )

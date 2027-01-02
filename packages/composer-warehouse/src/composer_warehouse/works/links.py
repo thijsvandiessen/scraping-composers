@@ -6,9 +6,12 @@ movement, not the concerto, though it carries the concerto's number. This pass
 records the relation instead, as ``work_links`` rows, so concert and recording
 counts can roll up to the parent:
 
-- **catalogue** -- a derived work points at the one non-derived work by the
-  same composer that holds one of its parent catalogue numbers. Two candidates
-  is ambiguous and links neither.
+- **catalogue** -- a derived work, or a movement ("Partita, BWV 1004: 4. Gigue"),
+  points at the one non-derived work by the same composer that holds one of its
+  parent catalogue numbers. Two candidates is ambiguous and links neither.
+- **opus** -- the same for a movement whose title gives the whole's opus only
+  ("Symphony No. 5, Op. 67: 1. Allegro con brio"). An overture is not the whole
+  of the music it opens: *Egmont*'s songs don't point at the *Egmont* overture.
 - **catalogue_range** -- a work with a single number points (``part_of``) at
   the smallest work by the same composer whose range or list holds it:
   *Invention No. 1, BWV 772* at *15 Inventions, BWV 772-786*, not at the
@@ -36,11 +39,13 @@ from collections import Counter
 from dataclasses import dataclass
 
 from composer_models import RawWorkMention, WorkIdentifier, WorkLink
-from composer_schema.catalogues import catalogue_members, is_catalogue_set
+from composer_schema.catalogues import OPUS, catalogue_members, is_catalogue_set
 from sqlalchemy import delete, select
 from sqlalchemy.orm import Session
 
 from . import Candidate, load_candidates
+from .extract import WorkFeatures, forms
+from .match import EXTRACTS
 from .schemes import holds_sets
 from .sources import part_of
 
@@ -49,11 +54,35 @@ from .sources import part_of
 class LinkStats:
     links: int = 0
     by_catalogue: int = 0
+    by_opus: int = 0
     by_range: int = 0
     by_wikidata: int = 0
     # derived works whose parent number fits more than one work, and works
     # whose number falls inside sets that overlap without nesting
     ambiguous: int = 0
+
+
+def _by_opus(candidates: list[Candidate]) -> dict[str, list[Candidate]]:
+    """The whole works under each opus number, or number within an opus ("76/3")."""
+    wholes: dict[str, list[Candidate]] = {}
+    for cand in candidates:
+        features = cand.features
+        if features.opus_number is None or features.derivation is not None or features.movement is not None:
+            continue
+        within = f"/{features.number}" if features.number_in_opus else ""
+        wholes.setdefault(features.opus_number + within, []).append(cand)
+    return wholes
+
+
+def _wholes_by_opus(movement: WorkFeatures, by_opus: dict[str, list[Candidate]]) -> set[uuid.UUID]:
+    """The works a movement may be from by the opus before its colon."""
+    return {
+        cand.work_id
+        for scheme, value in movement.parent_identifiers
+        if scheme == OPUS
+        for cand in by_opus.get(value, ())
+        if not (forms(cand.features.words) ^ forms(movement.before_colon)) & EXTRACTS
+    }
 
 
 def _catalogue_links(session: Session) -> tuple[dict[tuple[uuid.UUID, str, uuid.UUID], str], int]:
@@ -65,16 +94,21 @@ def _catalogue_links(session: Session) -> tuple[dict[tuple[uuid.UUID, str, uuid.
             if cand.features.derivation is None:
                 for identifier in cand.features.identifiers:
                     holders.setdefault(identifier, set()).add(cand.work_id)
+        by_opus = _by_opus(candidates)
         for cand in candidates:
-            if cand.features.derivation is None:
+            relation = cand.features.derivation or ("part" if cand.features.movement is not None else None)
+            if relation is None:
                 continue
             targets = {
                 work_id
                 for identifier in cand.features.parent_identifiers
                 for work_id in holders.get(identifier, ())
             }
+            method = "catalogue"
+            if not targets:
+                targets, method = _wholes_by_opus(cand.features, by_opus), "opus"
             if len(targets) == 1:
-                links[(cand.work_id, f"{cand.features.derivation}_of", targets.pop())] = "catalogue"
+                links[(cand.work_id, f"{relation}_of", targets.pop())] = method
             elif targets:
                 ambiguous += 1
         ambiguous += _range_links(candidates, links)
@@ -183,6 +217,7 @@ def link_works(session: Session) -> LinkStats:
     return LinkStats(
         links=len(links),
         by_catalogue=methods["catalogue"],
+        by_opus=methods["opus"],
         by_range=methods["catalogue_range"],
         by_wikidata=methods["wikidata"],
         ambiguous=ambiguous,

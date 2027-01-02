@@ -110,16 +110,102 @@ def _other_arranger(a: WorkFeatures, b: WorkFeatures) -> bool:
     return not any(title_ratio(x, y) >= _ONE_ARRANGER for x in a.arrangers for y in b.arrangers)
 
 
+def _external_score(a: WorkFeatures, b: WorkFeatures) -> tuple[float, str] | None:
+    """A shared external id."""
+    shared = {scheme for scheme, _ in a.identifiers & b.identifiers}
+    return next(((value, scheme) for scheme, value in EXTERNAL_SCHEMES.items() if scheme in shared), None)
+
+
+#: The words of a tempo or a place in the whole, which many movements share.
+_TEMPO = frozenset(
+    [
+        "allegro",
+        "allegretto",
+        "andante",
+        "andantino",
+        "adagio",
+        "larghetto",
+        "largo",
+        "lento",
+        "moderato",
+        "presto",
+        "vivace",
+        "vivo",
+        "animato",
+        "maestoso",
+        "cantabile",
+        "sostenuto",
+        "grazioso",
+        "espressivo",
+        "agitato",
+        "brio",
+        "fuoco",
+        "moto",
+        "molto",
+        "poco",
+        "assai",
+        "meno",
+        "piu",
+        "non",
+        "troppo",
+        "ma",
+        "con",
+        "e",
+        "un",
+        "tempo",
+        "quasi",
+        "finale",
+        "live",
+    ]
+)
+
+
+def _same_movement_name(a: WorkFeatures, b: WorkFeatures) -> bool:
+    """Whether two movements share half the words of the shorter name, tempos
+    aside: "5. Agnes" / "4. Agnes", not "1. Allegro con brio" / "4. Andante con moto"."""
+    ours, theirs = (name_words(f.movement_words) - _TEMPO for f in (a, b))
+    return bool(ours & theirs) and 2 * len(ours & theirs) >= min(len(ours), len(theirs))
+
+
+def _two_movements(a: WorkFeatures, b: WorkFeatures, one_whole: bool) -> tuple[float, str] | None:
+    """Two titles that both name a movement by its place. Editions number a set
+    differently, so a shared name outweighs another number."""
+    if a.movement != b.movement:
+        return None if _same_movement_name(a, b) else (0.05, "movement_conflict")
+    return (0.95, "movement") if one_whole and a.movement_words & b.movement_words else None
+
+
+def _movement_or_whole(piece: WorkFeatures, other: WorkFeatures) -> tuple[float, str] | None:
+    """A movement beside a title that names none by its place: the whole, or the
+    movement alone, by its number in the opus or by its name."""
+    if other.number_in_opus and not piece.number_in_opus:
+        if other.number != piece.movement or _is_set(other):  # "6 Lieder, Op. 17 No. 1-6"
+            return 0.05, "movement_conflict"
+        return (0.94, "movement") if other.opus_number == piece.opus_number else None
+    if (piece.movement_words - piece.before_colon) & other.words:
+        return None
+    return 0.05, "movement_conflict"
+
+
+def _movement_score(a: WorkFeatures, b: WorkFeatures) -> tuple[float, str] | None:
+    """A movement is not the whole it is from, nor another movement of it:
+    "Symphony No. 5, Op. 67: 1. Allegro con brio" / "Symphony No. 5, Op. 67".
+    "Nocturne, Op. 9 No. 2" may be "3 Nocturnes, Op. 9: 2. Nocturne"."""
+    if a.movement is None and b.movement is None:
+        return None
+    ours, theirs = a.identifiers | a.parent_identifiers, b.identifiers | b.parent_identifiers
+    if _shared_scheme_conflict(ours, theirs) is not None:
+        return 0.05, "parent_conflict"
+    if a.movement is not None and b.movement is not None:
+        return _two_movements(a, b, one_whole=bool(ours & theirs))
+    return _movement_or_whole(a, b) if a.movement is not None else _movement_or_whole(b, a)
+
+
 def _strong_id_score(a: WorkFeatures, b: WorkFeatures) -> tuple[float, str] | None:
-    """A shared external id or catalogue number, or one scheme numbered
-    differently on each side."""
+    """A shared catalogue number, or one scheme numbered differently on each side."""
     if not (a.identifiers and b.identifiers):
         return None
-    shared = {scheme for scheme, _ in a.identifiers & b.identifiers}
-    for scheme, value in EXTERNAL_SCHEMES.items():
-        if scheme in shared:
-            return value, scheme
-    if shared:
+    if a.identifiers & b.identifiers:
         return CATALOGUE_SCORE, "catalogue"
     if (conflict := _shared_scheme_conflict(a.identifiers, b.identifiers)) is not None:
         return 0.05, "external_conflict" if conflict in EXTERNAL_SCHEMES else "catalogue_conflict"
@@ -130,7 +216,7 @@ def _strong_id_score(a: WorkFeatures, b: WorkFeatures) -> tuple[float, str] | No
 _ONE_ARRANGER = 0.8
 
 #: Pieces taken from, or written for, a larger work under the same opus.
-_EXTRACTS = frozenset({"overture", "suite"})
+EXTRACTS = frozenset({"overture", "suite"})
 
 
 def _opus_in_doubt(a: WorkFeatures, b: WorkFeatures) -> bool:
@@ -185,7 +271,7 @@ def _one_letter(a: WorkFeatures, b: WorkFeatures) -> bool:
 
 def _one_extract(a: WorkFeatures, b: WorkFeatures) -> bool:
     """Whether only one title is an overture or a suite."""
-    return bool((forms(a.words) ^ forms(b.words)) & _EXTRACTS)
+    return bool((forms(a.words) ^ forms(b.words)) & EXTRACTS)
 
 
 def _one_overture_number(a: WorkFeatures, b: WorkFeatures) -> bool:
@@ -295,7 +381,14 @@ def _identifier_score(a: WorkFeatures, b: WorkFeatures) -> tuple[float, str] | N
     a piece from the other's work; None when nothing settles it."""
     if a.derivation is not None or b.derivation is not None:
         return _derivation_score(a, b)
-    return _strong_id_score(a, b) or _suite_conflict(a, b) or _opus_score(a, b) or _piece_conflict(a, b)
+    return (
+        _external_score(a, b)
+        or _movement_score(a, b)
+        or _strong_id_score(a, b)
+        or _suite_conflict(a, b)
+        or _opus_score(a, b)
+        or _piece_conflict(a, b)
+    )
 
 
 def _conflict_factor(a: WorkFeatures, b: WorkFeatures) -> float:
@@ -609,7 +702,7 @@ def _numbered(features: WorkFeatures) -> bool:
     it says nothing about the numbers another title gives, so "Symphony No. 5"
     with a Wikidata item may still be "Symphony No. 5, GMW 44"."""
     return features.opus_number is not None or any(
-        scheme not in EXTERNAL_SCHEMES for scheme, _ in features.identifiers
+        scheme not in EXTERNAL_SCHEMES for scheme, _ in features.identifiers | features.parent_identifiers
     )
 
 
