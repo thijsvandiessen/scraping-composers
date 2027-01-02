@@ -187,7 +187,12 @@ def test_a_title_and_its_translation_name_one_work(title: str, work: str) -> Non
         ("Ständchen (Grillparzer)", "Ständchen"),  # the poet tells two songs apart
         ("OLD AMERICAN SONGS (VOICE AND ORCH.)", "Old American Songs, Set 1"),
         ("SAMSON (CONCERT VERSION)", "Samson: Overture"),
+        ("CONCERTO, VIOLA (UNSPECIFIED)", "ARIOSO (UNSPECIFIED)"),
+        ("THREE-CORNERED HAT (EL SOMBRERO DE TRES PICOS), SUITE NO. 2", "El sombrero de tres picos"),
         ("Hector's Departure (from The Trojans)", "The Trojans"),  # a piece of it
+        ("Libera me (Messa per Rossini)", "Messa per Rossini"),
+        ("Il trovatore (arias, fragments)", "Don Carlos (arias, fragments)"),
+        ("The Trout (Franz Schubert)", "Aufenthalt (Franz Schubert)"),
     ],
 )
 def test_other_words_in_parentheses_are_no_translation(title: str, work: str) -> None:

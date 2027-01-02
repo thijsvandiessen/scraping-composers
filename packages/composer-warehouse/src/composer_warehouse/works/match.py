@@ -678,10 +678,14 @@ def _title_song(features: WorkFeatures) -> bool:
 
 def _share_a_reading(a: WorkFeatures, b: WorkFeatures) -> bool:
     """Whether a title and its translation say one is the other: "PINES OF ROME
-    (PINI DI ROMA)" and "The Pines of Rome"."""
-    if not (a.readings or b.readings) or _numbered_apart(a, b):
+    (PINI DI ROMA)" and "The Pines of Rome". Two that share only what is in
+    parentheses may share a remark: "Il trovatore (arias, fragments)" and "Don
+    Carlos (arias, fragments)"."""
+    if _numbered_apart(a, b):
         return False
-    return b.words in a.readings or a.words in b.readings or not a.readings.isdisjoint(b.readings)
+    titles_a, titles_b = {a.words, a.before_translation}, {b.words, b.before_translation}
+    shared = titles_a & (titles_b | {b.translation}) | titles_b & {a.translation}
+    return bool(shared - {frozenset()}) and a.words != b.words
 
 
 def _pinned(a: WorkFeatures, b: WorkFeatures) -> bool:

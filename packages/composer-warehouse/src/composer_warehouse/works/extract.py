@@ -99,9 +99,10 @@ class WorkFeatures:
     # The words before a colon, in brackets or not: the work in "Porgy and Bess:
     # Summertime", so that a title of just those words is not taken for the song.
     before_colon: frozenset[str] = frozenset()
-    # The words of each title a wording gives the work: "PINES OF ROME (PINI DI
-    # ROMA)" is {pines, rome} and {pini, roma}. Empty for a title with one.
-    readings: frozenset[frozenset[str]] = frozenset()
+    # The words of a title and of its translation in parentheses: {pines, rome}
+    # and {pini, roma} in "PINES OF ROME (PINI DI ROMA)". Empty without one.
+    before_translation: frozenset[str] = frozenset()
+    translation: frozenset[str] = frozenset()
 
 
 # A part names its parent in a parenthesis: "(from ...)", "(aus ...)". Dvořák's
@@ -624,17 +625,18 @@ def names_a_work(words: frozenset[str]) -> bool:
     return any(not w.isdigit() and w not in _KIND_WORDS for w in words)
 
 
-def _readings(title: str) -> frozenset[frozenset[str]]:
-    """The words of the title in parentheses, which a work may go by alone, and
-    of the one before it where the two read as one title in two languages."""
+def _readings(title: str) -> tuple[frozenset[str], frozenset[str]]:
+    """The words of a title and of its translation in parentheses, each of which
+    the work may go by alone; two empty sets where the parentheses hold no title.
+    What follows belongs to both: "THREE-CORNERED HAT (EL SOMBRERO DE TRES
+    PICOS), SUITE NO. 2"."""
+    nothing: frozenset[str] = frozenset()
     matches = list(_SECOND_TITLE.finditer(title))
-    if len(matches) != 1:
-        return frozenset()
-    second = matches[0]
-    found = [title_words(normalize_title(second.group(1)))]
-    if _TITLE_LIKE.search(second.group(1).strip()):
-        found.append(title_words(normalize_title(title[: second.start()] + title[second.end() :])))
-    return frozenset(words for words in found if names_a_work(words))
+    if len(matches) != 1 or not _TITLE_LIKE.search(matches[0].group(1).strip()):
+        return nothing, nothing
+    first, second, rest = title[: matches[0].start()], matches[0].group(1), title[matches[0].end() :]
+    before, within = (title_words(normalize_title(f"{part} {rest}")) for part in (first, second))
+    return before if names_a_work(before) else nothing, within if names_a_work(within) else nothing
 
 
 def extract_features(
@@ -693,6 +695,9 @@ def extract_features(
     refs = frozenset(catalogues)
     catalogue_scheme, catalogue_number = catalogues[0] if catalogues else (None, None)
     catalogue_prefix = scheme_label(catalogue_scheme) if catalogue_scheme else None
+    # a derived work and a piece of a larger one go by no translation alone
+    plain = derivation is None and colon is None
+    before_translation, translation = _readings("".join(chars) if plain else "")
     return WorkFeatures(
         normalized_title=normalized,
         core_title=core_title,
@@ -718,6 +723,7 @@ def extract_features(
         other_opus=other_opus,
         excerpt=_excerpt(text),
         piece_of=title_words(normalize_title(whole.group(1))) if whole else frozenset(),
-        readings=_readings("".join(chars)) if derivation is None and colon is None else frozenset(),
+        before_translation=before_translation,
+        translation=translation,
         before_colon=title_words(normalize_title("".join(chars[: colon.start()]))) if colon else frozenset(),
     )
