@@ -16,11 +16,11 @@ from composer_scrapers.wikidata.places import (
     PLACE_ID_QUERY,
     PLACE_QUERY,
     PLACE_TYPE_QUERY,
-    _coordinates,
     _fetch_place_page,
     _fetch_place_qids,
     _fold_place_rows,
     _place_type,
+    coordinates,
 )
 
 
@@ -172,7 +172,7 @@ def test_municipalities_read_as_settlements() -> None:
     ],
 )
 def test_coordinates(value: str, expected: str | None) -> None:
-    assert _coordinates(value) == expected
+    assert coordinates(value) == expected
 
 
 def test_queries_ask_for_the_hierarchy_and_walk_subclasses() -> None:

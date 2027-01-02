@@ -140,9 +140,9 @@ _VOCABULARY: tuple[Predicate, ...] = (
     _p(
         "part_of",
         Theme.WORK,
-        ("work", "ensemble"),
+        ("work", "ensemble", "venue"),
         "the subject is one piece within the object (a volume or set); on an ensemble (from Wikidata), "
-        "a group it belongs to",
+        "a group it belongs to; on a venue, the building a hall is in",
     ),
     # edition
     _p("published_by", Theme.EDITION, "publisher", "an edition of the work is published by the object"),
@@ -167,9 +167,12 @@ _VOCABULARY: tuple[Predicate, ...] = (
     _p("place_type", Theme.PLACE, LITERAL, "what the place is (settlement, country, region ...)"),
     _p("located_in", Theme.PLACE, "place", "an administrative place containing the subject"),
     _p("in_country", Theme.PLACE, "place", "the country the place is in"),
-    _p("coordinates", Theme.PLACE, LITERAL, "the place's location, as lat,lon"),
+    _p("coordinates", Theme.PLACE, LITERAL, "where the place or venue is, as lat,lon"),
     # institution
     _p("ensemble_type", Theme.INSTITUTION, LITERAL, "what the ensemble is (orchestra, choir, quartet ...)"),
+    _p(
+        "venue_type", Theme.INSTITUTION, LITERAL, "what the venue is (concert_hall, opera_house, theatre ...)"
+    ),
     _p("based_in", Theme.INSTITUTION, "place", "the city an ensemble or venue is based in"),
     _p("founded_on", Theme.INSTITUTION, LITERAL, "the date an ensemble or venue was founded"),
     _p("opened_on", Theme.INSTITUTION, LITERAL, "the date a venue opened"),
