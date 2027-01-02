@@ -28,6 +28,9 @@ Before clustering, :mod:`catalogues` adds the links the names alone cannot make:
 compatible entities holding the same number in one composer's catalogue (the
 surname-only "Mozart" and "Wolfgang Amadeus Mozart" both holding K. 550).
 
+:mod:`teachers` then links a record to the item of exactly its name that has a
+teacher or pupil in common with it, which is often all an item says about someone.
+
 :mod:`constraints` gets a veto over that partition. Two records carrying
 distinct Wikidata QIDs or distinct MusicBrainz ids are two people unless
 corroboration says otherwise, and the constraint is enforced against the whole
@@ -53,7 +56,7 @@ from composer_models import Entity, PersonMatch
 from sqlalchemy import CursorResult, Delete, Update, delete, select, update
 from sqlalchemy.orm import Session
 
-from . import catalogues
+from . import catalogues, teachers
 from .authority import METHOD as AUTHORITY_METHOD
 from .authority import AnchorReport, authority_candidates, resolution
 from .cluster import Clustering, Edge, build_clusters
@@ -108,11 +111,12 @@ class _DedupeState:
     auto: int = 0
     review: int = 0
     catalogue: int = 0
+    taught: int = 0
     pending: int = 0
     ambiguous: int = 0
     # pairs this pass queued for review, so an upgrade can take one back
     queued: set[tuple[uuid.UUID, uuid.UUID]] = field(default_factory=set[tuple[uuid.UUID, uuid.UUID]])
-    # pairs this pass linked, by score and by catalogue, so a demotion can be counted
+    # pairs this pass linked, by score (or a shared teacher) and by catalogue, so a demotion can be counted
     linked: set[tuple[uuid.UUID, uuid.UUID]] = field(default_factory=set[tuple[uuid.UUID, uuid.UUID]])
     catalogued: set[tuple[uuid.UUID, uuid.UUID]] = field(default_factory=set[tuple[uuid.UUID, uuid.UUID]])
     # pairs the anchor pass decided, so a demotion can be counted
@@ -428,37 +432,81 @@ def _link_shared_works(
     )
     by_id = {record.entity_id: record for record in records}
     for a, b, count in found:
-        canonical, duplicate = _canonical_and_duplicate(by_id[a], by_id[b])
-        method = f"{method_name}:{count}"
-        existing = state.session.scalars(
-            select(PersonMatch).where(
-                ((PersonMatch.entity_id == a) & (PersonMatch.canonical_entity_id == b))
-                | ((PersonMatch.entity_id == b) & (PersonMatch.canonical_entity_id == a))
-            )
-        ).first()
-        if existing is not None:
-            if existing.status != "needs_review":
-                continue
-            existing.status, existing.score, existing.method = "auto_linked", catalogues.SCORE, method
-            if (existing.entity_id, existing.canonical_entity_id) in state.queued:
-                state.review -= 1
-            state.catalogued.add((existing.entity_id, existing.canonical_entity_id))
-        else:
-            state.session.add(
-                PersonMatch(
-                    entity_id=duplicate.entity_id,
-                    canonical_entity_id=canonical.entity_id,
-                    score=catalogues.SCORE,
-                    method=method,
-                    status="auto_linked",
-                )
-            )
-            state.decided.add((duplicate.entity_id, canonical.entity_id))
-            state.catalogued.add((duplicate.entity_id, canonical.entity_id))
-        state.catalogue += 1
-        made += 1
+        key = _record_evidence(state, by_id[a], by_id[b], f"{method_name}:{count}", catalogues.SCORE)
+        if key is not None:
+            state.catalogued.add(key)
+            state.catalogue += 1
+            made += 1
     state.session.flush()
     return made
+
+
+def _record_evidence(
+    state: _DedupeState, a: PersonRecord, b: PersonRecord, method: str, score: float
+) -> tuple[uuid.UUID, uuid.UUID] | None:
+    """Link a pair on evidence other than its names, unless it is already decided.
+
+    A pair the model only queued for review is upgraded; a link, or a human's
+    decision, is left alone. Returns the pair if this linked it."""
+    canonical, duplicate = _canonical_and_duplicate(a, b)
+    existing = state.session.scalars(
+        select(PersonMatch).where(
+            ((PersonMatch.entity_id == a.entity_id) & (PersonMatch.canonical_entity_id == b.entity_id))
+            | ((PersonMatch.entity_id == b.entity_id) & (PersonMatch.canonical_entity_id == a.entity_id))
+        )
+    ).first()
+    if existing is not None:
+        if existing.status != "needs_review":
+            return None
+        existing.status, existing.score, existing.method = "auto_linked", score, method
+        if (existing.entity_id, existing.canonical_entity_id) in state.queued:
+            state.review -= 1
+        return existing.entity_id, existing.canonical_entity_id
+    key = (duplicate.entity_id, canonical.entity_id)
+    state.session.add(
+        PersonMatch(
+            entity_id=duplicate.entity_id,
+            canonical_entity_id=canonical.entity_id,
+            score=score,
+            method=method,
+            status="auto_linked",
+        )
+    )
+    state.decided.add(key)
+    return key
+
+
+def _link_shared_teachers(state: _DedupeState, records: list[PersonRecord]) -> None:
+    """Link each record to the item of its name it shares a teacher or pupil with
+    (see :mod:`.teachers`).
+
+    That item is then the record's chosen one: its name no longer hits several,
+    and only its links to the others are queued."""
+    links, rejected = _cluster_edges(state.session)
+    constraints = authority_constraints(records, links)
+    found = teachers.teacher_links(
+        records,
+        teachers.teaching_relations(state.session),
+        links,
+        [*rejected, *constraints.cannot_link],
+    )
+    settled: set[uuid.UUID] = set()
+    for record, item, count in found:
+        (qid,) = item.wikidata_ids
+        if state.chosen.setdefault(record.entity_id, qid) != qid:
+            continue
+        settled.add(record.entity_id)
+        key = _record_evidence(state, record, item, f"{teachers.METHOD}:{count}", teachers.SCORE)
+        if key is None:
+            continue
+        state.linked.add(key)
+        state.auto += 1
+        state.taught += 1
+        if key in state.anchored:
+            state.anchor_linked += 1
+            state.anchor_queued -= 1
+    state.held -= settled
+    state.session.flush()
 
 
 def _rival_authorities(record: PersonRecord, partners: list[PersonRecord]) -> bool:
@@ -690,6 +738,7 @@ def dedupe_persons(session: Session) -> DedupeResult:
     session.flush()
     _link_shared_works(state, records, catalogues.METHOD, catalogues.composer_keys(session))
     titles = _link_shared_works(state, records, catalogues.TITLE_METHOD, catalogues.composer_titles(session))
+    _link_shared_teachers(state, records)
     _demote_ambiguous_links(state, records)
     partition = apply_clusters(session)
     anchor = AnchorReport(
@@ -713,10 +762,12 @@ def dedupe_persons(session: Session) -> DedupeResult:
         anchor.resolution.unresolved,
     )
     log.info(
-        "auto-linked %d (%d on shared catalogue numbers or titles), queued %d for review "
-        "(%d link(s) held back as ambiguous between namesakes, %d by what the person performed)",
+        "auto-linked %d (%d on shared catalogue numbers or titles, %d on a shared teacher or pupil), "
+        "queued %d for review (%d link(s) held back as ambiguous between namesakes, "
+        "%d by what the person performed)",
         state.auto + state.catalogue,
         state.catalogue,
+        state.taught,
         state.review,
         state.ambiguous,
         state.ruled_out,

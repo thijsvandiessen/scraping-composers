@@ -36,7 +36,7 @@ from dataclasses import dataclass
 from itertools import combinations
 
 from .cluster import Edge, build_clusters
-from .corpus import PersonRecord, alias_identity
+from .corpus import PersonRecord, alias_identity, same_name_and_years
 
 WIKIDATA = "wikidata"
 MUSICBRAINZ = "musicbrainz"
@@ -102,7 +102,13 @@ def corroborated(a: PersonRecord, b: PersonRecord) -> bool:
     ``also_known_as``. The alias half is the load-bearing one: it is the
     authority contradicting its own id, which is the only thing strong enough
     to overrule that id.
+
+    MusicBrainz ids alone may also be two entries for one person, or a source's
+    slip, so there the same full name and both the same years are enough
+    ("Christoph Graupner", 1683-1760, under two ids).
     """
+    if authorities_in_conflict(a, b) == (MUSICBRAINZ,) and same_name_and_years(a, b):
+        return True
     if a.birth_year is None or b.birth_year is None:
         return False
     if abs(a.birth_year - b.birth_year) > BIRTH_YEAR_TOLERANCE:

@@ -279,6 +279,18 @@ def alias_identity(a: PersonRecord, b: PersonRecord) -> bool:
     return b.name.normalized in a_aliases or a.name.normalized in b_aliases
 
 
+def same_name_and_years(a: PersonRecord, b: PersonRecord) -> bool:
+    """The same full name, in either word order, born and dead in the same years."""
+    return (
+        bool(a.name.given)
+        and _name_key(a.name) == _name_key(b.name)
+        and a.birth_year is not None
+        and a.birth_year == b.birth_year
+        and a.death_year is not None
+        and a.death_year == b.death_year
+    )
+
+
 def build_corpus(records: Sequence[PersonRecord]) -> Corpus:
     """Term-frequency tables over the surnames and given names in ``records``.
 

@@ -6,6 +6,7 @@ has to be able to discharge the constraint. Both halves are pinned here.
 """
 
 import uuid
+from dataclasses import replace
 
 from composer_warehouse.persons.cluster import Edge
 from composer_warehouse.persons.constraints import (
@@ -187,3 +188,18 @@ def test_the_conflicts_are_ordered_deterministically() -> None:
 
     assert first == second
     assert first.cannot_link == ((A, B), (A, C), (B, C))
+
+
+def test_one_name_and_the_same_two_years_discharge_two_musicbrainz_ids() -> None:
+    """Christoph Graupner (1683-1760) has two MusicBrainz entries."""
+    years = {"birth_year": 1683, "death_year": 1760}
+    a = _record(uuid.uuid4(), "Graupner, Christoph", musicbrainz_ids=frozenset({"mb-1"}), **years)
+    b = _record(uuid.uuid4(), "Christoph Graupner", musicbrainz_ids=frozenset({"mb-2"}), **years)
+    assert corroborated(a, b)
+    # not when Wikidata tells them apart too, a year differs or is missing, or the name does
+    assert not corroborated(
+        replace(a, wikidata_ids=frozenset({"Q1"})), replace(b, wikidata_ids=frozenset({"Q2"}))
+    )
+    assert not corroborated(a, replace(b, death_year=1761))
+    assert not corroborated(a, replace(b, death_year=None))
+    assert not corroborated(a, replace(b, name=parse_name("Christian Graupner")))

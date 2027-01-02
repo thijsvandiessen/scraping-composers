@@ -320,3 +320,54 @@ def test_the_report_splits_authority_pairwise_and_unresolved(session: Session) -
     assert (resolution.authority, resolution.pairwise, resolution.unresolved) == (1, 2, 41)
     # every record without a QID but Tchaikovsky: no item carries their names
     assert result.anchor.unmatched == len(load_records(session)) - 2
+
+
+def _status_by_item(session: Session, label: str) -> dict[str, str]:
+    """Each item the record called ``label`` was matched with, and how that was decided."""
+    record = _by_label(session)[label]
+    found: dict[str, str] = {}
+    for match in session.scalars(select(PersonMatch)):
+        pair = {match.entity_id, match.canonical_entity_id}
+        if record.id in pair:
+            (other,) = pair - {record.id}
+            item = session.get(Entity, other)
+            assert item is not None
+            found[item.dedup_key.rpartition("|")[2]] = match.status
+    return found
+
+
+def test_the_only_item_of_the_name_is_confirmed_by_its_years_too(session: Session) -> None:
+    """Amintore Galli is not held back by "Armintore Galli", an item for the same
+    man under a misspelt name."""
+    _ingest(
+        session,
+        _wikidata("Amintore Quillfeather", "Q1", *_dates("1845", "1919")),
+        _wikidata("Armintore Quillfeather", "Q2", *_dates("1845", "1919")),
+        *_crowd(),
+    )
+    _ingest(session, person("Quillfeather, Amintore", *_dates("1845", "1919")), name="other")
+    dedupe_persons(session)
+    assert _status_by_item(session, "Quillfeather, Amintore") == {"Q1": "auto_linked", "Q2": "needs_review"}
+
+
+def test_a_shared_musicbrainz_id_picks_one_of_two_items_with_the_same_years(session: Session) -> None:
+    """Wikidata has Franz Ries (1846-1932) twice; one carries the record's id."""
+    dates, mbid = _dates("1846", "1932"), SourceClaim("musicbrainz_id", value="mb-1")
+    _ingest(
+        session,
+        _wikidata("Franz Quillfeather", "Q1", *dates, mbid),
+        _wikidata("Franz Quillfeather", "Q2", *dates),
+        *_crowd(),
+    )
+    _ingest(session, person("Quillfeather, Franz", *dates, mbid), name="other")
+    dedupe_persons(session)
+    assert _status_by_item(session, "Quillfeather, Franz") == {"Q1": "auto_linked", "Q2": "needs_review"}
+
+
+def test_a_shared_musicbrainz_id_does_not_outweigh_other_dates() -> None:
+    item = replace(_record("Franz Quillfeather", qid="Q1"), musicbrainz_ids=frozenset({"mb-1"}))
+    record = replace(_record("Franz Quillfeather"), musicbrainz_ids=frozenset({"mb-1"}))
+    found = authority_candidates([item, record])
+    assert found.chosen == {record.entity_id: "Q1"}
+    found = authority_candidates([_lived(item, 1846, 1932), _lived(record, 1720, 1790)])
+    assert found.chosen == {}
