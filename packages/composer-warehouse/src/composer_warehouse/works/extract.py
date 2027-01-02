@@ -103,6 +103,8 @@ class WorkFeatures:
     # and {pini, roma} in "PINES OF ROME (PINI DI ROMA)". Empty without one.
     before_translation: frozenset[str] = frozenset()
     translation: frozenset[str] = frozenset()
+    # The surnames of those an arrangement says it is by: {ravel}.
+    arrangers: frozenset[str] = frozenset()
 
 
 # A part names its parent in a parenthesis: "(from ...)", "(aus ...)". Dvořák's
@@ -126,6 +128,13 @@ _DERIVATION_CUES: tuple[tuple[str, re.Pattern[str]], ...] = (
         ),
     ),
 )
+# Who an arrangement is by: "(ARR. Ravel)", "(arr. Felix Mottl/Richard Wagner)",
+# "arranged by Percy Grainger". Not what it is for: "(arr. for brass quintet)".
+_ARRANGER = re.compile(
+    r"\(\s*arr(?:\.|anged)\s*:?\s*(?:by\s+)?(?!for\b)([^()]+)\)|\b(?:arranged|orchestrated)\s+by\s+([^(),;:]+)",
+    re.I,
+)
+_NAMES_APART = re.compile(r"\s*(?:/|&|,|;|\+|\band\b|\bund\b|\bet\b)\s*")
 # "[The Love for Three Oranges]: March": the work, then the piece of it.
 _PIECE_OF = re.compile(r"^\s*\[([^\]]+)\]\s*:\s*\w")
 _COLON = re.compile(r":\s")
@@ -395,6 +404,23 @@ def _joined(catalogues: list[tuple[str, str]]) -> list[tuple[str, str]]:
 def derivation_of(raw_title: str) -> str | None:
     """part | arrangement | version when the title says it is one, else None."""
     return next((name for name, cue in _DERIVATION_CUES if cue.search(raw_title)), None)
+
+
+def _arrangers(raw_title: str) -> frozenset[str]:
+    """The surnames of the arrangers a title names; none if it says that one is
+    "Unspecified"."""
+    surnames: set[str] = set()
+    for match in _ARRANGER.finditer(raw_title):
+        for name in _NAMES_APART.split(re.split(r"\bfor\b", match.group(1) or match.group(2))[0]):
+            words = name.split()
+            if not words or not words[-1][:1].isupper():
+                continue  # "(arr. orquesta)"
+            surname = strip_diacritics(words[-1]).lower().strip(".")
+            if surname == "unspecified":
+                return frozenset()
+            if len(surname) > 2 and not _instruments(surname):
+                surnames.add(surname)
+    return frozenset(surnames)
 
 
 def _find_opus_and_number(
@@ -725,5 +751,6 @@ def extract_features(
         piece_of=title_words(normalize_title(whole.group(1))) if whole else frozenset(),
         before_translation=before_translation,
         translation=translation,
+        arrangers=_arrangers(raw_title) if derivation == "arrangement" else frozenset(),
         before_colon=title_words(normalize_title("".join(chars[: colon.start()]))) if colon else frozenset(),
     )

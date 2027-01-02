@@ -204,6 +204,35 @@ def test_two_works_a_translation_could_mean_are_left_to_a_person() -> None:
     assert same_title(extract_features("PINES OF ROME (PINI DI ROMA)"), works) is None
 
 
+@pytest.mark.parametrize(
+    ("title", "other"),
+    [
+        ("PICTURES AT AN EXHIBITION (ARR. Ravel)", "PICTURES AT AN EXHIBITION (ARR. Leonardi)"),
+        ("Passacaglia, BWV 582 (arr. Ottorino Respighi)", "PASSACAGLIA, BWV 582 (ARR. Stokowski)"),
+        ("Londonderry Air, arranged by Percy Grainger", "Londonderry Air (arr. Kreisler)"),
+    ],
+)
+def test_arrangements_by_two_people_are_two_works(title: str, other: str) -> None:
+    result = resolve(extract_features(title), [_candidate(other)])
+    assert (result.status, result.candidate_work_id) == ("created", None)
+    assert score(extract_features(title), extract_features(other)) == (0.05, "arranger_conflict")
+
+
+@pytest.mark.parametrize(
+    ("title", "other"),
+    [
+        ("Prelude and Fugue (arr. Schönberg)", "Prelude and Fugue (arr. Arnold Schoenberg)"),
+        ("Wesendonck Lieder (ARR. Mottl)", "Wesendonck Lieder (arr. Felix Mottl/Richard Wagner)"),
+        ("Marche militaire (ARR. Unspecified)", "Marche militaire (ARR. Damrosch)"),
+        ("Marche militaire (arr. for brass quintet)", "Marche militaire (ARR. Damrosch)"),
+        ("Marche militaire (Arr. Flute and Piano)", "Marche militaire (ARR. Damrosch)"),
+        ("Marche militaire (arr. orquesta)", "Marche militaire (ARR. Damrosch)"),
+    ],
+)
+def test_arrangements_that_may_be_by_one_person_are_compared_by_title(title: str, other: str) -> None:
+    assert score(extract_features(title), extract_features(other))[1] == "title_fuzzy"
+
+
 def test_an_external_id_no_work_has_makes_a_work() -> None:
     near = _candidate("Songs of a Wayfarer")
     result = resolve(_with_item("Songs of a Traveller").features, [near])
