@@ -156,7 +156,7 @@ CATEGORIES: dict[str, tuple[str, ...]] = {
     "bass": (),
     "speaker": ("sprecher", "narrator", "erzahler"),
     # Vocal soloists, number and voices unstated ("Soloists, Choir, Orchestra").
-    "soloists": ("soli", "solisten"),
+    "soloists": ("soli", "solisten", "vocal soloists"),
     "orchestra": (
         "orchester",
         "symphony orchestra",
@@ -205,9 +205,9 @@ CATEGORIES: dict[str, tuple[str, ...]] = {
     "chamber choir": ("kammerchor",),
     # Upper or lower voices only, the choir's gender unstated ("Gleiche Stimmen").
     "equal voices": ("gleiche stimmen",),
-    "male choir": ("mannerchor",),
-    "female choir": ("frauenchor",),
-    "children's choir": ("childrens choir", "kinderchor"),
+    "male choir": ("mannerchor", "male chorus", "mens chorus", "men s chorus"),
+    "female choir": ("frauenchor", "female chorus", "womens chorus", "women s chorus"),
+    "children's choir": ("childrens choir", "kinderchor", "childrens chorus", "children s chorus"),
 }
 
 #: Categories that name instruments rather than an ensemble, and the instruments

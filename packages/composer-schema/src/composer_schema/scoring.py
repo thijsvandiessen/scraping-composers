@@ -12,7 +12,7 @@ from __future__ import annotations
 import re
 from dataclasses import dataclass
 
-from .instrumentation import SECTIONS, members_of, parse_instrumentation
+from .instrumentation import SECTIONS, category_for, members_of, parse_instrumentation
 from .shorthand import parse_shorthand
 
 #: The most forces a list may name and still be read as what the work is for. A
@@ -20,6 +20,11 @@ from .shorthand import parse_shorthand
 MAX_FORCES = 4
 
 _LIST = re.compile(r"\s*[,;]\s*")
+#: What a parenthetical adds without changing who plays: a choir's voices
+#: ("(SATB)", "(SSA/TB)"), "(arranged)" or an instrument's pitch. Not "(or
+#: harpsichord)": that work is for more than the first instrument.
+_QUALIFIER = re.compile(r"\s*\((?:[SMATB/.\s]+|arranged|arr\.?|in [A-H][b♭#♯]?)\)")
+_COUNTED = re.compile(r"^(?:\d{1,2}|two|three|four|five|six|eight)\s+(.+)$", re.I)
 
 
 @dataclass(frozen=True)
@@ -28,6 +33,19 @@ class Scoring:
 
     written_for: tuple[str, ...] = ()
     includes: tuple[str, ...] = ()
+
+
+def _forces(part: str) -> tuple[str, ...]:
+    """What one part of a scoring names: "violin and piano", "2 violins",
+    "mixed chorus (SATB)". How many there are is not a claim, so it is dropped."""
+    plain = _QUALIFIER.sub("", part).strip()
+    if read := parse_instrumentation(plain):
+        return read
+    if (counted := _COUNTED.match(plain)) is None:
+        return ()
+    players = counted.group(1)
+    singular = (players, players.removesuffix("s"), players.removesuffix("es"))
+    return next(((name,) for word in singular if (name := category_for(word))), ())
 
 
 def _listed(text: str) -> tuple[str, ...]:
@@ -40,7 +58,7 @@ def _listed(text: str) -> tuple[str, ...]:
     parts = _LIST.split(text.strip())
     if not 2 <= len(parts) <= MAX_FORCES:
         return ()
-    read = [parse_instrumentation(part) for part in parts]
+    read = [_forces(part) for part in parts]
     if not all(read) or any(name in SECTIONS for forces in read for name in forces):
         return ()
     return tuple(dict.fromkeys(name for forces in read for name in forces))
@@ -52,5 +70,5 @@ def read_scoring(text: str) -> Scoring:
     if (shorthand := parse_shorthand(text)) is not None:
         # Four wind desks and strings: whoever else plays, the work is for orchestra.
         return Scoring(("orchestra",), shorthand.instruments)
-    written_for = parse_instrumentation(text) or _listed(text)
+    written_for = _forces(text) or _listed(text)
     return Scoring(written_for, members_of(written_for))
