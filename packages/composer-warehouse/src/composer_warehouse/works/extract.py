@@ -99,6 +99,9 @@ class WorkFeatures:
     # The words before a colon, in brackets or not: the work in "Porgy and Bess:
     # Summertime", so that a title of just those words is not taken for the song.
     before_colon: frozenset[str] = frozenset()
+    # The words of each title a wording gives the work: "PINES OF ROME (PINI DI
+    # ROMA)" is {pines, rome} and {pini, roma}. Empty for a title with one.
+    readings: frozenset[frozenset[str]] = frozenset()
 
 
 # A part names its parent in a parenthesis: "(from ...)", "(aus ...)". Dvořák's
@@ -125,6 +128,14 @@ _DERIVATION_CUES: tuple[tuple[str, re.Pattern[str]], ...] = (
 # "[The Love for Three Oranges]: March": the work, then the piece of it.
 _PIECE_OF = re.compile(r"^\s*\[([^\]]+)\]\s*:\s*\w")
 _COLON = re.compile(r":\s")
+# "PINES OF ROME (PINI DI ROMA)": a second title, after the first.
+_SECOND_TITLE = re.compile(r"(?<=\S)\s*\(([^()]+)\)")
+# What tells a translated title from a poet, a scoring or a nickname in
+# parentheses: "Ständchen (Grillparzer)" is not just any "Ständchen".
+_TITLE_LIKE = re.compile(
+    r"^(?:the|an?|le|la|les|l['’`]|el|los|las|il|lo|gli|i|der|die|das|het|een)\b"
+    r"|\b(?:of|di|del|della|du|des|to the)\b"
+)
 # "Op. 59 No. 1", "Op. 72b", and "op. 48/5" for a fifth piece (not "op. 72/73").
 _OPUS = re.compile(
     r"\bop(?:us|\.)?\s*(\d+)(?:(bis|ter|[a-z])(?![a-z\d]))?"
@@ -613,6 +624,19 @@ def names_a_work(words: frozenset[str]) -> bool:
     return any(not w.isdigit() and w not in _KIND_WORDS for w in words)
 
 
+def _readings(title: str) -> frozenset[frozenset[str]]:
+    """The words of the title in parentheses, which a work may go by alone, and
+    of the one before it where the two read as one title in two languages."""
+    matches = list(_SECOND_TITLE.finditer(title))
+    if len(matches) != 1:
+        return frozenset()
+    second = matches[0]
+    found = [title_words(normalize_title(second.group(1)))]
+    if _TITLE_LIKE.search(second.group(1).strip()):
+        found.append(title_words(normalize_title(title[: second.start()] + title[second.end() :])))
+    return frozenset(words for words in found if names_a_work(words))
+
+
 def extract_features(
     raw_title: str,
     *,
@@ -694,5 +718,6 @@ def extract_features(
         other_opus=other_opus,
         excerpt=_excerpt(text),
         piece_of=title_words(normalize_title(whole.group(1))) if whole else frozenset(),
+        readings=_readings("".join(chars)) if derivation is None and colon is None else frozenset(),
         before_colon=title_words(normalize_title("".join(chars[: colon.start()]))) if colon else frozenset(),
     )

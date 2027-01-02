@@ -14,6 +14,7 @@ from composer_warehouse.works.match import (
     best_match,
     classify,
     resolve,
+    same_title,
     score,
 )
 from cydifflib import SequenceMatcher
@@ -160,6 +161,42 @@ def test_a_musical_is_not_its_title_song() -> None:
 def test_a_title_that_is_only_a_kind_is_not_the_whole_of_a_piece() -> None:
     near = _candidate("Symphony: Finale")
     assert resolve(extract_features("Symphony"), [near]).status != "created"
+
+
+@pytest.mark.parametrize(
+    ("title", "work"),
+    [
+        ("PINES OF ROME (PINI DI ROMA)", "The Pines of Rome"),
+        ("PINES OF ROME (PINI DI ROMA)", "Pini di Roma"),
+        ("ROMAN CARNIVAL OVERTURE (LE CARNAVAL ROMAIN)", "Le Carnaval Romain op. 9"),
+        ("Das Lied von der Erde (The Song of the Earth)", "[Das Lied von der Erde]"),
+        ("SORCERER'S APPRENTICE, THE", "[L’Apprenti sorcier] (The Sorcerer’s Apprentice)"),
+        ("Der Zauberlehrling (L'Apprenti sorcier)", "[L’Apprenti sorcier] (The Sorcerer’s Apprentice)"),
+    ],
+)
+def test_a_title_and_its_translation_name_one_work(title: str, work: str) -> None:
+    near = _candidate(work)
+    for features, candidate in ((extract_features(title), near), (near.features, _candidate(title))):
+        result = resolve(features, [candidate])
+        assert (result.status, result.work_id) == ("auto_matched", candidate.work_id)
+
+
+@pytest.mark.parametrize(
+    ("title", "work"),
+    [
+        ("Ständchen (Grillparzer)", "Ständchen"),  # the poet tells two songs apart
+        ("OLD AMERICAN SONGS (VOICE AND ORCH.)", "Old American Songs, Set 1"),
+        ("SAMSON (CONCERT VERSION)", "Samson: Overture"),
+        ("Hector's Departure (from The Trojans)", "The Trojans"),  # a piece of it
+    ],
+)
+def test_other_words_in_parentheses_are_no_translation(title: str, work: str) -> None:
+    assert same_title(extract_features(title), [_candidate(work)]) is None
+
+
+def test_two_works_a_translation_could_mean_are_left_to_a_person() -> None:
+    works = [_candidate("The Pines of Rome"), _candidate("Pini di Roma")]
+    assert same_title(extract_features("PINES OF ROME (PINI DI ROMA)"), works) is None
 
 
 def test_an_external_id_no_work_has_makes_a_work() -> None:
