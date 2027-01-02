@@ -16,7 +16,7 @@ Both are needed because the two land in different tables: `Entity(kind="work")`
 is not the same row as a `Work`. The warehouse links them in `work_entities`.
 
 The scoring is also read (`composer_schema.scoring`): the orchestral shorthand
-(`2.2.2.2 - 4.2.3.1 - timp - str`) as a work for orchestra with the instruments
+(`2.2.2.2-4.2.3.1-timp-str`, spaces or not) as a work for orchestra with the instruments
 it lists, a phrase or short list ("voice, piano") as what the work is for.
 
 ```bash
