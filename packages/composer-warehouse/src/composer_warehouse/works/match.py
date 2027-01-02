@@ -90,13 +90,24 @@ def _shared_scheme_conflict(a: frozenset[tuple[str, str]], b: frozenset[tuple[st
 
 def _derivation_score(a: WorkFeatures, b: WorkFeatures) -> tuple[float, str] | None:
     """A part/arrangement/version shares its parent's number but is not it.
-    Between two derived works, different parents settle it; otherwise their
+    Between two derived works, different parents or arrangers settle it; otherwise their
     own titles ("Allegro" vs "Adagio") decide."""
     if a.derivation != b.derivation:
         return 0.05, "derivation_conflict"
     if _shared_scheme_conflict(a.parent_identifiers, b.parent_identifiers) is not None:
         return 0.05, "parent_conflict"
+    if _other_arranger(a, b):
+        return 0.05, "arranger_conflict"
     return None
+
+
+def _other_arranger(a: WorkFeatures, b: WorkFeatures) -> bool:
+    """Two arrangements that name who made them, and nobody twice: "PICTURES AT
+    AN EXHIBITION (ARR. Ravel)" and "(ARR. Leonardi)". One name may be spelt in
+    two ways ("Schönberg" / "Schoenberg")."""
+    if not (a.arrangers and b.arrangers):
+        return False
+    return not any(title_ratio(x, y) >= _ONE_ARRANGER for x in a.arrangers for y in b.arrangers)
 
 
 def _strong_id_score(a: WorkFeatures, b: WorkFeatures) -> tuple[float, str] | None:
@@ -114,6 +125,9 @@ def _strong_id_score(a: WorkFeatures, b: WorkFeatures) -> tuple[float, str] | No
         return 0.05, "external_conflict" if conflict in EXTERNAL_SCHEMES else "catalogue_conflict"
     return None
 
+
+#: How alike two spellings of one arranger's surname are, at least.
+_ONE_ARRANGER = 0.8
 
 #: Pieces taken from, or written for, a larger work under the same opus.
 _EXTRACTS = frozenset({"overture", "suite"})
