@@ -12,6 +12,13 @@ from composer_schema.scoring import Scoring, read_scoring
         ("String Quartet", Scoring(("string quartet",), ("violin", "viola", "cello"))),
         ("voice, piano", Scoring(("voice", "piano"))),
         ("mixed chorus; orchestra", Scoring(("mixed choir", "orchestra"))),
+        ("2 violins, viola, cello", Scoring(("violin", "viola", "cello"))),
+        ("Two Flutes", Scoring(("flute",))),
+        ("2 pianos", Scoring(("two pianos", "piano"))),  # a scoring of its own, not a count
+        ("5 voices (SSATB)", Scoring(("voice",))),
+        ("mixed chorus (SATB), organ", Scoring(("mixed choir", "organ"))),
+        ("Vocal soloists, Male Chorus (TTBB), Orchestra", Scoring(("soloists", "male choir", "orchestra"))),
+        ("clarinet (in B♭), piano (arranged)", Scoring(("clarinet", "piano"))),
         ("soprano, string quartet", Scoring(("soprano", "string quartet"), ("violin", "viola", "cello"))),
     ],
 )
@@ -37,6 +44,9 @@ def test_shorthand_is_for_orchestra_and_includes_its_instruments() -> None:
         "flute, oboe, clarinet, horn, bassoon",  # too many to tell forces from parts
         "piano or harpsichord",
         "flute (or violin), piano",
+        "4 instruments",
+        "2 flutes, strings",
+        "violin (ad lib)",  # not known to change nothing
     ],
 )
 def test_what_cannot_be_read_whole_says_nothing(text: str) -> None:
