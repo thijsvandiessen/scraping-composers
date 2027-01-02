@@ -282,15 +282,74 @@ def test_what_is_not_shorthand_is_refused(raw: str) -> None:
 
 
 def test_an_unreadable_desk_section_does_not_shift_the_next_into_its_family() -> None:
-    # Cor anglais and bass clarinet written as desks of their own make the woodwind
-    # section unreadable; read as the woodwind, "4.3.3.1" would be four flutes.
-    parsed = parse_shorthand("3.2.Eh.2.Bkl.2 - 4.3.3.1 - Pk - Str")
+    # Three woodwind desks: which one is missing can't be told, and read as the
+    # woodwind, "4.3.3.1" would be four flutes.
+    parsed = parse_shorthand("3.2.2 - 4.3.3.1 - Pk - Str")
 
     assert parsed is not None
     assert "flute" not in parsed.instruments
     assert "horn" not in parsed.instruments
-    assert parsed.unparsed == ("3.2.Eh.2.Bkl.2", "4.3.3.1")
+    assert parsed.unparsed == ("3.2.2", "4.3.3.1")
     assert parsed.counts == {"timpani": 1}
+
+
+def test_an_instrument_between_two_desks_is_an_extra_player() -> None:
+    """ "2.picc.2" is two flutes, a piccolo and two oboes, not two piccolos."""
+    parsed = parse_shorthand("2.picc.2.corA.2.bcl.2 - 4.3.3.1 - timp - strings")
+
+    assert parsed is not None
+    assert parsed.unparsed == ()
+    woodwind = ("flute", "piccolo", "oboe", "english horn", "clarinet", "bass clarinet", "bassoon")
+    assert [parsed.counts[name] for name in woodwind] == [2, 1, 2, 1, 2, 1, 2]
+
+
+@pytest.mark.parametrize("work", [MOZART_25, BEETHOVEN_5, PICTURES, MAHLER_1], ids=lambda w: w[1][:9])
+def test_sections_joined_without_spaces_read_the_same(work: tuple[str, str]) -> None:
+    """Most of Boosey's catalogue leaves out the spaces around the dash."""
+    assert parse_shorthand(work[1].replace(" - ", "-")) == parse_shorthand(work[1])
+
+
+def test_a_dash_inside_a_name_or_a_parenthetical_does_not_split() -> None:
+    parsed = parse_shorthand("4(II-IV=picc).2.2.2-4.3.3.1-perc:tam-t/tom-t/BD-strings(1.1.1.1.1)")
+
+    assert parsed is not None
+    assert parsed.unparsed == ()
+    assert parsed.counts["piccolo"] == 3
+    assert {"tam-tam", "bass drum", "strings"} <= set(parsed.instruments)
+
+
+@pytest.mark.parametrize(
+    ("desk", "expected"),
+    [
+        ("3(II=afl,III=picc)", {"flute": 3, "alto flute": 1, "piccolo": 1}),
+        ("4(III=picc/IV=afl)", {"flute": 4, "piccolo": 1, "alto flute": 1}),
+        ("3(II,III=picc,III=afl)", {"flute": 3, "piccolo": 2, "alto flute": 1}),
+        ("2(II=picc,afl)", {"flute": 2, "piccolo": 1, "alto flute": 1}),
+    ],
+)
+def test_a_desk_can_double_on_more_than_one_instrument(desk: str, expected: dict[str, int]) -> None:
+    parsed = parse_shorthand(f"{desk}.0.0.0-0.0.0.0-strings")
+    assert parsed is not None
+    assert parsed.counts == expected
+
+
+def test_a_desk_of_ten_is_not_unpacked() -> None:
+    parsed = parse_shorthand("2.2.2.2-10.4.4.1-strings")
+    assert parsed is not None
+    assert parsed.counts["horn"] == 10
+
+
+def test_two_words_that_name_one_instrument_stay_together() -> None:
+    """ "bass gtr" is no bass voice, and neither is the end of "elec.bass"."""
+    parsed = parse_shorthand("2.2.2.2-4.3.3.1-bass gtr.elec.bass-strings")
+    assert parsed is not None
+    assert parsed.instruments[-2:] == ("bass guitar", "strings")
+
+
+def test_a_label_before_the_notation_is_no_instrument() -> None:
+    parsed = parse_shorthand("orchestra A: 2.2.2.2-4.3.3.1-strings")
+    assert parsed is not None
+    assert "orchestra" not in parsed.instruments
 
 
 def test_german_abbreviations_are_read() -> None:

@@ -48,20 +48,29 @@ POSITIONS = len(_WOODWIND)
 #: The category a shorthand has to name to be read as one.
 _STRINGS = "strings"
 
+_AMBIGUOUS = frozenset({"bass", "orchestra"})
+
 #: Sections are separated by a slash or a dash *with space around it*: the dash
 #: also occurs inside a token, and the dot is a separator only within a section.
 _SPLIT = re.compile(r"\s+[/–—-]\s+")
+#: Boosey mostly leaves the space out ("2.2.2.2-4.2.3.1-timp-strings"). Such a dash
+#: is no separator in a parenthetical ("II-IV=picc") or in "tam-t" and "tom-t".
+_TIGHT_SPLIT = re.compile(r"\s*(?<!tam)(?<!tom)[–—-](?![^()]*\))\s*")
 
 #: One token: a count (with the parenthetical that may qualify it), a word (ditto),
 #: or the bracketed number of string parts. Everything else — dots, slashes, plus
 #: signs, spaces — only separates, so it needs no rule of its own.
 _SCAN = re.compile(
-    r"(?P<count>\d+)\s*(?:\((?P<cparen>[^)]*)\))?"
-    r"|(?P<word>[A-Za-z]+)(?:\((?P<wparen>[^)]*)\))?"
+    r"(?P<count>\d+)\s*(?:\((?P<cparen>[^)]*)\))?(?P<dot>\.)?"
+    r"|(?P<word>[A-Za-z]+(?: [A-Za-z]+)*)(?:\((?P<wparen>[^)]*)\))?"
     r"|\[(?P<parts>\d+)\]"
 )
 
-_ROMAN = re.compile(r"^[ivxlc]+(?:,[ivxlc]+)*$", re.I)
+#: Which players of a desk: "III", or the range "II-IV".
+_ROMAN = re.compile(r"^(?P<first>[ivx]+)(?:[–—-](?P<last>[ivx]+))?$", re.I)
+_ROMAN_DIGITS = {"i": 1, "v": 5, "x": 10}
+#: What separates the doublings of one desk.
+_PIECES = re.compile(r"[,;/]")
 _LEADING_COUNT = re.compile(r"^(\d+)")
 
 
@@ -70,6 +79,7 @@ class _Token:
     kind: str  # "count" | "word" | "parts"
     text: str
     paren: str | None
+    dotted: bool = False  # a dot ends the count: "2.picc" is a desk, "2pic" two players
 
 
 @dataclass(frozen=True)
@@ -98,13 +108,34 @@ class Shorthand:
         return data
 
 
+def _names(phrase: str) -> list[str]:
+    """The words of *phrase*, two that name one instrument kept together: "bass
+    gtr" is no bass voice beside a guitar."""
+    words = phrase.split(" ")
+    names: list[str] = []
+    while words:
+        size = 2 if len(words) > 1 and category_for(" ".join(words[:2])) else 1
+        names.append(" ".join(words[:size]))
+        del words[:size]
+    return names
+
+
+def _instrument(name: str) -> str | None:
+    """The category *name* is, unless it says nothing here: "bass" is mostly the
+    end of "elec.bass", and "orchestra" a label before the notation."""
+    category = category_for(name)
+    return None if category in _AMBIGUOUS else category
+
+
 def _scan(section: str) -> list[_Token]:
     tokens: list[_Token] = []
     for match in _SCAN.finditer(section):
         if (count := match.group("count")) is not None:
-            tokens.append(_Token("count", count, match.group("cparen")))
-        elif (word := match.group("word")) is not None:
-            tokens.append(_Token("word", word, match.group("wparen")))
+            tokens.append(_Token("count", count, match.group("cparen"), match.group("dot") is not None))
+        elif (phrase := match.group("word")) is not None:
+            *before, last = _names(phrase)
+            tokens.extend(_Token("word", name, None) for name in before)
+            tokens.append(_Token("word", last, match.group("wparen")))
         else:
             tokens.append(_Token("parts", match.group("parts"), None))
     return tokens
@@ -120,19 +151,23 @@ def _is_position(token: _Token, following: _Token | None) -> bool:
 
     A count carrying a parenthetical is always a desk — the parenthetical is its
     doubling. A bare count is a desk unless a word follows it, in which case it
-    counts that word: "5perc" and "2harps" are players, "3.2" are desks.
+    counts that word: "5perc" and "2harps" are players, "3.2" are desks. A dot
+    between the two makes it a desk again: "2.picc" is two flutes and a piccolo.
     """
     if token.kind != "count":
         return False
-    return token.paren is not None or following is None or following.kind != "word"
+    return token.paren is not None or token.dotted or following is None or following.kind != "word"
 
 
 def _unpack(tokens: list[_Token]) -> list[_Token]:
     """Chester's packed digits, split into one desk each.
 
     "3223" is four desks, not three thousand two hundred and twenty-three players;
-    "5perc" and "12perc" are players, and keep their digits.
+    "5perc" and "12perc" are players, and keep their digits. So does the "10" of
+    a section that has its four desks without unpacking ("10.4.4.1").
     """
+    if _positions(tokens) == POSITIONS:
+        return tokens
     out: list[_Token] = []
     for index, token in enumerate(tokens):
         packed = (
@@ -167,24 +202,41 @@ def _paren_players(paren: str | None) -> int:
     return int(paren) if paren is not None and paren.isdigit() else 1
 
 
-def _add_doubling(found: dict[str, int], paren: str | None) -> None:
-    """The instrument a desk's players double on, and how many of them do.
+def _roman(numeral: str) -> int:
+    digits = [_ROMAN_DIGITS[letter] for letter in numeral.lower()]
+    return sum(-a if a < b else a for a, b in zip(digits, [*digits[1:], 0], strict=True))
 
-    The count is a leading digit ("2pic"), a run of roman numerals naming which
-    players ("III,IV=picc"), or one ("pic", "=Ebcl"). A digits-only parenthetical
-    is a player count, not a doubling, and is handled by :func:`_paren_players`.
+
+def _players(who: str) -> int | None:
+    """How many players "III" or "II-IV" names, or ``None`` if it names none."""
+    if (match := _ROMAN.match(who)) is None:
+        return None
+    last = match["last"]
+    return max(1, _roman(last) - _roman(match["first"]) + 1) if last else 1
+
+
+def _add_doubling(found: dict[str, int], paren: str | None) -> None:
+    """The instruments a desk's players double on, and how many of them do.
+
+    The count is a leading digit ("2pic"), the roman numerals naming which
+    players ("III,IV=picc", "II-IV=picc"), or one ("pic", "=Ebcl"). A desk may
+    have several ("II=afl,III=picc"), and one player too ("II=afl,bfl"). A
+    digits-only parenthetical is a player count, not a doubling, and is handled
+    by :func:`_paren_players`.
     """
     if paren is None or paren.isdigit():
         return
-    who, _, what = paren.rpartition("=")
-    if not what:
-        return
-    players = 1
-    if (match := _LEADING_COUNT.match(what)) is not None:
-        players, what = int(match.group(1)), what[match.end() :]
-    elif who and _ROMAN.match(who):
-        players = who.count(",") + 1
-    _add(found, category_for(what), players)
+    waiting = 0  # numerals read whose instrument is still to come
+    for piece in _PIECES.split(paren):
+        who, _, what = (part.strip() for part in piece.rpartition("="))
+        if not who and (named := _players(what)) is not None:
+            waiting += named
+            continue
+        players = waiting + (_players(who) or 0) or 1
+        waiting = 0
+        if (match := _LEADING_COUNT.match(what)) is not None:
+            players, what = int(match.group(1)), what[match.end() :]
+        _add(found, _instrument(what), players)
 
 
 def _read_desks(found: dict[str, int], tokens: list[_Token], desks: tuple[str, ...]) -> None:
@@ -197,7 +249,7 @@ def _read_desks(found: dict[str, int], tokens: list[_Token], desks: tuple[str, .
             _add_doubling(found, token.paren)
             desk += 1
         elif token.kind == "word":
-            _add(found, category_for(token.text), _paren_players(token.paren))
+            _add(found, _instrument(token.text), _paren_players(token.paren))
             _add_doubling(found, token.paren)
 
 
@@ -217,7 +269,7 @@ def _read_tokens(found: dict[str, int], tokens: list[_Token]) -> tuple[bool, int
         elif token.kind == "count":
             pending = int(token.text)
         else:
-            if (category := category_for(token.text)) is not None:
+            if (category := _instrument(token.text)) is not None:
                 understood = True
             _add(found, category, pending * _paren_players(token.paren))
             _add_doubling(found, token.paren)
@@ -233,6 +285,15 @@ def _names_strings(scanned: list[tuple[str, list[_Token]]]) -> bool:
     )
 
 
+def _sections(raw: str, separator: re.Pattern[str]) -> list[tuple[str, list[_Token]]]:
+    return [(part, _unpack(_scan(part))) for part in separator.split(raw.strip()) if part]
+
+
+def _is_shorthand(scanned: list[tuple[str, list[_Token]]]) -> bool:
+    """Whether the sections name strings and one of them has its four desks."""
+    return _names_strings(scanned) and any(_positions(tokens) == POSITIONS for _, tokens in scanned)
+
+
 def parse_shorthand(raw: str) -> Shorthand | None:
     """The instruments *raw* names, or ``None`` if it is not orchestral shorthand.
 
@@ -240,10 +301,11 @@ def parse_shorthand(raw: str) -> Shorthand | None:
     the caller falls back to reading the text as prose, and the verbatim scoring
     survives as a literal either way.
     """
-    scanned = [(part, _unpack(_scan(part))) for part in _SPLIT.split(raw.strip()) if part]
-    positional = [tokens for _, tokens in scanned if _positions(tokens) == POSITIONS]
-    if not positional or not _names_strings(scanned):
-        return None
+    scanned = _sections(raw, _SPLIT)
+    if not _is_shorthand(scanned):
+        scanned = _sections(raw, _TIGHT_SPLIT)
+        if not _is_shorthand(scanned):
+            return None
     found: dict[str, int] = {}
     unparsed: list[str] = []
     string_parts: int | None = None
@@ -255,8 +317,8 @@ def parse_shorthand(raw: str) -> Shorthand | None:
             desks += 1
             continue
         if desks < len(_DESKS) and positions >= 2:
-            # A desk section this module cannot read ("3.2.Eh.2.Bkl.2" writes
-            # cor anglais and bass clarinet as desks of their own). Which family
+            # A desk section this module cannot read ("4.3Ctpt.3.1" has a desk
+            # that names its instrument). Which family
             # the *next* positional section is can then no longer be told: read
             # as the woodwind, "4.3.3.1" would turn four horns into four flutes.
             # So no further section is read as desks at all.
