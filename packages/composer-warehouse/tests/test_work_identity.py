@@ -81,6 +81,13 @@ def test_a_movement_and_an_arrangement_link_to_bwv_1048_without_merging(session:
     }
 
 
+def test_a_numbered_movement_links_to_the_whole(session: Session) -> None:
+    partita, gigue = "Partita No. 2 in D minor, BWV 1004", "Partita No. 2, BWV 1004: 4. Gigue"
+    ingest(session, "a", mention(gigue, BACH, "a1"), mention(partita, BACH, "a2"))
+    link_works(session)
+    assert links(session) == {(gigue, "part_of", partita, "catalogue")}
+
+
 def test_a_derived_work_with_two_possible_parents_links_to_neither(session: Session) -> None:
     ingest(
         session,

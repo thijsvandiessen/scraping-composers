@@ -6,7 +6,8 @@ movement, not the concerto, though it carries the concerto's number. This pass
 records the relation instead, as ``work_links`` rows, so concert and recording
 counts can roll up to the parent:
 
-- **catalogue** -- a derived work points at the one non-derived work by the
+- **catalogue** -- a derived work, or a movement ("Partita, BWV 1004: 4. Gigue"),
+  points at the one non-derived work by the
   same composer that holds one of its parent catalogue numbers. Two candidates
   is ambiguous and links neither.
 - **catalogue_range** -- a work with a single number points (``part_of``) at
@@ -66,7 +67,8 @@ def _catalogue_links(session: Session) -> tuple[dict[tuple[uuid.UUID, str, uuid.
                 for identifier in cand.features.identifiers:
                     holders.setdefault(identifier, set()).add(cand.work_id)
         for cand in candidates:
-            if cand.features.derivation is None:
+            relation = cand.features.derivation or ("part" if cand.features.movement is not None else None)
+            if relation is None:
                 continue
             targets = {
                 work_id
@@ -74,7 +76,7 @@ def _catalogue_links(session: Session) -> tuple[dict[tuple[uuid.UUID, str, uuid.
                 for work_id in holders.get(identifier, ())
             }
             if len(targets) == 1:
-                links[(cand.work_id, f"{cand.features.derivation}_of", targets.pop())] = "catalogue"
+                links[(cand.work_id, f"{relation}_of", targets.pop())] = "catalogue"
             elif targets:
                 ambiguous += 1
         ambiguous += _range_links(candidates, links)

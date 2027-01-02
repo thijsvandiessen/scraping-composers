@@ -249,3 +249,20 @@ def test_a_key_after_a_comma() -> None:
 )
 def test_the_number_of_a_larger_work_a_title_names(title: str, excerpt: str | None) -> None:
     assert extract_features(title).excerpt == excerpt
+
+
+@pytest.mark.parametrize(
+    ("title", "movement", "own", "parents"),
+    [
+        ("Partita No. 2, BWV 1004: 4. Gigue", 4, set[tuple[str, str]](), {("BWV", "1004")}),
+        ("Liebesträume: 3. O lieb, BWV 298", 3, {("BWV", "298")}, set[tuple[str, str]]()),
+        ("Partita No. 2, BWV 1004", None, {("BWV", "1004")}, set[tuple[str, str]]()),
+        ("Sonata No. 1, BWV 1001: Fuga", None, {("BWV", "1001")}, set[tuple[str, str]]()),
+    ],
+)
+def test_a_movement_keeps_the_number_of_the_whole_as_its_parents(
+    title: str, movement: int | None, own: set[tuple[str, str]], parents: set[tuple[str, str]]
+) -> None:
+    features = extract_features(title)
+    assert features.movement == movement
+    assert (features.identifiers, features.parent_identifiers) == (own, parents)
