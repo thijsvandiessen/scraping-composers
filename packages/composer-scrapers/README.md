@@ -139,6 +139,8 @@ What differs on v2:
   `Point(16.3725 48.208333333)`. Both are read, to six decimals.
 - It answers letters outside Unicode's basic plane (Gothic, for one) with
   replacement characters. Such a label or alias is left out.
+- A `FILTER` on labels in a `UNION` branch runs over every label on Wikidata
+  unless the branch itself binds the items with `VALUES`.
 - `hint:Query` does nothing there. The queries that carry it are ordered by hand
   for Blazegraph's planner, and keep it for as long as v1 runs.
 - The mirror is keyed by endpoint, so the first fetch from another one asks

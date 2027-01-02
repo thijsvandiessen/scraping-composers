@@ -186,20 +186,30 @@ WHERE {{
 # for why not OPTIONALs): the population classes the item falls under, its
 # names, and the groups it is part of. Labels and aliases take a branch each:
 # an ``rdfs:label|skos:altLabel`` alternation inside a UNION branch crashes
-# Blazegraph with a 500 (#359). A label brings its language too, for the
+# Blazegraph with a 500 (#359). Each branch binds the items itself: with one
+# VALUES before the UNION, v2 of the service reads every label on Wikidata
+# before it joins them and runs past the 60 s limit (#520). A label brings its language too, for the
 # display name of an item with no en/mul label.
 ENSEMBLE_MULTI_QUERY = """\
 SELECT ?item ?root ?name ?nameLang ?partOf ?partOfLabel
 WHERE {{
-  VALUES ?item {{ {values} }}
-  {{ VALUES ?root {{ {classes} }} ?item wdt:P31/wdt:P279* ?root . }}
+  {{
+    VALUES ?item {{ {values} }}
+    VALUES ?root {{ {classes} }}
+    ?item wdt:P31/wdt:P279* ?root .
+  }}
   UNION {{
+    VALUES ?item {{ {values} }}
     ?item rdfs:label ?name .
     FILTER(LANG(?name) IN ({name_languages}))
     BIND(LANG(?name) AS ?nameLang)
   }}
-  UNION {{ ?item skos:altLabel ?name . FILTER(LANG(?name) IN ({name_languages})) }}
-  UNION {{ ?item wdt:P361 ?partOf . }}
+  UNION {{
+    VALUES ?item {{ {values} }}
+    ?item skos:altLabel ?name .
+    FILTER(LANG(?name) IN ({name_languages}))
+  }}
+  UNION {{ VALUES ?item {{ {values} }} ?item wdt:P361 ?partOf . }}
   SERVICE wikibase:label {{ bd:serviceParam wikibase:language "{languages}" . }}
 }}
 """
