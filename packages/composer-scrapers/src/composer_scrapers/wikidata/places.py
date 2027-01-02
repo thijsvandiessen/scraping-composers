@@ -132,7 +132,7 @@ def _fetch_place_page(session: SourceSession, qids: list[str]) -> list[dict[str,
     return rows + run_query(session, types, f"types of {len(qids)} places", mirror=True)
 
 
-def _coordinates(value: str) -> str | None:
+def coordinates(value: str) -> str | None:
     """A WKT point as ``lat,lon``, or None for one that is not on Earth. Six
     decimals (10 cm) at most, which is what v2 gives, so the two versions of
     the service differ by a rounding at most."""
@@ -178,7 +178,7 @@ def _fold_place_rows(rows: list[dict[str, Any]]) -> dict[str, dict[str, Any]]:
             kind := _TYPE_OF_CLASS.get(cls.rsplit("/", 1)[-1])
         ):
             place["types"].add(kind)
-        if (coord := literal(row, "coord")) is not None and (point := _coordinates(coord)) is not None:
+        if (coord := literal(row, "coord")) is not None and (point := coordinates(coord)) is not None:
             place["coordinates"].add(point)
         for var, key in (("geonames", "geonames"), ("iso", "iso")):
             if (value := literal(row, var)) is not None:

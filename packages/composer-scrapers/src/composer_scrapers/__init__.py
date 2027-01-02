@@ -61,6 +61,7 @@ from .wikidata import (
     WikidataInstrumentationAdapter,
     WikidataPerformersAdapter,
     WikidataPlacesAdapter,
+    WikidataVenuesAdapter,
     WikidataWorksAdapter,
 )
 
@@ -90,6 +91,7 @@ REGISTRY: dict[str, SourceAdapter] = {
     "wikidata_performers": WikidataPerformersAdapter(),
     "wikidata_places": WikidataPlacesAdapter(),
     "wikidata_ensembles": WikidataEnsemblesAdapter(),
+    "wikidata_venues": WikidataVenuesAdapter(),
     "wikidata_genres": WikidataGenresAdapter(),
     "wikidata_catalogue": WikidataCatalogueAdapter(),
     "wikidata_instrumentation": WikidataInstrumentationAdapter(),
