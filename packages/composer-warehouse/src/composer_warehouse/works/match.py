@@ -661,11 +661,19 @@ def _of_the_same_words(features: WorkFeatures, candidates: list[Candidate]) -> l
     alike = [
         c
         for c in candidates
-        if c.features.words == features.words and not _numbered_apart(features, c.features)
+        if c.features.words == features.words
+        and _title_song(c.features) == _title_song(features)
+        and not _numbered_apart(features, c.features)
     ]
     if features.number is not None and not features.number_in_opus:
         alike = [c for c in alike if c.features.number == features.number] or alike
     return [c for c in alike if c.features.words_as_written == features.words_as_written] or alike
+
+
+def _title_song(features: WorkFeatures) -> bool:
+    """A piece named as its work is, "The Sound of Music: The Sound of Music":
+    its words are the musical's, but it is not the musical."""
+    return bool(features.words) and features.before_colon == features.words
 
 
 def _pinned(a: WorkFeatures, b: WorkFeatures) -> bool:
@@ -723,13 +731,26 @@ def _brings_a_number(features: WorkFeatures, near: WorkFeatures, method: str) ->
     return _numbered(features) or bool(features.identifiers and not near.identifiers)
 
 
+def _is_the_whole_of(features: WorkFeatures, near: WorkFeatures, candidates: list[Candidate]) -> bool:
+    """Whether a title names the work that ``near``, the closest one, is only a
+    piece of, and the composer has no work of that title yet: "PORGY AND BESS"
+    beside "[Porgy and Bess]: Summertime"."""
+    return (
+        features.derivation is None
+        and features.words == near.before_colon
+        and names_a_work(features.words)
+        and not any(c.features.words == features.words and not _title_song(c.features) for c in candidates)
+    )
+
+
 def decide(features: WorkFeatures, candidates: list[Candidate], best: Best) -> MatchResult:
     """What to do with a mention whose best candidate is ``best``.
 
     A catalogue or opus number (or an external id) that none of the works has is
     a new work, however much the title is like an unnumbered one. In review the
     number would have no work, so every later mention of it would land in review
-    too: "BWV 1042" beside "Violin Concerto No. 2 in E", over and over."""
+    too: "BWV 1042" beside "Violin Concerto No. 2 in E", over and over. So is an
+    opera the composer has only arias of."""
     best_score, method = best.score, best.method
     work_id = candidates[best.index].work_id if best.index != -1 else None
     status = classify(best_score)
@@ -737,6 +758,8 @@ def decide(features: WorkFeatures, candidates: list[Candidate], best: Best) -> M
         return MatchResult(status, best_score, method, work_id, work_id)
     if (same := same_title(features, candidates)) is not None:
         return MatchResult("auto_matched", best_score, "same_title", same, same)
-    if status == "needs_review" and not _brings_a_number(features, candidates[best.index].features, method):
-        return MatchResult(status, best_score, method, None, work_id)
+    if status == "needs_review":
+        near = candidates[best.index].features
+        if not (_brings_a_number(features, near, method) or _is_the_whole_of(features, near, candidates)):
+            return MatchResult(status, best_score, method, None, work_id)
     return MatchResult("created", best_score, "new", None, None)

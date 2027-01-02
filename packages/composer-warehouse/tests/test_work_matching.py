@@ -131,6 +131,37 @@ def test_a_title_reads_the_same_with_or_without_an_external_id() -> None:
     assert score(title, known.features)[0] >= AUTO_THRESHOLD
 
 
+@pytest.mark.parametrize(
+    ("whole", "piece"),
+    [
+        ("PORGY AND BESS", "[Porgy and Bess]: “Summertime”"),
+        ("NUTCRACKER, THE", "[The Nutcracker], op. 71: Pas de deux"),
+        ("SOUTH PACIFIC", "South Pacific: A Wonderful Guy"),
+    ],
+)
+def test_a_work_the_composer_has_only_a_piece_of_is_new(whole: str, piece: str) -> None:
+    result = resolve(extract_features(whole), [_candidate(piece)])
+    assert (result.status, result.candidate_work_id) == ("created", None)
+
+
+def test_a_whole_work_beside_its_piece_still_finds_the_whole() -> None:
+    works = [_candidate("[The Nutcracker], op. 71: Pas de deux"), _candidate("The Nutcracker")]
+    result = resolve(extract_features("NUTCRACKER, THE"), works)
+    assert (result.status, result.work_id) == ("auto_matched", works[1].work_id)
+
+
+def test_a_musical_is_not_its_title_song() -> None:
+    song = _candidate("The Sound of Music: The Sound of Music")
+    assert resolve(extract_features("SOUND OF MUSIC, THE"), [song]).status == "created"
+    musical = _candidate("The Sound of Music")
+    assert resolve(extract_features("SOUND OF MUSIC, THE"), [song, musical]).work_id == musical.work_id
+
+
+def test_a_title_that_is_only_a_kind_is_not_the_whole_of_a_piece() -> None:
+    near = _candidate("Symphony: Finale")
+    assert resolve(extract_features("Symphony"), [near]).status != "created"
+
+
 def test_an_external_id_no_work_has_makes_a_work() -> None:
     near = _candidate("Songs of a Wayfarer")
     result = resolve(_with_item("Songs of a Traveller").features, [near])
