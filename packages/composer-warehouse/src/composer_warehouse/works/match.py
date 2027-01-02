@@ -216,7 +216,7 @@ def _strong_id_score(a: WorkFeatures, b: WorkFeatures) -> tuple[float, str] | No
 _ONE_ARRANGER = 0.8
 
 #: Pieces taken from, or written for, a larger work under the same opus.
-_EXTRACTS = frozenset({"overture", "suite"})
+EXTRACTS = frozenset({"overture", "suite"})
 
 
 def _opus_in_doubt(a: WorkFeatures, b: WorkFeatures) -> bool:
@@ -271,7 +271,7 @@ def _one_letter(a: WorkFeatures, b: WorkFeatures) -> bool:
 
 def _one_extract(a: WorkFeatures, b: WorkFeatures) -> bool:
     """Whether only one title is an overture or a suite."""
-    return bool((forms(a.words) ^ forms(b.words)) & _EXTRACTS)
+    return bool((forms(a.words) ^ forms(b.words)) & EXTRACTS)
 
 
 def _one_overture_number(a: WorkFeatures, b: WorkFeatures) -> bool:

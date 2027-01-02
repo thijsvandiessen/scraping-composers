@@ -88,6 +88,21 @@ def test_a_numbered_movement_links_to_the_whole(session: Session) -> None:
     assert links(session) == {(gigue, "part_of", partita, "catalogue")}
 
 
+def test_a_movement_links_to_the_whole_by_opus_alone(session: Session) -> None:
+    beethoven = "Ludwig van Beethoven"
+    symphony, allegro = "Symphony No. 5, Op. 67", "Symphony No. 5, Op. 67: 1. Allegro con brio"
+    quartet, largo = "String Quartet, Op. 18, No. 1", "String Quartet, Op. 18, No. 1: 2. Largo"
+    titles = [
+        *(symphony, allegro, quartet, largo),
+        # another number of the set, and an overture, are not the whole
+        "String Quartet, Op. 18, No. 2: 2. Adagio cantabile",
+        *("Egmont Overture, Op. 84", "Egmont, Op. 84: 4. Freudvoll und leidvoll"),
+    ]
+    ingest(session, "a", *(mention(title, beethoven, f"a{i}") for i, title in enumerate(titles)))
+    assert link_works(session).by_opus == 2
+    assert links(session) == {(allegro, "part_of", symphony, "opus"), (largo, "part_of", quartet, "opus")}
+
+
 def test_a_derived_work_with_two_possible_parents_links_to_neither(session: Session) -> None:
     ingest(
         session,
