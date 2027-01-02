@@ -13,7 +13,7 @@ from __future__ import annotations
 
 import logging
 import re
-from collections.abc import Mapping
+from collections.abc import Iterator, Mapping
 from typing import Any
 
 from .. import SourceClaim, SourceRecord
@@ -66,6 +66,10 @@ RELATIONS: tuple[tuple[str, str], ...] = (
     ("P26", "spouse_of"),
     ("P3373", "sibling_of"),
 )
+# SCHOOLING_QUERY property -> claim predicate; the object is a school, pinned by
+# QID, and the years and subject are the claim's qualifiers. P108 is "employer":
+# that a school employed someone to teach is how #491 reads it, not what it says.
+SCHOOLING: dict[str, str] = {"P69": "studied_at", "P108": "taught_at"}
 _RELATION_PREDICATES: dict[str, str] = dict(RELATIONS)
 
 # Object kinds whose claims are pinned to the Wikidata item they name. The query
@@ -249,11 +253,24 @@ def _item_claims(
     return tuple(claims)
 
 
+def _school_claims(schools: list[dict[str, str]]) -> Iterator[SourceClaim]:
+    for school in schools:
+        qualifiers = tuple((key, school[key]) for key in ("subject", "start", "end") if key in school)
+        yield SourceClaim(
+            school["predicate"],
+            "school",
+            school["label"],
+            object_wikidata_id=school["item"],
+            qualifiers=qualifiers,
+        )
+
+
 def records_from_rows(
     rows: list[dict[str, Any]],
     metrics: dict[str, dict[str, str]] | None = None,
     professions: Mapping[str, frozenset[str]] | None = None,
     names: Mapping[str, Mapping[str, list[dict[str, Any]]]] | None = None,
+    schools: Mapping[str, list[dict[str, str]]] | None = None,
 ) -> list[SourceRecord]:
     """Fold SPARQL result rows (several per person when properties have
     multiple values) into one SourceRecord per person, attaching the person's
@@ -264,7 +281,8 @@ def records_from_rows(
     The person's family and given names (from ``fetch_names``) go into the
     raw record as ``family_names`` and ``given_names``, where the warehouse
     reads the surname from (``composer_warehouse.persons.names``). They are not
-    claims: nothing else in silver is about a name's parts."""
+    claims: nothing else in silver is about a name's parts. The ``schools`` (from
+    ``fetch_schools``) are both, the raw record's under ``schools``."""
     records: list[SourceRecord] = []
     for qid, item in _fold_rows(rows).items():
         name: str = item["label"]
@@ -287,13 +305,19 @@ def records_from_rows(
             ]
         raw.update(item_metrics)
         raw.update((names or {}).get(qid, {}))
+        attended = (schools or {}).get(qid, [])
+        if attended:
+            raw["schools"] = attended
         records.append(
             SourceRecord(
                 external_id=qid,
                 name=name,
                 url=f"{BASE_URL}/wiki/{qid}",
                 raw=raw,
-                claims=_item_claims(item, item_metrics, (professions or {}).get(qid, _COMPOSER)),
+                claims=(
+                    *_item_claims(item, item_metrics, (professions or {}).get(qid, _COMPOSER)),
+                    *_school_claims(attended),
+                ),
                 language=item["language"],
             )
         )

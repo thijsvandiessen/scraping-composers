@@ -70,6 +70,7 @@ def _seed_silver(session: Session) -> None:
                 SourceClaim("statement_count", value="40"),
                 SourceClaim("student_of", "person", "Mengelberg, Willem"),
                 SourceClaim("has_genre", "genre", "waltz", object_wikidata_id="Q215"),
+                SourceClaim("studied_at", "school", "Conservatorium", object_wikidata_id="Q1126200"),
                 external_id="a:beinum",
             ),
             person("Mengelberg, Willem", external_id="a:mengelberg"),

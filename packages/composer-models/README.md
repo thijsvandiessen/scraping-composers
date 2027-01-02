@@ -32,8 +32,8 @@ passes over it; curation happens when it is promoted into gold.
   them. Entity ids are `uuid5(kind + dedup_key)`, so they are stable across
   rebuilds; a label guarded into `ensemble` by
   [`composer_schema.kinds`](../composer-schema/README.md) gets a different id.
-  A Wikidata QID joins the key as `label|QID` for most kinds; a `genre` or
-  `movement` (`QID_KEYED_KINDS`) with a QID is keyed on `wikidata:QID` alone,
+  A Wikidata QID joins the key as `label|QID` for most kinds; a `genre`,
+  `movement`, `ensemble`, `venue` or `school` (`QID_KEYED_KINDS`) with a QID is keyed on `wikidata:QID` alone,
   so a renamed Wikidata label stays one entity (`entity_key`).
   `canonical_entity_id` points a duplicate person at its cluster canonical, and
   a label-only genre or movement at the QID-keyed one it names.

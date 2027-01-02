@@ -120,6 +120,7 @@ def test_object_claims_become_typed_relationships(session: Session, tmp_path: Pa
     assert ("Eduard van Beinum", "HAS_PROFESSION", "conductor") in edges
     assert ("Eduard van Beinum", "STUDENT_OF", "Willem Mengelberg") in edges
     assert ("Eduard van Beinum", "HAS_GENRE", "waltz") in edges
+    assert ("Eduard van Beinum", "STUDIED_AT", "Conservatorium") in edges
     assert ("waltz", "SUBCLASS_OF", "dance music") in edges
     subclass = next(group for group, _ in rels if group.type == "SUBCLASS_OF")
     assert (subclass.start, subclass.end) == ("Genre", "Genre")

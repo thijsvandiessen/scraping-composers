@@ -54,6 +54,7 @@ ENTITY_LABELS: dict[str, str] = {
     "movement": "Movement",
     "profession": "Profession",
     "period": "Period",
+    "school": "School",
 }
 
 EVENT_LABELS = ("Concert", "Recording")
@@ -69,6 +70,8 @@ CLAIM_TYPES: dict[str, str] = {
     "in_movement": "IN_MOVEMENT",
     "has_profession": "HAS_PROFESSION",
     "associated_period": "ASSOCIATED_PERIOD",
+    "studied_at": "STUDIED_AT",
+    "taught_at": "TAUGHT_AT",
     # Genre → genre and movement → movement, from Wikidata's P279: (a)-[:SUBCLASS_OF]->(b)
     # means a is a kind of b, so a genre and everything below it is
     # (g)<-[:SUBCLASS_OF*0..]-(sub).

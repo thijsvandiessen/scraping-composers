@@ -11,6 +11,8 @@ const PREDICATE_LABELS: Record<string, string> = {
   citizen_of: "Citizenship",
   has_genre: "Genre",
   in_movement: "Movement",
+  studied_at: "Studied at",
+  taught_at: "Taught at",
   performs_as: "Performs as",
   also_known_as: "Also known as",
   // Works: what a piece is, when it was written, and how it was first heard.

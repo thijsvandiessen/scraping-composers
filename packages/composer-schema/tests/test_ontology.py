@@ -91,5 +91,7 @@ def test_a_qualifier_stated_twice_is_rejected() -> None:
         )
 
 
-def test_only_teaching_predicates_take_qualifiers_so_far() -> None:
-    assert {p.name for p in PREDICATES.values() if p.qualifiers} == {"student_of", "teacher_of"}
+def test_only_teaching_and_school_predicates_take_qualifiers_so_far() -> None:
+    qualified = {p.name: p.qualifiers for p in PREDICATES.values() if p.qualifiers}
+    assert set(qualified) == {"student_of", "teacher_of", "studied_at", "taught_at"}
+    assert qualified["studied_at"] == qualified["taught_at"] == {"subject", "start", "end"}

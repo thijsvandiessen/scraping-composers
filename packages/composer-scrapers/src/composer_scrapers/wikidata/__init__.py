@@ -2,7 +2,7 @@
 
 Fetches every item with occupation "composer" (Q36834) or "conductor" (Q158852)
 from the Wikidata Query Service (``query.OCCUPATIONS``). ``query`` holds the
-SPARQL access (id-list queries + per-batch detail, metrics and name queries);
+SPARQL access (id-list queries + per-batch detail, metrics, name and school queries);
 ``parse`` folds the result rows into one SourceRecord per person and formats
 birth/death dates to their recorded precision. ``works``
 is a second adapter over the same service: works with a recorded premiere.
@@ -41,6 +41,7 @@ from .query import (
     fetch_names,
     fetch_page,
     fetch_population,
+    fetch_schools,
     population_pages,
 )
 from .works import WikidataWorksAdapter
@@ -80,7 +81,8 @@ class WikidataAdapter(WikidataSource[EntityDocument]):
             rows = fetch_page(session, batch)
             metrics = fetch_metrics(session, batch)
             names = fetch_names(session, batch)
-            records = records_from_rows(rows, metrics, population, names)
+            schools = fetch_schools(session, batch)
+            records = records_from_rows(rows, metrics, population, names, schools)
             ingested_at = datetime.now(UTC)
             log.info("wikidata page %d/%d: %d persons", page, len(batches), len(records))
             for record in records:
