@@ -96,6 +96,9 @@ class WorkFeatures:
     excerpt: str | None = None
     # The words of the work a title in the form "[Work]: Piece" takes its piece from.
     piece_of: frozenset[str] = frozenset()
+    # The words before a colon, in brackets or not: the work in "Porgy and Bess:
+    # Summertime", so that a title of just those words is not taken for the song.
+    before_colon: frozenset[str] = frozenset()
 
 
 # A part names its parent in a parenthesis: "(from ...)", "(aus ...)". Dvořák's
@@ -121,6 +124,7 @@ _DERIVATION_CUES: tuple[tuple[str, re.Pattern[str]], ...] = (
 )
 # "[The Love for Three Oranges]: March": the work, then the piece of it.
 _PIECE_OF = re.compile(r"^\s*\[([^\]]+)\]\s*:\s*\w")
+_COLON = re.compile(r":\s")
 # "Op. 59 No. 1", "Op. 72b", and "op. 48/5" for a fifth piece (not "op. 72/73").
 _OPUS = re.compile(
     r"\bop(?:us|\.)?\s*(\d+)(?:(bis|ter|[a-z])(?![a-z\d]))?"
@@ -661,6 +665,7 @@ def extract_features(
 
     sequence = _sequence(text) if number is None else None
     whole = _PIECE_OF.match(text)
+    colon = _COLON.search(text)
     refs = frozenset(catalogues)
     catalogue_scheme, catalogue_number = catalogues[0] if catalogues else (None, None)
     catalogue_prefix = scheme_label(catalogue_scheme) if catalogue_scheme else None
@@ -689,4 +694,5 @@ def extract_features(
         other_opus=other_opus,
         excerpt=_excerpt(text),
         piece_of=title_words(normalize_title(whole.group(1))) if whole else frozenset(),
+        before_colon=title_words(normalize_title("".join(chars[: colon.start()]))) if colon else frozenset(),
     )
